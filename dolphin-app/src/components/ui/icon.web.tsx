@@ -1,4 +1,4 @@
-import { type IconName, PATHS } from '@/components/ui/icon-paths';
+import { type IconName, PATHS, SOLID } from '@/components/ui/icon-paths';
 import { cn } from '@/components/ui/styles';
 
 interface IconProps {
@@ -19,7 +19,7 @@ export function Icon({ name, size = 16, className }: IconProps) {
       width={size}>
       <path
         d={PATHS[name]}
-        fill={name === 'stop' ? 'currentColor' : 'none'}
+        fill={SOLID.has(name) ? 'currentColor' : 'none'}
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"

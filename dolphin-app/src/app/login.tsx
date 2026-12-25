@@ -1,12 +1,13 @@
 import { useLocalSearchParams } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
 import { useRef, useState } from 'react';
-import { type TextInputInstance, View } from 'react-native';
+import { type TextInputInstance } from 'react-native';
 
 import { AuthScreen } from '@/components/auth-screen';
 import { GoogleLogo } from '@/components/google-logo';
 import { PageTitle } from '@/components/page-title';
 import { Button, TextLink } from '@/components/ui/button';
+import { Divider } from '@/components/ui/divider';
 import { Field } from '@/components/ui/field';
 import { Text } from '@/components/ui/text';
 import type { AuthActionResult } from '@/lib/auth-errors';
@@ -170,13 +171,7 @@ export default function LoginScreen() {
             disabled={isDisabled}
             onPress={() => run('google', signInWithGoogle)}
           />
-          <View className="flex-row items-center gap-3">
-            <View className="h-px flex-1 bg-border" />
-            <Text variant="note" tone="soft">
-              or
-            </Text>
-            <View className="h-px flex-1 bg-border" />
-          </View>
+          <Divider label="or" />
         </>
       ) : null}
 

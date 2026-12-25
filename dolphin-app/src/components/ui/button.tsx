@@ -9,13 +9,13 @@ import { Text } from '@/components/ui/text';
 
 const VARIANTS = {
   primary: {
-    surface: 'bg-primary shadow-key web:hover:bg-primary-hover',
+    surface: 'bg-primary web:hover:bg-primary-hover',
     tone: 'onPrimary',
     icon: 'text-primary-foreground',
     dot: 'bg-primary-foreground',
   },
   secondary: {
-    surface: 'border border-border-strong bg-card shadow-key-soft web:hover:bg-background',
+    surface: 'border border-border-strong bg-card web:hover:border-control web:hover:bg-background',
     tone: 'default',
     icon: 'text-foreground',
     dot: 'bg-foreground',
@@ -31,9 +31,9 @@ const VARIANTS = {
 const DISABLED = { surface: 'bg-muted', tone: 'muted', icon: 'text-muted-foreground' } as const;
 
 const SIZES = {
-  md: { surface: 'h-9 px-3.5', hitSlop: 4 },
+  md: { surface: 'h-9 px-4', hitSlop: 4 },
   // As tall as a field, for the buttons of a form.
-  field: { surface: 'h-11 px-4', hitSlop: 0 },
+  field: { surface: 'h-11 px-5', hitSlop: 0 },
 };
 
 interface ButtonProps {
@@ -68,9 +68,9 @@ export function Button({
       disabled={disabled || isBusy}
       hitSlop={SIZES[size].hitSlop}
       onPress={onPress}
-      className={cn('rounded-control', FOCUS_RING)}
+      className={cn('rounded-full', FOCUS_RING)}
       surfaceClassName={cn(
-        'flex-row items-center justify-center gap-2 rounded-control',
+        'flex-row items-center justify-center gap-2 rounded-full',
         SIZES[size].surface,
         look.surface,
         look === DISABLED && variant === 'secondary' && 'border border-border',
@@ -90,11 +90,17 @@ export function Button({
   );
 }
 
-interface IconButtonProps {
+const ICON_SIZES = {
+  sm: { surface: 'size-8', hitSlop: 6 },
+  md: { surface: 'size-9', hitSlop: 4 },
+};
+
+export interface IconButtonProps {
   icon: IconName;
   label: string;
   onPress: () => void;
   variant?: 'primary' | 'ghost';
+  size?: keyof typeof ICON_SIZES;
   disabled?: boolean;
 }
 
@@ -103,6 +109,7 @@ export function IconButton({
   label,
   onPress,
   variant = 'ghost',
+  size = 'md',
   disabled = false,
 }: IconButtonProps) {
   const look = disabled ? DISABLED : VARIANTS[variant];
@@ -113,12 +120,13 @@ export function IconButton({
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
-      hitSlop={4}
+      hitSlop={ICON_SIZES[size].hitSlop}
       onPress={onPress}
       pressedScale={0.92}
-      className={cn('rounded-control', FOCUS_RING)}
+      className={cn('rounded-full', FOCUS_RING)}
       surfaceClassName={cn(
-        'size-9 items-center justify-center rounded-control',
+        'items-center justify-center rounded-full',
+        ICON_SIZES[size].surface,
         look.surface,
         HOVER,
       )}>

@@ -33,9 +33,9 @@ export function AccountMenu() {
         accessibilityState={{ expanded: isOpen }}
         hitSlop={4}
         onPress={() => setIsOpen(true)}
-        className={cn('-mr-2 rounded-control', FOCUS_RING)}
+        className={cn('-mr-2 rounded-full', FOCUS_RING)}
         surfaceClassName={cn(
-          'h-9 flex-row items-center gap-1.5 rounded-control px-2 web:hover:bg-accent',
+          'h-9 flex-row items-center gap-1.5 rounded-full pl-1.5 pr-2.5 web:hover:bg-accent',
           isOpen && 'bg-accent',
           HOVER,
         )}>

@@ -58,7 +58,7 @@ export function SiteHeader() {
           <details ref={menuRef} className="group md:hidden">
             <summary
               aria-label="Menu"
-              className="flex size-9 cursor-pointer list-none items-center justify-center rounded-control hover:bg-accent focus-visible:outline-2 focus-visible:outline-foreground">
+              className="flex size-9 cursor-pointer list-none items-center justify-center rounded-full hover:bg-accent focus-visible:outline-2 focus-visible:outline-foreground">
               <Icon name="menu" className="text-foreground" />
             </summary>
             <nav

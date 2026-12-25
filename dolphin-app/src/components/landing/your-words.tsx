@@ -45,11 +45,11 @@ export function YourWords() {
         <h2 className="max-w-2xl text-[32px]/[36px] font-medium tracking-[-0.035em] sm:text-[44px]/[48px]">
           Ask the way you talk. The answer comes back the same way.
         </h2>
-        <fieldset className="relative grid w-full max-w-[420px] shrink-0 grid-cols-4 rounded-xl bg-muted p-1">
+        <fieldset className="relative grid w-full max-w-[420px] shrink-0 grid-cols-4 rounded-full bg-muted p-1">
           <legend className="sr-only">Language of the example</legend>
           <span
             aria-hidden="true"
-            className="absolute inset-y-1 left-1 rounded-lg border border-border-strong bg-card shadow-key-soft transition-transform duration-[420ms] ease-spring"
+            className="absolute inset-y-1 left-1 rounded-full border border-border-strong bg-card shadow-thumb transition-transform duration-[420ms] ease-spring"
             style={{
               width: `calc((100% - 8px) / ${VERSIONS.length})`,
               transform: `translateX(${index * 100}%)`,
@@ -60,7 +60,7 @@ export function YourWords() {
               key={id}
               lang={lang}
               className={cn(
-                'relative flex h-10 cursor-pointer items-center justify-center rounded-lg text-[14px] font-medium transition-colors duration-200',
+                'relative flex h-10 cursor-pointer items-center justify-center rounded-full text-[14px] font-medium transition-colors duration-200',
                 'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground',
                 id === versionId ? 'text-foreground' : 'text-soft-foreground hover:text-foreground',
               )}>

@@ -41,7 +41,7 @@
   }
 }
 
-/* A key you can press: light on its top edge, and it rises back on a spring. */
+/* A button sinks when pressed, and rises back on a spring. */
 .key {
   transition:
     scale 420ms var(--ease-spring),

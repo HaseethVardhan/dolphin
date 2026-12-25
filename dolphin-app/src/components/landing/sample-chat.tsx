@@ -89,7 +89,7 @@ export function SampleChat() {
               setRound((count) => count + 1);
             }}
             className={cn(
-              'key h-8 cursor-pointer rounded-lg border px-2.5 text-[13px] font-medium pointer-coarse:h-10',
+              'key h-8 cursor-pointer rounded-full border px-3 text-[13px] font-medium pointer-coarse:h-10',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground',
               id === sampleId
                 ? 'border-foreground bg-card text-foreground'

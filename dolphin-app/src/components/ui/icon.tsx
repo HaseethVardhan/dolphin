@@ -2,7 +2,7 @@ import type { ColorValue } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { withUniwind } from 'uniwind';
 
-import { type IconName, PATHS } from '@/components/ui/icon-paths';
+import { type IconName, PATHS, SOLID } from '@/components/ui/icon-paths';
 
 interface GlyphProps {
   name: IconName;
@@ -15,7 +15,7 @@ function Glyph({ name, size = 16, color }: GlyphProps) {
     <Svg aria-hidden width={size} height={size} viewBox="0 0 16 16" fill="none">
       <Path
         d={PATHS[name]}
-        fill={name === 'stop' ? color : 'none'}
+        fill={SOLID.has(name) ? color : 'none'}
         stroke={color}
         strokeLinecap="round"
         strokeLinejoin="round"

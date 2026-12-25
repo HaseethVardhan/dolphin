@@ -4,12 +4,8 @@
 @theme {
   --radius-control: 10px;
 
-  /* A button is a small physical key: light on its top edge, shade under it. */
-  --shadow-key:
-    inset 0 1px 0 var(--color-key-light), inset 0 -1px 0 var(--color-key-shade),
-    0 1px 2px var(--color-key-drop), 0 3px 8px -2px var(--color-key-drop);
-  --shadow-key-soft:
-    inset 0 -1.5px 0 var(--color-key-soft-shade), 0 1px 2px var(--color-key-soft-shade);
+  /* Lifts a thumb that slides just off its track. */
+  --shadow-thumb: 0 1px 2px var(--color-thumb-shade);
   --shadow-float: 0 16px 40px -12px var(--color-float);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -60,10 +56,7 @@
       --color-destructive-surface: #f9eae6;
       --color-pending-surface: #ebedee;
 
-      --color-key-light: rgb(255 255 255 / 0.2);
-      --color-key-shade: rgb(0 0 0 / 0.35);
-      --color-key-drop: rgb(41 41 37 / 0.24);
-      --color-key-soft-shade: rgb(41 41 37 / 0.07);
+      --color-thumb-shade: rgb(41 41 37 / 0.07);
       --color-float: rgb(41 41 37 / 0.18);
     }
 
@@ -91,10 +84,7 @@
       --color-destructive-surface: #3a211d;
       --color-pending-surface: #282b2e;
 
-      --color-key-light: rgb(255 255 255 / 0.9);
-      --color-key-shade: rgb(60 55 40 / 0.22);
-      --color-key-drop: rgb(0 0 0 / 0.5);
-      --color-key-soft-shade: rgb(0 0 0 / 0.3);
+      --color-thumb-shade: rgb(0 0 0 / 0.3);
       --color-float: rgb(0 0 0 / 0.5);
     }
   }
@@ -107,6 +97,19 @@
 
   body {
     background-color: var(--color-background);
+  }
+
+  /* With a mouse, the controls of older replies wait until the reply is pointed at. */
+  @media (hover: hover) and (pointer: fine) {
+    .quiet-controls {
+      opacity: 0;
+      transition: opacity 150ms;
+    }
+
+    .group:hover .quiet-controls,
+    .quiet-controls:focus-within {
+      opacity: 1;
+    }
   }
 
   input:-webkit-autofill {
