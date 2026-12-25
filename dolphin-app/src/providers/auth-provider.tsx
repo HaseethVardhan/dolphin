@@ -4,9 +4,16 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { AppState } from 'react-native';
 
 import { syncUserProfile } from '@/lib/api';
-import { attempt, type AuthActionResult, EMAIL_TAKEN_MESSAGE } from '@/lib/auth-errors';
+import {
+  attempt,
+  type AuthActionResult,
+  EMAIL_TAKEN_MESSAGE,
+  emailCooldownMessage,
+} from '@/lib/auth-errors';
 import { authRedirectUrl, completeAuthRedirect } from '@/lib/auth-redirect';
 import {
+  authStorage,
+  isGoogleSignInEnabled,
   isSupabaseConfigured,
   requireSupabaseClient,
   supabase,
@@ -33,6 +40,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const REPEAT_SIGN_UP_GAP_MS = 10_000;
+const RESET_COOLDOWN_MS = 60_000;
+const NEEDS_NEW_PASSWORD_KEY = 'dolphin-needs-new-password';
 
 function isRepeatSignUp(user: User): boolean {
   const sentAt = Date.parse(user.confirmation_sent_at ?? user.created_at);
@@ -44,6 +53,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [needsNewPassword, setNeedsNewPassword] = useState(false);
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
   const syncedUserIdRef = useRef<string | null>(null);
+  const lastResetRef = useRef({ email: '', sentAt: 0 });
 
   useEffect(() => {
     const userId = session?.user?.id ?? null;
@@ -88,10 +98,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const client = supabase;
     let isMounted = true;
 
-    client.auth
-      .getSession()
-      .then(({ data }) => {
+    Promise.all([client.auth.getSession(), authStorage.getItem(NEEDS_NEW_PASSWORD_KEY)])
+      .then(([{ data }, needsNewPasswordFlag]) => {
         if (isMounted) {
+          if (data.session && needsNewPasswordFlag) {
+            setNeedsNewPassword(true);
+          }
           setSession(data.session ?? null);
           setIsLoading(false);
         }
@@ -109,11 +121,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (isMounted) {
         if (event === 'PASSWORD_RECOVERY') {
           setNeedsNewPassword(true);
+          authStorage.setItem(NEEDS_NEW_PASSWORD_KEY, 'true').catch(() => {});
         } else if (event === 'USER_UPDATED' || event === 'SIGNED_OUT') {
           setNeedsNewPassword(false);
+          authStorage.removeItem(NEEDS_NEW_PASSWORD_KEY).catch(() => {});
         }
         setSession(nextSession);
-        setIsLoading(false);
       }
     });
 
@@ -181,7 +194,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   function signInWithGoogle() {
     return attempt(async () => {
-      const { data, error } = await requireSupabaseClient().auth.signInWithOAuth({
+      const { auth } = requireSupabaseClient();
+      if (!(await isGoogleSignInEnabled())) {
+        return { error: 'Google sign-in is not set up yet. Use your email instead.' };
+      }
+
+      const { data, error } = await auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: authRedirectUrl, skipBrowserRedirect: true },
       });
@@ -201,10 +219,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   function requestPasswordReset(email: string) {
     return attempt(async () => {
+      const { email: lastEmail, sentAt } = lastResetRef.current;
+      const waitMs = sentAt + RESET_COOLDOWN_MS - Date.now();
+      if (email === lastEmail && waitMs > 0) {
+        return { error: emailCooldownMessage(Math.ceil(waitMs / 1000)) };
+      }
+
       const { error } = await requireSupabaseClient().auth.resetPasswordForEmail(email, {
         redirectTo: authRedirectUrl,
       });
       if (error) throw error;
+      lastResetRef.current = { email, sentAt: Date.now() };
       return { error: null, notice: `If ${email} has an account, we sent it a reset link.` };
     });
   }

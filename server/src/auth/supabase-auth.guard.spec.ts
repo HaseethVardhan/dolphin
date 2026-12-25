@@ -237,6 +237,19 @@ describe("verifySupabaseAccessToken", () => {
     );
   });
 
+  it("rejects a token whose algorithm is not text", async () => {
+    const header = Buffer.from(JSON.stringify({ alg: 5 })).toString("base64url");
+
+    await assert.rejects(
+      () =>
+        verifySupabaseAccessToken(`${header}.e30.x`, {
+          supabaseUrl: TEST_SUPABASE_URL,
+          jwks: createLocalJWKSet({ keys: [] }),
+        }),
+      UnauthorizedException,
+    );
+  });
+
   it("rejects legacy symmetric HS256 tokens explicitly", async () => {
     const secret = new TextEncoder().encode("test-secret-key-not-used-in-prod");
     const token = await new SignJWT({})

@@ -96,7 +96,7 @@ export async function verifySupabaseAccessToken(
     throw new UnauthorizedException("Invalid authentication token.");
   }
 
-  if (alg && alg.startsWith("HS")) {
+  if (typeof alg === "string" && alg.startsWith("HS")) {
     throw new UnauthorizedException(
       `Unsupported symmetric JWT algorithm (${alg}). Configure asymmetric JWT Signing Keys in Supabase Auth (see AUTH_SETUP.md).`,
     );
