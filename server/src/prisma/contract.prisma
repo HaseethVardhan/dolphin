@@ -14,3 +14,46 @@ model UserProfile {
   @@map("user_profiles")
 }
 
+/// Null for a message the user wrote.
+enum ReplyStatus {
+  @@type("pg/text@1")
+  working  = "working"
+  paused   = "paused"
+  finished = "finished"
+  stopped  = "stopped"
+  failed   = "failed"
+  /// The user asked for another reply. Kept, but no longer part of the chat.
+  replaced = "replaced"
+}
+
+enum MessageRole {
+  @@type("pg/text@1")
+  user      = "user"
+  assistant = "assistant"
+}
+
+/// Each user has one chat, so a message belongs to the user directly.
+model ChatMessage {
+  id             Uuid                @id
+  userId         Uuid                @map("user_id")
+  /// The order of the chat.
+  position       BigInt(as: number)  @default(autoincrement())
+  role           MessageRole
+  /// What the user wrote, or the part of a reply that is still being written.
+  text           String              @default("")
+  /// The finished steps of a reply, as the model wrote them.
+  steps          Json(storage: jsonb)?
+  status         ReplyStatus?
+  failure        String?
+  /// The run that may write to this reply. A paused or stopped reply keeps it, for the last words.
+  runId          Uuid?               @map("run_id")
+  /// Past this time the run is gone, and another server may take over.
+  leaseExpiresAt DateTime?           @map("lease_expires_at")
+  recoveries     Int                 @default(0)
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+  @@index([userId, sort(position, Desc)])
+  @@index([leaseExpiresAt], where: sql`(lease_expires_at IS NOT NULL)`, name: "chat_messages_lease")
+  @@map("chat_messages")
+}
