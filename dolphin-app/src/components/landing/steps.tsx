@@ -4,17 +4,18 @@ import { ProgressTrail } from '@/components/chat/progress-trail';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Appear } from '@/components/ui/motion';
+import { REPLY_FAILURES } from '@/lib/chat/errors';
 
 const RETRY_MS = 1200;
 
-function StopDemo() {
-  const [isStopped, setIsStopped] = useState(false);
+function PauseDemo() {
+  const [isPaused, setIsPaused] = useState(false);
 
   return (
     <div className="flex min-h-9 items-center justify-between gap-4">
-      {isStopped ? (
+      {isPaused ? (
         <Appear distance={4}>
-          <span className="text-[14px] text-soft-foreground">Stopped</span>
+          <span className="text-[14px] text-soft-foreground">Paused</span>
         </Appear>
       ) : (
         <ProgressTrail
@@ -23,9 +24,9 @@ function StopDemo() {
         />
       )}
       <Button
-        title={isStopped ? 'Try again' : 'Stop'}
-        icon={isStopped ? 'retry' : 'stop'}
-        onPress={() => setIsStopped(!isStopped)}
+        title={isPaused ? 'Resume' : 'Pause'}
+        icon={isPaused ? 'play' : 'pause'}
+        onPress={() => setIsPaused(!isPaused)}
       />
     </div>
   );
@@ -52,7 +53,7 @@ function FailureDemo() {
   return (
     <Alert
       tone="destructive"
-      message={{ title: 'The reply did not come through', advice: 'Your message is still here.' }}
+      message={REPLY_FAILURES.unavailable}
       action={
         <Button
           title="Try again"
@@ -89,9 +90,9 @@ const STOPS: { title: string; text: string; demo: ReactNode }[] = [
     ),
   },
   {
-    title: 'You can stop it',
-    text: 'Changed your mind? One tap, and it stops right there.',
-    demo: <StopDemo />,
+    title: 'You can pause it',
+    text: 'One tap, and it waits. Tap again, and it goes on from where it was.',
+    demo: <PauseDemo />,
   },
   {
     title: 'If something fails, it says so',

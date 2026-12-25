@@ -1,0 +1,85 @@
+import type { AssistantMessage, ChatMessage, ChatPage, UserMessage } from '@/lib/chat/types';
+
+/** Something the user did that the server has not confirmed. */
+export type Change =
+  | { type: 'send'; message: UserMessage; reply: AssistantMessage }
+  /** A message that did not get through. It waits until the user sends it again. */
+  | { type: 'unsent'; message: UserMessage; reply: AssistantMessage }
+  | { type: 'pause' | 'resume'; replyId: string }
+  | { type: 'replace'; replyId: string; reply: AssistantMessage };
+
+/** What the chat will look like once the server has done as asked. */
+export function applyChange(messages: ChatMessage[], change: Change): ChatMessage[] {
+  switch (change.type) {
+    case 'send':
+      if (messages.some(({ id }) => id === change.message.id)) return messages;
+      return [...stopOpenReplies(messages), change.message, change.reply];
+    case 'unsent':
+      return [...messages, change.message];
+    case 'pause':
+      return updateReply(messages, change.replyId, (reply) =>
+        reply.status === 'working' ? { ...reply, status: 'paused', isRetrying: false } : reply,
+      );
+    case 'resume':
+      return updateReply(messages, change.replyId, (reply) =>
+        reply.status === 'paused' || reply.status === 'failed'
+          ? { ...reply, status: 'working', failure: null }
+          : reply,
+      );
+    case 'replace':
+      return updateReply(messages, change.replyId, () => change.reply);
+  }
+}
+
+/** Puts the server's answer to a change in place. */
+export function confirmChange(
+  messages: ChatMessage[],
+  change: Change,
+  answer: ChatMessage[],
+): ChatMessage[] {
+  const byId = new Map(answer.map((message) => [message.id, message]));
+  if (change.type === 'send') {
+    const others = messages.filter(({ id }) => !byId.has(id));
+    return [...stopOpenReplies(others), ...answer];
+  }
+  if (change.type === 'replace') {
+    return messages.map((message) => (message.id === change.replyId ? answer[0] : message));
+  }
+  return messages.map((message) => byId.get(message.id) ?? message);
+}
+
+/** Puts the newest page in place. Older pages stay, unless there is a gap before the new one. */
+export function mergePage(
+  { messages, nextBefore }: ChatPage,
+  page: ChatPage,
+): ChatPage {
+  const onPage = new Set(page.messages.map(({ id }) => id));
+  const overlap = messages.findIndex(({ id }) => onPage.has(id));
+  if (overlap === -1) return page;
+  return { messages: [...messages.slice(0, overlap), ...page.messages], nextBefore };
+}
+
+export function updateReply(
+  messages: ChatMessage[],
+  replyId: string,
+  update: (reply: AssistantMessage) => ChatMessage,
+): ChatMessage[] {
+  return messages.map((message) =>
+    message.id === replyId && message.role === 'assistant' ? update(message) : message,
+  );
+}
+
+/** The reply the user can act on. Messages that were not sent may stand after it. */
+export function latestReplyOf(messages: ChatMessage[]): AssistantMessage | null {
+  const last = messages.findLast((message) => message.role === 'assistant' || !message.delivery);
+  return last?.role === 'assistant' ? last : null;
+}
+
+/** The server allows one open reply, and stops it when the user sends something new. */
+function stopOpenReplies(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) =>
+    message.role === 'assistant' && (message.status === 'working' || message.status === 'paused')
+      ? { ...message, status: 'stopped', isRetrying: false }
+      : message,
+  );
+}

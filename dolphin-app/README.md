@@ -26,6 +26,21 @@ apps. The landing page is `src/components/home-screen.web.tsx` and `src/componen
 shared links show `public/og.jpg`. The host must serve `/chat` from `chat.html` and unknown addresses
 from `+not-found.html`.
 
+## Chat
+
+Each user has one chat, and the server holds it. The app keeps what the server last said, and shows
+the changes it has not confirmed on top. A change that fails is taken away again.
+
+- `src/lib/chat/session.ts` is the chat without any React: sending, pausing, trying again, older
+  messages. `use-chat.ts` connects it to the screen, and to the app opening and closing.
+- `changes.ts` says what each change does to the chat, and nothing else does.
+- `follow.ts` listens to a reply while it is written. It reconnects by itself, and asks once a second
+  when a host holds streams back.
+- Every request can be sent twice without doing anything twice, because the app picks the ids.
+- The round button in the message box is the only control of a reply: send, pause or resume.
+
+`npm test` runs the tests of `src/lib`.
+
 ## Styling
 
 Styles use [Uniwind](https://docs.uniwind.dev), which runs Tailwind CSS v4 on iOS, Android and web.
@@ -34,6 +49,7 @@ Styles use [Uniwind](https://docs.uniwind.dev), which runs Tailwind CSS v4 on iO
   once for dark. Use classes such as `bg-card` and `text-foreground` instead of colour values.
 - Build screens from the components in `src/components/ui`. They add no UI or icon library.
 - Icons are drawn on a 16px grid with one 1.5px line, in `icon-paths.ts`. Draw a new one the same way.
+- Buttons are flat pills, or circles when they hold only an icon. Fields have a 10px corner.
 - `motion.tsx` holds every movement in the app: `Appear`, `Swap`, `Reveal`, `Press` and `TravelDot`.
   Movement answers a touch or explains a change, and all of it stops when someone prefers less motion.
   The landing page's own is in `landing.css`.

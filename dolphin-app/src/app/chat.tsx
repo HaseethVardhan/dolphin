@@ -9,14 +9,20 @@ import { EmptyState } from '@/components/chat/empty-state';
 import { Thread } from '@/components/chat/thread';
 import { HomeLink } from '@/components/home-link';
 import { PageTitle } from '@/components/page-title';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { TravelDot } from '@/components/ui/motion';
 import { cn } from '@/components/ui/styles';
 import { useChat } from '@/hooks/use-chat';
+import { latestReplyOf } from '@/lib/chat/changes';
+import { useAuth } from '@/providers/auth-provider';
 
 const ROOMY = { width: 768, height: 600 };
 const KEYBOARD_GAP = 8;
 const ANNOUNCEMENTS = {
   finished: 'Dolphin replied',
   failed: 'Dolphin could not reply',
+  paused: 'Reply paused',
   stopped: 'Reply stopped',
   working: null,
 };
@@ -26,14 +32,20 @@ export function generateMetadata(): Metadata {
 }
 
 export default function ChatScreen() {
+  const { user } = useAuth();
+
+  // Another user gets another chat, with nothing left over from the last one.
+  return user ? <Chat key={user.id} userId={user.id} /> : null;
+}
+
+function Chat({ userId }: { userId: string }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { messages, send, stop, retry, changeCard } = useChat();
+  const { isReady, loadError, messages, notice, session, ...thread } = useChat(userId);
 
-  const isEmpty = messages.length === 0;
+  const isEmpty = isReady && messages.length === 0;
   const bottomPadding = Math.max(insets.bottom, 12);
-  const lastMessage = messages.at(-1);
-  const replyStatus = lastMessage?.role === 'assistant' ? lastMessage.status : null;
+  const replyStatus = latestReplyOf(messages)?.status ?? null;
 
   useEffect(() => {
     const announcement = replyStatus && ANNOUNCEMENTS[replyStatus];
@@ -51,7 +63,7 @@ export default function ChatScreen() {
       <View
         className={cn(
           'h-14 flex-row items-center justify-between border-b px-4 web:transition-colors web:duration-300 md:px-6',
-          isEmpty ? 'border-transparent' : 'border-border',
+          messages.length === 0 ? 'border-transparent' : 'border-border',
         )}>
         <HomeLink />
         <AccountMenu />
@@ -63,15 +75,41 @@ export default function ChatScreen() {
         className="flex-1">
         {isEmpty ? (
           <View className="w-full max-w-3xl flex-1 self-center">
-            <EmptyState isRoomy={width >= ROOMY.width && height >= ROOMY.height} onPick={send} />
+            <EmptyState
+              isRoomy={width >= ROOMY.width && height >= ROOMY.height}
+              onPick={session.send}
+            />
           </View>
+        ) : isReady ? (
+          <Thread messages={messages} session={session} {...thread} />
         ) : (
-          <Thread messages={messages} onRetry={retry} onChangeCard={changeCard} />
+          <View className="w-full max-w-[520px] flex-1 items-center justify-center self-center px-4">
+            {loadError ? (
+              <View className="w-full">
+                <Alert
+                  tone="destructive"
+                  message={loadError}
+                  action={<Button title="Try again" icon="retry" onPress={session.open} />}
+                />
+              </View>
+            ) : (
+              <View accessibilityLabel="Loading your chat">
+                <TravelDot />
+              </View>
+            )}
+          </View>
         )}
         <View
           className="w-full max-w-3xl self-center px-4 md:px-6"
           style={{ paddingBottom: bottomPadding }}>
-          <Composer isWorking={replyStatus === 'working'} onSend={send} onStop={stop} />
+          {notice ? <Alert tone="destructive" message={notice} /> : null}
+          <Composer
+            isReady={isReady}
+            replyStatus={replyStatus}
+            onSend={session.send}
+            onPause={session.pause}
+            onResume={session.resume}
+          />
         </View>
       </KeyboardAvoidingView>
     </View>

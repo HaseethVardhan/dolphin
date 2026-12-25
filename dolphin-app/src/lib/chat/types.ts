@@ -1,5 +1,3 @@
-import type { Message } from '@/lib/message';
-
 export interface EmailCard {
   kind: 'email';
   to: string;
@@ -17,39 +15,59 @@ export interface ToggleCard {
 
 export type ResultCard = EmailCard | ToggleCard;
 
+/** A line in the progress trail. */
 export interface AgentStep {
   id: string;
   label: string;
   status: 'running' | 'done' | 'failed';
 }
 
+export interface ToolStep {
+  id: string;
+  tool: string;
+  status: AgentStep['status'];
+}
+
+export type ReplyStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';
+
+export type ReplyFailure =
+  | 'busy'
+  | 'unavailable'
+  | 'empty'
+  | 'refused'
+  | 'interrupted'
+  | 'internal';
+
 export interface UserMessage {
   id: string;
   role: 'user';
   text: string;
+  createdAt: string;
+  /** Set until the server has the message. */
+  delivery?: 'sending' | 'failed';
 }
 
 export interface AssistantMessage {
   id: string;
   role: 'assistant';
-  status: 'working' | 'finished' | 'stopped' | 'failed';
-  steps: AgentStep[];
+  status: ReplyStatus;
+  steps: ToolStep[];
   text: string;
-  card: ResultCard | null;
-  error: Message | null;
+  failure: ReplyFailure | null;
+  /** The model could not be reached, and the server is about to ask it again. */
+  isRetrying: boolean;
+  createdAt: string;
 }
 
 export type ChatMessage = UserMessage | AssistantMessage;
 
-export interface HistoryMessage {
-  role: ChatMessage['role'];
-  content: string;
+export interface ChatPage {
+  messages: ChatMessage[];
+  /** Where the next older page starts, or null at the start of the chat. */
+  nextBefore: number | null;
 }
 
-export type ChatEvent =
-  | { type: 'step-started'; id: string; label: string }
-  | { type: 'step-ended'; id: string; label: string; status: 'done' | 'failed' }
-  | { type: 'text'; text: string }
-  | { type: 'card'; card: ResultCard }
-  | { type: 'finished' }
-  | { type: 'failed'; message: Message };
+/** `reply` replaces what we have of a reply, and `text` goes after it. */
+export type ReplyEvent =
+  | { type: 'reply'; reply: AssistantMessage }
+  | { type: 'text'; text: string };

@@ -27,10 +27,9 @@ export const PATHS = {
   retry: 'M13.25 8A5.25 5.25 0 1 1 8 2.75c1.48 0 2.89.6 3.95 1.65l1.3 1.3M13.25 2.75V5.7H10.3',
   signOut:
     'M6.25 13.25H4c-.7 0-1.25-.55-1.25-1.25V4c0-.7.55-1.25 1.25-1.25h2.25M10.25 10.75 13 8l-2.75-2.75M13 8H6.25',
-  stop: 'M5.25 5.25h5.5v5.5h-5.5z',
 } as const;
 
 export type IconName = keyof typeof PATHS;
 
 /** Filled in, so that they stand out as the controls of something that is running. */
-export const SOLID: ReadonlySet<IconName> = new Set(['pause', 'play', 'stop']);
+export const SOLID: ReadonlySet<IconName> = new Set(['pause', 'play']);
