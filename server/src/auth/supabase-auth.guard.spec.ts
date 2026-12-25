@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 import type { ExecutionContext } from "@nestjs/common";
 import {
   InternalServerErrorException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import {
@@ -190,6 +193,45 @@ describe("verifySupabaseAccessToken", () => {
         verifySupabaseAccessToken(wrongSignatureToken, {
           supabaseUrl: TEST_SUPABASE_URL,
           jwks,
+        }),
+      UnauthorizedException,
+    );
+  });
+
+  it("reports an outage, not a bad token, when the signing keys cannot be loaded", async () => {
+    const { privateKey } = await generateKeyPair("ES256");
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: "ES256", kid: "test-key" })
+      .setSubject("user-1")
+      .setExpirationTime("5m")
+      .sign(privateKey);
+
+    const failing = createServer((_request, response) => {
+      response.writeHead(503).end();
+    });
+    await new Promise<void>((resolve) => failing.listen(0, "127.0.0.1", resolve));
+    const supabaseUrl = `http://127.0.0.1:${(failing.address() as AddressInfo).port}`;
+    const verify = () => verifySupabaseAccessToken(token, { supabaseUrl });
+
+    await assert.rejects(verify, ServiceUnavailableException);
+    failing.closeAllConnections();
+    await new Promise((resolve) => failing.close(resolve));
+    await assert.rejects(verify, ServiceUnavailableException);
+  });
+
+  it("rejects a token signed by an unknown key", async () => {
+    const { privateKey } = await generateKeyPair("ES256");
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: "ES256", kid: "unknown-key" })
+      .setSubject("user-1")
+      .setExpirationTime("5m")
+      .sign(privateKey);
+
+    await assert.rejects(
+      () =>
+        verifySupabaseAccessToken(token, {
+          supabaseUrl: TEST_SUPABASE_URL,
+          jwks: createLocalJWKSet({ keys: [] }),
         }),
       UnauthorizedException,
     );

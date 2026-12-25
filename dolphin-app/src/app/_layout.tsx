@@ -1,35 +1,12 @@
-import {
-  DarkTheme,
-  DefaultTheme,
-  Stack,
-  ThemeProvider,
-  useRouter,
-  useSegments,
-} from 'expo-router';
-import { useEffect } from 'react';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { ActivityIndicator, StyleSheet, useColorScheme } from 'react-native';
 
 import { ThemedView } from '@/components/themed-view';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
 function AuthGate() {
-  const { session, isLoading } = useAuth();
-  const segments = useSegments();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (isLoading) {
-      return;
-    }
-
-    const inLoginScreen = segments[0] === 'login';
-
-    if (!session && !inLoginScreen) {
-      router.replace('/login');
-    } else if (session && inLoginScreen) {
-      router.replace('/');
-    }
-  }, [isLoading, router, segments, session]);
+  const { session, isLoading, needsNewPassword } = useAuth();
+  const isSignedIn = session !== null;
 
   if (isLoading) {
     return (
@@ -41,8 +18,17 @@ function AuthGate() {
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="login" />
-      <Stack.Screen name="index" />
+      <Stack.Protected
+        guard={isSignedIn && !needsNewPassword}
+        redirectTo={isSignedIn ? 'reset-password' : 'login'}>
+        <Stack.Screen name="index" />
+      </Stack.Protected>
+      <Stack.Protected guard={isSignedIn && needsNewPassword} redirectTo="index">
+        <Stack.Screen name="reset-password" />
+      </Stack.Protected>
+      <Stack.Protected guard={!isSignedIn} redirectTo="index">
+        <Stack.Screen name="login" />
+      </Stack.Protected>
       <Stack.Screen name="auth/callback" />
     </Stack>
   );

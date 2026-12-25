@@ -1,27 +1,38 @@
-import { Redirect } from 'expo-router';
-import { ActivityIndicator, StyleSheet } from 'react-native';
+import { useLinkingURL } from 'expo-linking';
+import { Redirect, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 
-import { ThemedView } from '@/components/themed-view';
+import { AuthButton, AuthScreen } from '@/components/auth-form';
+import type { AuthActionResult } from '@/lib/auth-errors';
+import { completeAuthRedirect } from '@/lib/auth-redirect';
 import { useAuth } from '@/providers/auth-provider';
 
 export default function AuthCallbackScreen() {
-  const { session, isLoading } = useAuth();
+  const url = useLinkingURL();
+  const router = useRouter();
+  const { session } = useAuth();
+  const [result, setResult] = useState<AuthActionResult | null>(null);
 
-  if (isLoading) {
+  useEffect(() => {
+    if (url) {
+      completeAuthRedirect(url).then(setResult);
+    }
+  }, [url]);
+
+  if (result?.error) {
     return (
-      <ThemedView style={styles.container}>
-        <ActivityIndicator size="large" />
-      </ThemedView>
+      <AuthScreen subtitle="We could not use this link" error={result.error}>
+        <AuthButton
+          title={session ? 'Continue' : 'Back to sign in'}
+          onPress={() => router.replace('/')}
+        />
+      </AuthScreen>
     );
   }
 
-  return <Redirect href={session ? '/' : '/login'} />;
-}
+  if (result && session) {
+    return <Redirect href="/" />;
+  }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+  return <AuthScreen subtitle="Checking your link…" />;
+}
