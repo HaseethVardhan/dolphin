@@ -1,76 +1,113 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import {
+  AccessibilityInfo,
+  KeyboardAvoidingView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AuthButton } from '@/components/auth-form';
+import { AccountMenu } from '@/components/chat/account-menu';
+import { Composer } from '@/components/chat/composer';
+import { EmptyState } from '@/components/chat/empty-state';
+import { Thread } from '@/components/chat/thread';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { useAuth } from '@/providers/auth-provider';
+import { ContentWidth } from '@/constants/theme';
+import { useChat } from '@/hooks/use-chat';
+import { useTheme } from '@/hooks/use-theme';
 
-export default function HomeScreen() {
-  const { user, signOut } = useAuth();
-  const [signingOut, setSigningOut] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+const WIDE_BREAKPOINT = 768;
+const ROOMY_HEIGHT = 600;
+const HEADER_HEIGHT = 52;
+const KEYBOARD_GAP = 8;
+const ANNOUNCEMENTS = {
+  finished: 'Dolphin replied',
+  failed: 'Dolphin could not reply',
+  stopped: 'Reply stopped',
+  working: null,
+};
 
-  async function handleSignOut() {
-    setError(null);
-    setSigningOut(true);
-    try {
-      const result = await signOut();
-      if (result.error) {
-        setError(result.error);
-      }
-    } finally {
-      setSigningOut(false);
+export default function ChatScreen() {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const { messages, send, stop, retry, changeCard } = useChat();
+
+  const isWide = width >= WIDE_BREAKPOINT;
+  const gutter = isWide ? 24 : 16;
+  const bottomPadding = Math.max(insets.bottom, 12);
+  const lastMessage = messages.at(-1);
+  const replyStatus = lastMessage?.role === 'assistant' ? lastMessage.status : null;
+
+  useEffect(() => {
+    const announcement = replyStatus && ANNOUNCEMENTS[replyStatus];
+    if (announcement) {
+      AccessibilityInfo.announceForAccessibility(announcement);
     }
-  }
+  }, [replyStatus]);
 
   return (
-    <ThemedView style={styles.container}>
-      <View style={styles.content}>
-        <ThemedText type="subtitle">Dolphin</ThemedText>
-        <ThemedText themeColor="textSecondary">
-          Signed in as {user?.email ?? 'authenticated user'}
+    <ThemedView
+      style={[
+        styles.screen,
+        {
+          paddingTop: insets.top,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}>
+      <View style={[styles.header, { paddingHorizontal: gutter, borderBottomColor: theme.line }]}>
+        <ThemedText accessibilityRole="header" style={styles.name}>
+          Dolphin
         </ThemedText>
-
-        {error ? (
-          <ThemedText type="small" style={styles.errorText}>
-            {error}
-          </ThemedText>
-        ) : null}
-
-        <View style={styles.signOut}>
-          <AuthButton
-            title="Sign Out"
-            variant="secondary"
-            busy={signingOut}
-            onPress={handleSignOut}
-          />
-        </View>
+        <AccountMenu top={insets.top + HEADER_HEIGHT + 4} right={insets.right + gutter - 6} />
       </View>
+
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={KEYBOARD_GAP - bottomPadding}
+        style={styles.body}>
+        {messages.length === 0 ? (
+          <View style={[styles.column, styles.body, { paddingHorizontal: gutter }]}>
+            <EmptyState isRoomy={isWide && height >= ROOMY_HEIGHT} onPick={send} />
+          </View>
+        ) : (
+          <Thread messages={messages} gutter={gutter} onRetry={retry} onChangeCard={changeCard} />
+        )}
+        <View
+          style={[styles.column, { paddingHorizontal: gutter - 4, paddingBottom: bottomPadding }]}>
+          <Composer isWorking={replyStatus === 'working'} onSend={send} onStop={stop} />
+        </View>
+      </KeyboardAvoidingView>
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    justifyContent: 'center',
-    padding: Spacing.four,
   },
-  content: {
-    width: '100%',
-    maxWidth: 400,
-    alignSelf: 'center',
+  header: {
+    height: HEADER_HEIGHT,
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three,
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
   },
-  errorText: {
-    color: '#8C1D18',
-    textAlign: 'center',
+  name: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: 600,
+    letterSpacing: -0.2,
   },
-  signOut: {
-    minWidth: 160,
-    marginTop: Spacing.two,
+  body: {
+    flex: 1,
+  },
+  column: {
+    width: '100%',
+    maxWidth: ContentWidth,
+    alignSelf: 'center',
   },
 });
