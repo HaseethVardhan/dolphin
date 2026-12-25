@@ -37,7 +37,9 @@ The NestJS backend verifies access tokens using Supabase's asymmetric JWKS endpo
 2. Ensure **Email** is enabled.
 3. Keep **Confirm email** on. New users get a link that opens the app at `/auth/callback` and signs them in. The PostgreSQL `user_profiles` row is created on that first sign-in, when the app calls `GET /auth/me`.
 4. Set **Minimum password length** to `8`, the same as the app. The app checks this first, but only Supabase can enforce it.
-5. Before launch, set up **custom SMTP**. Supabase's built-in email service is for testing and only sends a few emails an hour.
+5. Set up **custom SMTP** before anyone outside your Supabase team signs up (**Authentication → Emails → SMTP Settings**). The built-in email service sends 2 emails an hour for the whole project, and only to members of your Supabase team.
+
+To test sign-up without sending email, turn **Confirm email** off for a while. New accounts then sign in straight away, with no check that the address is real, so turn it back on before launch.
 
 ## 4. Configure Google OAuth in Google Cloud Console
 
@@ -79,12 +81,12 @@ Email confirmation, password reset and Google sign-in all return to the app thro
 3. Under **Redirect URLs**, add:
 
    ```text
-   dolphin://auth/callback
-   exp://*.exp.direct/--/auth/callback
-   http://localhost:8081/auth/callback
+   dolphin://auth/callback*
+   exp://*.exp.direct/--/auth/callback*
+   http://localhost:*/auth/callback*
    ```
 
-   The `exp://` entry is for Expo Go and the `localhost` entry is for the web version. Remove both before launch.
+   Keep the `*` at the end, because the app adds an ID to each link. The `exp://` entry is for Expo Go and the `localhost` entry is for the web version. Remove both before launch.
 
 4. To test these links in Expo Go, start the app with `npx expo start --go --tunnel`. Supabase rejects redirects to an IP address, which is what Expo Go uses without a tunnel. Development and production builds don't need this.
 

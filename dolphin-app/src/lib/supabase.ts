@@ -38,7 +38,7 @@ async function deleteSecureStoreChunks(key: string): Promise<void> {
   await SecureStore.deleteItemAsync(getChunkCountKey(key));
 }
 
-const secureStoreAdapter = {
+export const authStorage = {
   getItem: async (key: string): Promise<string | null> => {
     if (Platform.OS === 'web') {
       try {
@@ -115,11 +115,12 @@ const secureStoreAdapter = {
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabasePublishableKey, {
       auth: {
-        storage: secureStoreAdapter,
+        storage: authStorage,
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
         flowType: 'pkce',
+        experimental: { appendPkceFlowIdToRedirects: true },
       },
     })
   : null;
@@ -132,4 +133,16 @@ export function requireSupabaseClient(): SupabaseClient {
     );
   }
   return supabase;
+}
+
+export async function isGoogleSignInEnabled(): Promise<boolean> {
+  try {
+    const response = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+      headers: { apikey: supabasePublishableKey },
+    });
+    const settings = await response.json();
+    return settings.external?.google !== false;
+  } catch {
+    return true;
+  }
 }

@@ -31,7 +31,9 @@ async function exchangeRedirectCode(url: string): Promise<AuthActionResult> {
     return { error: 'This link is not valid. Request a new one.' };
   }
 
-  const { error } = await requireSupabaseClient().auth.exchangeCodeForSession(params.code);
+  const { error } = await requireSupabaseClient().auth.exchangeCodeForSession(params.code, {
+    flowId: params.sb_flow_id,
+  });
   if (error) throw error;
   return { error: null };
 }

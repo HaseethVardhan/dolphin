@@ -34,6 +34,8 @@ for await (const event of runAgent({ messages, signal })) {
 
 The model runs until it is done, with no limit on steps, output or time. Every run ends with one `finished`, `cancelled` or `failed` event. Append `finished.messages` to the conversation history. Aborting `signal` or leaving the loop stops the model request.
 
+`POST /chat` in `src/chat` streams a run to the app. It needs a Supabase access token and takes `{ messages: [{ role, content }] }`, with nothing stored on the server. The reply is one JSON event per line; blank lines keep the connection open while the model thinks.
+
 - `runtime/` runs the model and streams events.
 - `providers/` turns the `LLM_*` settings into a model.
 - `tools/` holds one file per tool. Register each one in `tools/index.ts`.

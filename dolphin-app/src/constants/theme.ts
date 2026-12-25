@@ -14,6 +14,10 @@ export const Colors = {
     backgroundElement: '#F0F0F3',
     backgroundSelected: '#E0E1E6',
     textSecondary: '#60646C',
+    line: 'rgba(0, 0, 0, 0.1)',
+    accent: '#2563EB',
+    onAccent: '#ffffff',
+    negative: '#B42318',
   },
   dark: {
     text: '#ffffff',
@@ -21,6 +25,10 @@ export const Colors = {
     backgroundElement: '#212225',
     backgroundSelected: '#2E3135',
     textSecondary: '#B0B4BA',
+    line: 'rgba(255, 255, 255, 0.14)',
+    accent: '#2563EB',
+    onAccent: '#ffffff',
+    negative: '#F97066',
   },
 } as const;
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
@@ -49,6 +57,8 @@ export const Fonts = Platform.select({
     mono: 'var(--font-mono)',
   },
 });
+
+export const ContentWidth = 768;
 
 export const Spacing = {
   half: 2,
