@@ -1,0 +1,9 @@
+node_modules
+dist
+.DS_Store
+.env
+src/generated
+node_modules/
+dist/
+/.alchemy
+/.prisma-composer
