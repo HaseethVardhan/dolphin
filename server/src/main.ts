@@ -6,7 +6,11 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    // Open chat streams would otherwise keep a server that is told to stop from stopping.
+    forceCloseConnections: true,
+  });
+  app.enableShutdownHooks();
   app.useBodyParser("json", { limit: "1mb" });
   app.enableCors();
   const rawPort = (process.env.PORT ?? "").trim();

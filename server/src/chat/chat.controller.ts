@@ -1,49 +1,107 @@
 import type { ServerResponse } from "node:http";
 
 import {
-  BadRequestException,
   Body,
   Controller,
-  Logger,
+  Get,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Param,
   Post,
+  Query,
   Res,
+  StandardSchemaValidationPipe,
   UseGuards,
+  UsePipes,
 } from "@nestjs/common";
 import { z } from "zod";
 
-import { type AgentEvent, runAgent } from "../agent-core/index.ts";
+import { CurrentUser, type AuthenticatedUser } from "../auth/decorators/current-user.decorator.ts";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
-
-type ChatStreamEvent =
-  | { type: "text"; text: string }
-  | { type: "tool-started"; id: string; tool: string }
-  | { type: "tool-finished"; id: string }
-  | { type: "tool-failed"; id: string }
-  | { type: "finished" }
-  | { type: "failed" };
+import { toStorable } from "./chat-message.ts";
+import { ChatService } from "./chat.service.ts";
 
 const KEEP_ALIVE_MS = 15_000;
+/** The app counts the same way, and tells the user before it sends. */
+const MAX_MESSAGE_LENGTH = 20_000;
 
-const chatRequestSchema = z.object({
-  messages: z
-    .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1) }))
-    .min(1)
-    .max(100)
-    .refine((messages) => messages.at(-1)?.role === "user", "The last message must be from the user."),
+const pageSchema = z.object({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+const messageSchema = z.object({
+  id: z.uuid(),
+  replyId: z.uuid(),
+  text: z.string().overwrite(toStorable).trim().min(1).max(MAX_MESSAGE_LENGTH),
+});
+const replacementSchema = z.object({ id: z.uuid() });
 
+const replyId = () => Param("id", { schema: z.uuid() });
+
+/**
+ * The user's one chat. The app picks the ids of new messages, so it can send any of these requests
+ * again after a lost connection without doing anything twice.
+ */
 @Controller("chat")
 @UseGuards(SupabaseAuthGuard)
+@UsePipes(StandardSchemaValidationPipe)
 export class ChatController {
-  private readonly logger = new Logger(ChatController.name);
+  constructor(@Inject(ChatService) private readonly chat: ChatService) {}
 
-  @Post()
-  async stream(@Body() body: unknown, @Res() response: ServerResponse): Promise<void> {
-    const request = chatRequestSchema.safeParse(body);
-    if (!request.success) {
-      throw new BadRequestException(z.prettifyError(request.error));
-    }
+  @Get("messages")
+  list(
+    @CurrentUser() { id: userId }: AuthenticatedUser,
+    @Query({ schema: pageSchema }) query: z.infer<typeof pageSchema>,
+  ) {
+    return this.chat.page(userId, query);
+  }
 
+  @Post("messages")
+  @HttpCode(200)
+  async send(
+    @CurrentUser() { id: userId }: AuthenticatedUser,
+    @Body({ schema: messageSchema }) message: z.infer<typeof messageSchema>,
+  ) {
+    return { messages: await this.chat.send(userId, message) };
+  }
+
+  @Get("replies/:id")
+  async read(@CurrentUser() { id: userId }: AuthenticatedUser, @replyId() id: string) {
+    const reply = await this.chat.find(userId, id);
+    if (!reply) throw new NotFoundException("There is no such reply.");
+    return { reply };
+  }
+
+  @Post("replies/:id/pause")
+  @HttpCode(200)
+  async pause(@CurrentUser() { id: userId }: AuthenticatedUser, @replyId() id: string) {
+    return { reply: await this.chat.pause(userId, id) };
+  }
+
+  @Post("replies/:id/resume")
+  @HttpCode(200)
+  async resume(@CurrentUser() { id: userId }: AuthenticatedUser, @replyId() id: string) {
+    return { reply: await this.chat.resume(userId, id) };
+  }
+
+  @Post("replies/:id/replace")
+  @HttpCode(200)
+  async replace(
+    @CurrentUser() { id: userId }: AuthenticatedUser,
+    @replyId() id: string,
+    @Body({ schema: replacementSchema }) body: z.infer<typeof replacementSchema>,
+  ) {
+    return { reply: await this.chat.replace(userId, id, body.id) };
+  }
+
+  /** One JSON event a line. Blank lines keep the connection open while the model thinks. */
+  @Get("replies/:id/events")
+  async follow(
+    @CurrentUser() { id: userId }: AuthenticatedUser,
+    @replyId() id: string,
+    @Res() response: ServerResponse,
+  ): Promise<void> {
     const connection = new AbortController();
     response.on("close", () => connection.abort());
     response.writeHead(200, {
@@ -55,39 +113,14 @@ export class ChatController {
     const keepAlive = setInterval(() => response.write("\n"), KEEP_ALIVE_MS);
 
     try {
-      for await (const event of runAgent({
-        history: request.data.messages,
-        limits: { attempts: 1 },
-        signal: connection.signal,
-      })) {
-        if (event.type === "cancelled") break;
-        if (event.type === "failed") this.logger.error(`Agent run failed: ${event.failure.message}`);
-        const streamEvent = toStreamEvent(event);
-        if (streamEvent) response.write(`${JSON.stringify(streamEvent)}\n`);
+      for await (const event of this.chat.follow(userId, id, connection.signal)) {
+        response.write(`${JSON.stringify(event)}\n`);
       }
+    } catch (error) {
+      if (!connection.signal.aborted) throw error;
     } finally {
       clearInterval(keepAlive);
       response.end();
     }
-  }
-}
-
-function toStreamEvent(event: Exclude<AgentEvent, { type: "cancelled" }>): ChatStreamEvent | null {
-  switch (event.type) {
-    case "text":
-      return event;
-    case "tool-call":
-      return { type: "tool-started", id: event.callId, tool: event.tool };
-    case "tool-result":
-      return { type: "tool-finished", id: event.callId };
-    case "tool-error":
-      return { type: "tool-failed", id: event.callId };
-    case "finished":
-    case "failed":
-      return { type: event.type };
-    case "step":
-    case "rewind":
-    case "retrying":
-      return null;
   }
 }

@@ -1,0 +1,91 @@
+import { EventEmitter, on } from "node:events";
+
+import { advance, type AgentEvent, type ReplyProgress } from "../agent-core/index.ts";
+import {
+  type AssistantMessage,
+  type MessageRow,
+  progressOf,
+  type ToolStep,
+  toReply,
+} from "./chat-message.ts";
+
+/** `reply` replaces everything the app has of a reply. `text` goes after what it has. */
+export type ReplyEvent = { type: "reply"; reply: AssistantMessage } | { type: "text"; text: string };
+
+/** A reply while this server is writing it. */
+export class ReplyRun {
+  readonly id: string;
+  readonly userId: string;
+  readonly runId: string;
+  readonly row: MessageRow;
+  readonly controller = new AbortController();
+  /** Resolves once the run has ended and its last state is saved. */
+  done: Promise<void> = Promise.resolve();
+
+  progress: ReplyProgress;
+  /** The tools of the step that is not finished. */
+  private calls: (Omit<ToolStep, "id"> & { callId: string })[] = [];
+  private isRetrying = false;
+  private readonly emitter = new EventEmitter().setMaxListeners(0);
+
+  constructor(row: MessageRow, runId: string) {
+    this.row = row;
+    this.id = row.id;
+    this.userId = row.userId;
+    this.runId = runId;
+    this.progress = progressOf(row);
+  }
+
+  apply(event: AgentEvent): void {
+    const canAppend = this.progress.text !== "" && !this.isRetrying;
+    this.progress = advance(this.progress, event);
+    this.isRetrying = event.type === "retrying";
+
+    switch (event.type) {
+      case "text":
+        if (canAppend) return this.emit(event);
+        break;
+      case "tool-call":
+        this.calls.push({ callId: event.callId, tool: event.tool, status: "running" });
+        break;
+      case "tool-result":
+      case "tool-error": {
+        const status = event.type === "tool-result" ? "done" : "failed";
+        this.calls = this.calls.map((call) =>
+          call.callId === event.callId ? { ...call, status } : call,
+        );
+        break;
+      }
+      case "step":
+      case "retrying":
+        this.calls = [];
+        break;
+    }
+    this.emit({ type: "reply", reply: this.snapshot() });
+  }
+
+  snapshot(): AssistantMessage {
+    const reply = toReply(this.row, this.progress);
+    const calls = this.calls.map(({ tool, status }, index) => ({
+      id: String(reply.steps.length + index),
+      tool,
+      status,
+    }));
+    return { ...reply, steps: [...reply.steps, ...calls], isRetrying: this.isRetrying };
+  }
+
+  /** The reply as it is now, then every change until the run ends. */
+  async *follow(signal: AbortSignal): AsyncGenerator<ReplyEvent> {
+    const events = on(this.emitter, "event", { signal, close: ["end"] });
+    yield { type: "reply", reply: this.snapshot() };
+    for await (const [event] of events) yield event;
+  }
+
+  end(): void {
+    this.emitter.emit("end");
+  }
+
+  private emit(event: ReplyEvent): void {
+    this.emitter.emit("event", event);
+  }
+}

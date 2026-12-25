@@ -1,0 +1,120 @@
+import { type ModelMessage, pruneMessages, splitMessages } from "ai";
+
+import { type FailureReason, type ReplyProgress, textOf } from "../agent-core/index.ts";
+import type { Models } from "../prisma/contract.d.ts";
+
+export type MessageRow = Models.public_ChatMessage;
+
+export interface ToolStep {
+  id: string;
+  tool: string;
+  status: "running" | "done" | "failed";
+}
+
+/** `interrupted`: the server stopped several times while it worked on the reply. */
+export type ReplyFailure = FailureReason | "interrupted";
+
+/** What the app sees of a reply. Tool data and provider errors stay on the server. */
+export interface AssistantMessage {
+  id: string;
+  role: "assistant";
+  status: "working" | "paused" | "finished" | "stopped" | "failed";
+  steps: ToolStep[];
+  text: string;
+  failure: ReplyFailure | null;
+  /** The model could not be reached, and we are about to ask it again. */
+  isRetrying: boolean;
+  createdAt: string;
+}
+
+export type ChatMessage =
+  | { id: string; role: "user"; text: string; createdAt: string }
+  | AssistantMessage;
+
+const HISTORY_TOKENS = 48_000;
+
+export function toChatMessage(row: MessageRow): ChatMessage {
+  const { id, role, text, createdAt } = row;
+  return role === "user"
+    ? { id, role, text, createdAt: createdAt.toISOString() }
+    : toReply(row, progressOf(row));
+}
+
+export function toReply(
+  { id, status, failure, createdAt }: MessageRow,
+  progress: ReplyProgress,
+): AssistantMessage {
+  return {
+    id,
+    role: "assistant",
+    // A replaced reply is only ever read by a device that has not heard of its replacement.
+    status: status === null || status === "replaced" ? "stopped" : status,
+    ...describeProgress(progress),
+    failure: failure as ReplyFailure | null,
+    isRetrying: false,
+    createdAt: createdAt.toISOString(),
+  };
+}
+
+export function progressOf({ steps, text }: Pick<MessageRow, "steps" | "text">): ReplyProgress {
+  return { steps: (steps ?? []) as unknown as ModelMessage[], text };
+}
+
+/** The tools a reply has used and everything it says so far. */
+function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage, "steps" | "text"> {
+  const failedCalls = new Set<string>();
+  for (const message of steps) {
+    if (message.role !== "tool") continue;
+    for (const part of message.content) {
+      if (part.type === "tool-result" && part.output.type.startsWith("error")) {
+        failedCalls.add(part.toolCallId);
+      }
+    }
+  }
+
+  const tools: ToolStep[] = [];
+  for (const message of steps) {
+    if (message.role !== "assistant" || typeof message.content === "string") continue;
+    for (const part of message.content) {
+      if (part.type !== "tool-call") continue;
+      const status = failedCalls.has(part.toolCallId) ? "failed" : "done";
+      tools.push({ id: String(tools.length), tool: part.toolName, status });
+    }
+  }
+
+  return { steps: tools, text: [...steps.map(textOf), text].filter(Boolean).join("\n\n") };
+}
+
+/** What the model gets to see of the chat: the newest messages that fit, oldest first. */
+export function toHistory(rows: MessageRow[]): ModelMessage[] {
+  const messages = rows.flatMap((row): ModelMessage[] => {
+    if (row.role === "user") return [{ role: "user", content: row.text }];
+    const { steps, text } = progressOf(row);
+    return [
+      ...steps,
+      ...(text ? [{ role: "assistant" as const, content: text }] : []),
+    ];
+  });
+  const { recent } = splitMessages({
+    messages: withoutReasoning(messages),
+    maxRecentTokens: HISTORY_TOKENS,
+    countTokens: estimateTokens,
+  });
+  const start = recent.findIndex(({ role }) => role === "user");
+  return recent.slice(Math.max(start, 0));
+}
+
+/** The model needs its reasoning only while it works on a reply. */
+export function withoutReasoning(messages: ModelMessage[]): ModelMessage[] {
+  return pruneMessages({ messages, reasoning: "all" });
+}
+
+/** Three bytes a token is high for English and about right for Indian scripts, so we stay under. */
+function estimateTokens(messages: readonly ModelMessage[]): number {
+  return Math.ceil(Buffer.byteLength(JSON.stringify(messages)) / 3);
+}
+
+/** Postgres refuses NUL characters, and half of an emoji in JSON. Neither can be read anyway. */
+export function toStorable(text: string): string {
+  return Buffer.from(text).toString().replaceAll("\0", "");
+}
