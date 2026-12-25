@@ -9,7 +9,7 @@ const QUESTIONS = [
   {
     question: 'Are my chats saved?',
     answer:
-      'No. A chat stays on your screen until you close or reload the page, and Dolphin does not store it. To answer you, your messages are sent to the AI model that writes the reply.',
+      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. There is no way to delete it in the app yet. To answer you, recent messages are sent to the AI model that writes the reply.',
   },
   {
     question: 'Can it read my email or calendar?',

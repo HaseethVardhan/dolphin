@@ -5,17 +5,14 @@ import { RichText } from '@/components/chat/rich-text';
 import { type Sample, SAMPLES } from '@/components/landing/samples';
 import { Appear } from '@/components/ui/motion';
 import { cn } from '@/components/ui/styles';
-import type { AgentStep } from '@/lib/chat/types';
+import { THINKING, toAgentStep } from '@/lib/chat/labels';
 
 const STEP_MS = 1100;
 const THINKING_MS = 800;
 const WORD_MS = 42;
-const THINKING: AgentStep = { id: 'thinking', label: 'Thinking', status: 'running' };
 
-function clockStep(isDone: boolean): AgentStep {
-  return isDone
-    ? { id: 'clock', label: 'Checked the time', status: 'done' }
-    : { id: 'clock', label: 'Checking the time', status: 'running' };
+function clockStep(isDone: boolean) {
+  return toAgentStep({ id: 'clock', tool: 'getCurrentTime', status: isDone ? 'done' : 'running' });
 }
 
 /** Plays one sample the way the app shows a real reply: a step, then the words as they come. */
