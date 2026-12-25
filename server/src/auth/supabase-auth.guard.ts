@@ -3,11 +3,13 @@ import {
   type ExecutionContext,
   Injectable,
   InternalServerErrorException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import {
   createRemoteJWKSet,
   decodeProtectedHeader,
+  errors,
   jwtVerify,
   type JWTVerifyGetKey,
 } from "jose";
@@ -69,6 +71,15 @@ export function extractBearerToken(
   return token.length > 0 ? token : null;
 }
 
+function isSigningKeyFailure(error: unknown): boolean {
+  return (
+    !(error instanceof errors.JOSEError) ||
+    error instanceof errors.JWKSTimeout ||
+    error instanceof errors.JWKSInvalid ||
+    error.code === errors.JOSEError.code
+  );
+}
+
 export async function verifySupabaseAccessToken(
   token: string,
   config: SupabaseJwtConfig,
@@ -112,6 +123,9 @@ export async function verifySupabaseAccessToken(
   } catch (error) {
     if (error instanceof UnauthorizedException) {
       throw error;
+    }
+    if (isSigningKeyFailure(error)) {
+      throw new ServiceUnavailableException("Could not reach Supabase to verify the token.");
     }
     throw new UnauthorizedException("Invalid or expired authentication token.");
   }

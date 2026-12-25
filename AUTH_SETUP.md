@@ -35,7 +35,9 @@ The NestJS backend verifies access tokens using Supabase's asymmetric JWKS endpo
 
 1. In Supabase, open **Authentication → Sign In / Providers**.
 2. Ensure **Email** is enabled.
-3. Optional: Configure **Confirm email** as desired. The mobile app handles both immediate sign-in and the email-confirmation notice. When email confirmation is enabled, the user is created in Supabase `auth.users` immediately, and the PostgreSQL `user_profiles` row is created as soon as they confirm their email and sign in (when the mobile app receives a session and calls `GET /auth/me`).
+3. Keep **Confirm email** on. New users get a link that opens the app at `/auth/callback` and signs them in. The PostgreSQL `user_profiles` row is created on that first sign-in, when the app calls `GET /auth/me`.
+4. Set **Minimum password length** to `8`, the same as the app. The app checks this first, but only Supabase can enforce it.
+5. Before launch, set up **custom SMTP**. Supabase's built-in email service is for testing and only sends a few emails an hour.
 
 ## 4. Configure Google OAuth in Google Cloud Console
 
@@ -63,16 +65,30 @@ The NestJS backend verifies access tokens using Supabase's asymmetric JWKS endpo
 3. Paste the **Client ID** and **Client Secret** from Google Cloud Console.
 4. Save. Do **not** add the Google Client Secret to `dolphin-app`.
 
-## 6. Configure Mobile Redirect URLs in Supabase
+## 6. Configure Redirect URLs in Supabase
+
+Email confirmation, password reset and Google sign-in all return to the app through these URLs. If a URL is missing, Supabase sends people to the **Site URL** instead, which on a phone is a dead page.
 
 1. In Supabase, open **Authentication → URL Configuration**.
-2. Under **Redirect URLs**, add:
+2. Set **Site URL** to:
 
    ```text
    dolphin://auth/callback
    ```
 
-3. If you test OAuth with Expo Go during development, also add the `exp://.../--/auth/callback` URL printed by Expo when launching the app. For production/dev builds, `dolphin://auth/callback` matches `"scheme": "dolphin"` in `dolphin-app/app.json`.
+3. Under **Redirect URLs**, add:
+
+   ```text
+   dolphin://auth/callback
+   exp://*.exp.direct/--/auth/callback
+   http://localhost:8081/auth/callback
+   ```
+
+   The `exp://` entry is for Expo Go and the `localhost` entry is for the web version. Remove both before launch.
+
+4. To test these links in Expo Go, start the app with `npx expo start --go --tunnel`. Supabase rejects redirects to an IP address, which is what Expo Go uses without a tunnel. Development and production builds don't need this.
+
+Links must be opened on the device that requested them. `dolphin://auth/callback` matches `"scheme": "dolphin"` in `dolphin-app/app.json`.
 
 ## 7. Fill in Environment Variables
 

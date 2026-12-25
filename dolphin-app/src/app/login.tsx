@@ -1,289 +1,205 @@
 import { useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AuthButton, AuthField, AuthScreen } from '@/components/auth-form';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import type { AuthActionResult } from '@/lib/auth-errors';
+import { validateEmail, validateNewPassword } from '@/lib/auth-validation';
 import { useAuth } from '@/providers/auth-provider';
+
+type Mode = 'signIn' | 'signUp' | 'forgotPassword';
+
+const COPY: Record<Mode, { subtitle: string; submit: string }> = {
+  signIn: { subtitle: 'Sign in to continue', submit: 'Sign In' },
+  signUp: { subtitle: 'Create your account', submit: 'Sign Up' },
+  forgotPassword: { subtitle: 'Reset your password', submit: 'Send Reset Link' },
+};
 
 export default function LoginScreen() {
   const theme = useTheme();
-  const { isConfigured, configError, signInWithEmail, signUpWithEmail, signInWithGoogle } =
-    useAuth();
+  const {
+    isConfigured,
+    configError,
+    signInWithEmail,
+    signUpWithEmail,
+    signInWithGoogle,
+    requestPasswordReset,
+  } = useAuth();
 
-  const [mode, setMode] = useState<'signIn' | 'signUp'>('signIn');
+  const [mode, setMode] = useState<Mode>('signIn');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmation, setConfirmation] = useState('');
+  const [result, setResult] = useState<AuthActionResult>({ error: null });
   const [submitting, setSubmitting] = useState(false);
 
   const isDisabled = submitting || !isConfigured;
 
-  async function handleEmailSubmit() {
-    setError(null);
-    setNotice(null);
+  function switchMode(nextMode: Mode) {
+    setMode(nextMode);
+    setPassword('');
+    setConfirmation('');
+    setResult({ error: null });
+  }
 
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !password) {
-      setError('Please enter both your email and password.');
+  async function run(action: () => Promise<AuthActionResult>) {
+    setResult({ error: null });
+    setSubmitting(true);
+
+    const nextResult = await action();
+
+    setSubmitting(false);
+    if (nextResult.notice) {
+      switchMode('signIn');
+    }
+    setResult(nextResult);
+  }
+
+  function handleSubmit() {
+    if (isDisabled) {
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const result =
-        mode === 'signIn'
-          ? await signInWithEmail(trimmedEmail, password)
-          : await signUpWithEmail(trimmedEmail, password);
+    const trimmedEmail = email.trim();
+    const problem =
+      validateEmail(trimmedEmail) ??
+      (mode === 'signIn' && !password ? 'Enter your password.' : null) ??
+      (mode === 'signUp' ? validateNewPassword(password, confirmation) : null);
 
-      if (result.error) {
-        setError(result.error);
-        return;
-      }
-
-      if (result.requiresEmailConfirmation) {
-        setNotice(
-          'Account created. Check your email to confirm your account before signing in.',
-        );
-        setMode('signIn');
-      }
-    } finally {
-      setSubmitting(false);
+    if (problem) {
+      setResult({ error: problem });
+      return;
     }
-  }
 
-  async function handleGoogleSignIn() {
-    setError(null);
-    setNotice(null);
-    setSubmitting(true);
-
-    try {
-      const result = await signInWithGoogle();
-      if (result.error) {
-        setError(result.error);
+    run(() => {
+      switch (mode) {
+        case 'signIn':
+          return signInWithEmail(trimmedEmail, password);
+        case 'signUp':
+          return signUpWithEmail(trimmedEmail, password);
+        case 'forgotPassword':
+          return requestPasswordReset(trimmedEmail);
       }
-    } finally {
-      setSubmitting(false);
-    }
+    });
   }
 
   return (
-    <ThemedView style={styles.container}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled">
-          <View style={styles.card}>
-            <ThemedText type="subtitle" style={styles.title}>
-              Dolphin
+    <AuthScreen
+      subtitle={COPY[mode].subtitle}
+      error={result.error ?? configError}
+      notice={result.notice}>
+      {mode !== 'forgotPassword' ? (
+        <>
+          <AuthButton
+            title="Continue with Google"
+            variant="secondary"
+            disabled={isDisabled}
+            onPress={() => run(signInWithGoogle)}
+          />
+          <View style={styles.dividerRow}>
+            <View style={[styles.dividerLine, { backgroundColor: theme.backgroundSelected }]} />
+            <ThemedText type="small" themeColor="textSecondary">
+              or
             </ThemedText>
-            <ThemedText themeColor="textSecondary" style={styles.subtitle}>
-              {mode === 'signIn'
-                ? 'Sign in to continue'
-                : 'Create your account'}
-            </ThemedText>
-
-            {configError ? (
-              <View style={[styles.messageBox, styles.warningBox]}>
-                <ThemedText type="small" style={styles.warningText}>
-                  {configError}
-                </ThemedText>
-              </View>
-            ) : null}
-
-            {error ? (
-              <View style={[styles.messageBox, styles.errorBox]}>
-                <ThemedText type="small" style={styles.errorText}>
-                  {error}
-                </ThemedText>
-              </View>
-            ) : null}
-
-            {notice ? (
-              <View style={[styles.messageBox, styles.noticeBox]}>
-                <ThemedText type="small" style={styles.noticeText}>
-                  {notice}
-                </ThemedText>
-              </View>
-            ) : null}
-
-            <Pressable
-              accessibilityRole="button"
-              disabled={isDisabled}
-              onPress={handleGoogleSignIn}
-              style={({ pressed }) => [
-                styles.button,
-                styles.googleButton,
-                {
-                  backgroundColor: theme.backgroundElement,
-                  borderColor: theme.backgroundSelected,
-                },
-                (pressed || isDisabled) && styles.disabled,
-              ]}>
-              <ThemedText type="smallBold">Continue with Google</ThemedText>
-            </Pressable>
-
-            <View style={styles.dividerRow}>
-              <View
-                style={[styles.dividerLine, { backgroundColor: theme.backgroundSelected }]}
-              />
-              <ThemedText type="small" themeColor="textSecondary">
-                or
-              </ThemedText>
-              <View
-                style={[styles.dividerLine, { backgroundColor: theme.backgroundSelected }]}
-              />
-            </View>
-
-            <TextInput
-              autoCapitalize="none"
-              autoComplete="email"
-              autoCorrect={false}
-              editable={!submitting}
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              placeholder="Email"
-              placeholderTextColor={theme.textSecondary}
-              style={[
-                styles.input,
-                {
-                  color: theme.text,
-                  backgroundColor: theme.backgroundElement,
-                  borderColor: theme.backgroundSelected,
-                },
-              ]}
-              value={email}
-            />
-
-            <TextInput
-              autoCapitalize="none"
-              autoComplete={mode === 'signIn' ? 'current-password' : 'new-password'}
-              editable={!submitting}
-              onChangeText={setPassword}
-              placeholder="Password"
-              placeholderTextColor={theme.textSecondary}
-              secureTextEntry
-              style={[
-                styles.input,
-                {
-                  color: theme.text,
-                  backgroundColor: theme.backgroundElement,
-                  borderColor: theme.backgroundSelected,
-                },
-              ]}
-              value={password}
-            />
-
-            <Pressable
-              accessibilityRole="button"
-              disabled={isDisabled}
-              onPress={handleEmailSubmit}
-              style={({ pressed }) => [
-                styles.button,
-                styles.primaryButton,
-                (pressed || isDisabled) && styles.disabled,
-              ]}>
-              {submitting ? (
-                <ActivityIndicator color="#ffffff" size="small" />
-              ) : (
-                <ThemedText type="smallBold" style={styles.primaryButtonText}>
-                  {mode === 'signIn' ? 'Sign In' : 'Sign Up'}
-                </ThemedText>
-              )}
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              disabled={submitting}
-              onPress={() => {
-                setError(null);
-                setNotice(null);
-                setMode(mode === 'signIn' ? 'signUp' : 'signIn');
-              }}
-              style={styles.switchModeButton}>
-              <ThemedText type="small" themeColor="textSecondary">
-                {mode === 'signIn'
-                  ? "Don't have an account? "
-                  : 'Already have an account? '}
-                <ThemedText type="smallBold" style={styles.linkText}>
-                  {mode === 'signIn' ? 'Sign Up' : 'Sign In'}
-                </ThemedText>
-              </ThemedText>
-            </Pressable>
+            <View style={[styles.dividerLine, { backgroundColor: theme.backgroundSelected }]} />
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </ThemedView>
+        </>
+      ) : null}
+
+      <AuthField
+        autoComplete="email"
+        editable={!submitting}
+        keyboardType="email-address"
+        onChangeText={setEmail}
+        onSubmitEditing={handleSubmit}
+        placeholder="Email"
+        value={email}
+      />
+
+      {mode !== 'forgotPassword' ? (
+        <AuthField
+          autoComplete={mode === 'signIn' ? 'current-password' : 'new-password'}
+          editable={!submitting}
+          onChangeText={setPassword}
+          onSubmitEditing={handleSubmit}
+          placeholder="Password"
+          secureTextEntry
+          value={password}
+        />
+      ) : null}
+
+      {mode === 'signUp' ? (
+        <AuthField
+          autoComplete="new-password"
+          editable={!submitting}
+          onChangeText={setConfirmation}
+          onSubmitEditing={handleSubmit}
+          placeholder="Confirm password"
+          secureTextEntry
+          value={confirmation}
+        />
+      ) : null}
+
+      <AuthButton
+        title={COPY[mode].submit}
+        busy={submitting}
+        disabled={isDisabled}
+        onPress={handleSubmit}
+      />
+
+      {mode === 'signIn' ? (
+        <>
+          <ModeLink
+            label="Forgot password?"
+            disabled={submitting}
+            onPress={() => switchMode('forgotPassword')}
+          />
+          <ModeLink
+            prompt="Don't have an account? "
+            label="Sign Up"
+            disabled={submitting}
+            onPress={() => switchMode('signUp')}
+          />
+        </>
+      ) : (
+        <ModeLink
+          prompt={mode === 'signUp' ? 'Already have an account? ' : undefined}
+          label={mode === 'signUp' ? 'Sign In' : 'Back to sign in'}
+          disabled={submitting}
+          onPress={() => switchMode('signIn')}
+        />
+      )}
+    </AuthScreen>
+  );
+}
+
+interface ModeLinkProps {
+  prompt?: string;
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}
+
+function ModeLink({ prompt, label, disabled, onPress }: ModeLinkProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={styles.modeLink}>
+      <ThemedText type="small" themeColor="textSecondary">
+        {prompt}
+        <ThemedText type="smallBold" style={styles.linkText}>
+          {label}
+        </ThemedText>
+      </ThemedText>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: Spacing.four,
-  },
-  card: {
-    width: '100%',
-    maxWidth: 400,
-    alignSelf: 'center',
-    gap: Spacing.three,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  subtitle: {
-    textAlign: 'center',
-    marginBottom: Spacing.two,
-  },
-  messageBox: {
-    padding: Spacing.three,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  warningBox: {
-    backgroundColor: '#FFF8E6',
-    borderColor: '#F5C451',
-  },
-  warningText: {
-    color: '#7A5200',
-  },
-  errorBox: {
-    backgroundColor: '#FEECEC',
-    borderColor: '#F09494',
-  },
-  errorText: {
-    color: '#8C1D18',
-  },
-  noticeBox: {
-    backgroundColor: '#EAF5EE',
-    borderColor: '#7CC49A',
-  },
-  noticeText: {
-    color: '#175933',
-  },
-  googleButton: {
-    borderWidth: 1,
-  },
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -294,33 +210,11 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 1,
   },
-  input: {
-    height: 48,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: Spacing.three,
-    fontSize: 16,
-  },
-  button: {
-    height: 48,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryButton: {
-    backgroundColor: '#2563EB',
-  },
-  primaryButtonText: {
-    color: '#ffffff',
-  },
-  switchModeButton: {
+  modeLink: {
     alignItems: 'center',
     paddingVertical: Spacing.two,
   },
   linkText: {
     color: '#2563EB',
-  },
-  disabled: {
-    opacity: 0.6,
   },
 });

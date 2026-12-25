@@ -1,14 +1,13 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { AuthButton } from '@/components/auth-form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/providers/auth-provider';
 
 export default function HomeScreen() {
-  const theme = useTheme();
   const { user, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,24 +39,14 @@ export default function HomeScreen() {
           </ThemedText>
         ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          disabled={signingOut}
-          onPress={handleSignOut}
-          style={({ pressed }) => [
-            styles.button,
-            {
-              backgroundColor: theme.backgroundElement,
-              borderColor: theme.backgroundSelected,
-            },
-            (pressed || signingOut) && styles.disabled,
-          ]}>
-          {signingOut ? (
-            <ActivityIndicator size="small" />
-          ) : (
-            <ThemedText type="smallBold">Sign Out</ThemedText>
-          )}
-        </Pressable>
+        <View style={styles.signOut}>
+          <AuthButton
+            title="Sign Out"
+            variant="secondary"
+            busy={signingOut}
+            onPress={handleSignOut}
+          />
+        </View>
       </View>
     </ThemedView>
   );
@@ -80,17 +69,8 @@ const styles = StyleSheet.create({
     color: '#8C1D18',
     textAlign: 'center',
   },
-  button: {
-    height: 48,
+  signOut: {
     minWidth: 160,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
     marginTop: Spacing.two,
-  },
-  disabled: {
-    opacity: 0.6,
   },
 });

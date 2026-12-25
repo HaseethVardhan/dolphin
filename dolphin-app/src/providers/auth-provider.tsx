@@ -1,13 +1,12 @@
 import type { Session, User } from '@supabase/supabase-js';
-import * as AuthSession from 'expo-auth-session';
-import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { syncUserProfile } from '@/lib/api';
+import { attempt, type AuthActionResult, EMAIL_TAKEN_MESSAGE } from '@/lib/auth-errors';
+import { authRedirectUrl, completeAuthRedirect } from '@/lib/auth-redirect';
 import {
-  authRedirectScheme,
   isSupabaseConfigured,
   requireSupabaseClient,
   supabase,
@@ -16,51 +15,33 @@ import {
 
 WebBrowser.maybeCompleteAuthSession();
 
-export interface AuthActionResult {
-  error: string | null;
-  requiresEmailConfirmation?: boolean;
-  cancelled?: boolean;
-}
-
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
   isLoading: boolean;
+  needsNewPassword: boolean;
   isConfigured: boolean;
   configError: string | null;
   signInWithEmail: (email: string, password: string) => Promise<AuthActionResult>;
   signUpWithEmail: (email: string, password: string) => Promise<AuthActionResult>;
   signInWithGoogle: () => Promise<AuthActionResult>;
+  requestPasswordReset: (email: string) => Promise<AuthActionResult>;
+  updatePassword: (password: string) => Promise<AuthActionResult>;
   signOut: () => Promise<AuthActionResult>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function parseOAuthCallbackParams(url: string): Record<string, string> {
-  const params: Record<string, string> = {};
+const REPEAT_SIGN_UP_GAP_MS = 10_000;
 
-  const parsed = Linking.parse(url);
-  if (parsed.queryParams) {
-    for (const [key, value] of Object.entries(parsed.queryParams)) {
-      if (typeof value === 'string') {
-        params[key] = value;
-      }
-    }
-  }
-
-  const hashIndex = url.indexOf('#');
-  if (hashIndex !== -1) {
-    const hashParams = new URLSearchParams(url.slice(hashIndex + 1));
-    hashParams.forEach((value, key) => {
-      params[key] = value;
-    });
-  }
-
-  return params;
+function isRepeatSignUp(user: User): boolean {
+  const sentAt = Date.parse(user.confirmation_sent_at ?? user.created_at);
+  return sentAt - Date.parse(user.created_at) > REPEAT_SIGN_UP_GAP_MS;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
+  const [needsNewPassword, setNeedsNewPassword] = useState(false);
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
   const syncedUserIdRef = useRef<string | null>(null);
 
@@ -124,8 +105,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, nextSession) => {
+    } = client.auth.onAuthStateChange((event, nextSession) => {
       if (isMounted) {
+        if (event === 'PASSWORD_RECOVERY') {
+          setNeedsNewPassword(true);
+        } else if (event === 'USER_UPDATED' || event === 'SIGNED_OUT') {
+          setNeedsNewPassword(false);
+        }
         setSession(nextSession);
         setIsLoading(false);
       }
@@ -146,128 +132,97 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  async function signInWithEmail(email: string, password: string): Promise<AuthActionResult> {
-    try {
-      const client = requireSupabaseClient();
-      const { error } = await client.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
+  function signInWithEmail(email: string, password: string) {
+    return attempt(async () => {
+      const { auth } = requireSupabaseClient();
+      const { error } = await auth.signInWithPassword({ email, password });
 
-      if (error) {
-        return { error: error.message };
-      }
-
-      return { error: null };
-    } catch (error) {
-      return {
-        error: error instanceof Error ? error.message : 'Unable to sign in.',
-      };
-    }
-  }
-
-  async function signUpWithEmail(email: string, password: string): Promise<AuthActionResult> {
-    try {
-      const client = requireSupabaseClient();
-      const { data, error } = await client.auth.signUp({
-        email: email.trim(),
-        password,
-      });
-
-      if (error) {
-        return { error: error.message };
-      }
-
-      const requiresEmailConfirmation = !data.session;
-      return {
-        error: null,
-        requiresEmailConfirmation,
-      };
-    } catch (error) {
-      return {
-        error: error instanceof Error ? error.message : 'Unable to sign up.',
-      };
-    }
-  }
-
-  async function signInWithGoogle(): Promise<AuthActionResult> {
-    try {
-      const client = requireSupabaseClient();
-      const redirectTo = AuthSession.makeRedirectUri({
-        path: 'auth/callback',
-        native: `${authRedirectScheme}://auth/callback`,
-      });
-
-      const { data, error } = await client.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo,
-          skipBrowserRedirect: true,
-        },
-      });
-
-      if (error || !data.url) {
-        return { error: error?.message ?? 'Unable to start Google sign-in.' };
-      }
-
-      const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-
-      if (result.type === 'cancel' || result.type === 'dismiss') {
-        return { error: null, cancelled: true };
-      }
-
-      if (result.type !== 'success' || !result.url) {
-        return { error: 'Google sign-in did not complete.' };
-      }
-
-      const params = parseOAuthCallbackParams(result.url);
-
-      if (params.error || params.error_description) {
+      if (error?.code === 'email_not_confirmed') {
+        const { error: resendError } = await auth.resend({
+          type: 'signup',
+          email,
+          options: { emailRedirectTo: authRedirectUrl },
+        });
         return {
-          error: params.error_description ?? params.error ?? 'Google sign-in failed.',
+          error: resendError
+            ? 'Confirm your email before signing in. Check your inbox for the link.'
+            : `Confirm your email before signing in. We sent a new link to ${email}.`,
         };
       }
 
-      if (params.code) {
-        const { error: exchangeError } = await client.auth.exchangeCodeForSession(params.code);
-        if (exchangeError) {
-          return { error: exchangeError.message };
-        }
-        return { error: null };
-      }
-
-      if (params.access_token && params.refresh_token) {
-        const { error: sessionError } = await client.auth.setSession({
-          access_token: params.access_token,
-          refresh_token: params.refresh_token,
-        });
-        if (sessionError) {
-          return { error: sessionError.message };
-        }
-        return { error: null };
-      }
-
-      return { error: 'No authentication tokens returned from Google sign-in.' };
-    } catch (error) {
-      return {
-        error: error instanceof Error ? error.message : 'Unable to sign in with Google.',
-      };
-    }
+      if (error) throw error;
+      return { error: null };
+    });
   }
 
-  async function signOut(): Promise<AuthActionResult> {
-    try {
-      const client = requireSupabaseClient();
-      const { error } = await client.auth.signOut();
-      if (error) {
-        return { error: error.message };
+  function signUpWithEmail(email: string, password: string) {
+    return attempt(async () => {
+      const { data, error } = await requireSupabaseClient().auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: authRedirectUrl },
+      });
+
+      if (error) throw error;
+      if (data.session || !data.user) {
+        return { error: null };
       }
-      return { error: null };
-    } catch (error) {
+      if (data.user.identities?.length === 0) {
+        return { error: EMAIL_TAKEN_MESSAGE };
+      }
       return {
-        error: error instanceof Error ? error.message : 'Unable to sign out.',
+        error: null,
+        notice: isRepeatSignUp(data.user)
+          ? `You already signed up with ${email}, and your first password still applies. We sent a new link to confirm your email.`
+          : `Account created. Open the link we sent to ${email} to confirm it.`,
       };
-    }
+    });
+  }
+
+  function signInWithGoogle() {
+    return attempt(async () => {
+      const { data, error } = await requireSupabaseClient().auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: authRedirectUrl, skipBrowserRedirect: true },
+      });
+      if (error) throw error;
+
+      const result = await WebBrowser.openAuthSessionAsync(data.url, authRedirectUrl);
+
+      if (result.type === 'cancel' || result.type === 'dismiss') {
+        return { error: null };
+      }
+      if (result.type !== 'success') {
+        return { error: 'Google sign-in did not complete.' };
+      }
+      return completeAuthRedirect(result.url);
+    });
+  }
+
+  function requestPasswordReset(email: string) {
+    return attempt(async () => {
+      const { error } = await requireSupabaseClient().auth.resetPasswordForEmail(email, {
+        redirectTo: authRedirectUrl,
+      });
+      if (error) throw error;
+      return { error: null, notice: `If ${email} has an account, we sent it a reset link.` };
+    });
+  }
+
+  function updatePassword(password: string) {
+    return attempt(async () => {
+      const { error } = await requireSupabaseClient().auth.updateUser({ password });
+      if (error) throw error;
+      return { error: null };
+    });
+  }
+
+  function signOut() {
+    return attempt(async () => {
+      const { error } = await requireSupabaseClient().auth.signOut({ scope: 'local' });
+      if (error) throw error;
+      return { error: null };
+    });
   }
 
   return (
@@ -276,11 +231,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         session,
         user: session?.user ?? null,
         isLoading,
+        needsNewPassword,
         isConfigured: isSupabaseConfigured,
         configError: supabaseConfigError,
         signInWithEmail,
         signUpWithEmail,
         signInWithGoogle,
+        requestPasswordReset,
+        updatePassword,
         signOut,
       }}>
       {children}
