@@ -191,7 +191,7 @@ function ModeLink({ prompt, label, disabled, onPress }: ModeLinkProps) {
       style={styles.modeLink}>
       <ThemedText type="small" themeColor="textSecondary">
         {prompt}
-        <ThemedText type="smallBold" style={styles.linkText}>
+        <ThemedText type="smallBold" themeColor="accent">
           {label}
         </ThemedText>
       </ThemedText>
@@ -213,8 +213,5 @@ const styles = StyleSheet.create({
   modeLink: {
     alignItems: 'center',
     paddingVertical: Spacing.two,
-  },
-  linkText: {
-    color: '#2563EB',
   },
 });

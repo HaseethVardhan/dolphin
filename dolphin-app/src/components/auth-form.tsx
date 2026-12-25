@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+import Eye from 'lucide-react-native/icons/eye';
+import EyeOff from 'lucide-react-native/icons/eye-off';
+import { type ReactNode, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -64,25 +66,40 @@ export function AuthScreen({ subtitle, error, notice, children }: AuthScreenProp
   );
 }
 
-export function AuthField(props: TextInputProps) {
+export function AuthField({ secureTextEntry = false, ...props }: TextInputProps) {
   const theme = useTheme();
+  const [isRevealed, setIsRevealed] = useState(false);
+  const RevealIcon = isRevealed ? EyeOff : Eye;
 
   return (
-    <TextInput
-      accessibilityLabel={props.placeholder}
-      autoCapitalize="none"
-      autoCorrect={false}
-      placeholderTextColor={theme.textSecondary}
-      style={[
-        styles.input,
-        {
-          color: theme.text,
-          backgroundColor: theme.backgroundElement,
-          borderColor: theme.backgroundSelected,
-        },
-      ]}
-      {...props}
-    />
+    <View>
+      <TextInput
+        accessibilityLabel={props.placeholder}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholderTextColor={theme.textSecondary}
+        secureTextEntry={secureTextEntry && !isRevealed}
+        style={[
+          styles.input,
+          secureTextEntry && styles.passwordInput,
+          {
+            color: theme.text,
+            backgroundColor: theme.backgroundElement,
+            borderColor: theme.backgroundSelected,
+          },
+        ]}
+        {...props}
+      />
+      {secureTextEntry ? (
+        <Pressable
+          accessibilityLabel={isRevealed ? 'Hide password' : 'Show password'}
+          accessibilityRole="button"
+          onPress={() => setIsRevealed(!isRevealed)}
+          style={styles.revealButton}>
+          <RevealIcon color={theme.textSecondary} size={20} strokeWidth={1.75} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -115,14 +132,14 @@ export function AuthButton({
       style={({ pressed }) => [
         styles.button,
         isPrimary
-          ? styles.primaryButton
+          ? { backgroundColor: theme.accent, borderColor: theme.accent }
           : { backgroundColor: theme.backgroundElement, borderColor: theme.backgroundSelected },
         (pressed || isInactive) && styles.inactive,
       ]}>
       {busy ? (
-        <ActivityIndicator color={isPrimary ? '#ffffff' : theme.text} size="small" />
+        <ActivityIndicator color={isPrimary ? theme.onAccent : theme.text} size="small" />
       ) : (
-        <ThemedText type="smallBold" style={isPrimary && styles.primaryButtonText}>
+        <ThemedText type="smallBold" themeColor={isPrimary ? 'onAccent' : 'text'}>
           {title}
         </ThemedText>
       )}
@@ -178,19 +195,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     fontSize: 16,
   },
+  passwordInput: {
+    paddingRight: 48,
+  },
+  revealButton: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   button: {
     height: 48,
     borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  primaryButton: {
-    backgroundColor: '#2563EB',
-    borderColor: '#2563EB',
-  },
-  primaryButtonText: {
-    color: '#ffffff',
   },
   inactive: {
     opacity: 0.6,
