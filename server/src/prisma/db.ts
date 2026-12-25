@@ -3,10 +3,12 @@ import "temporal-polyfill/global";
 
 import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
+import { Pool } from "pg";
 
 import service from "../../service.ts";
 import type { Contract } from "./contract.d.ts";
 import contractJson from "./contract.json" with { type: "json" };
+import { closeSilentConnections } from "./silent-connections.ts";
 
 export const contract = contractFromJson<Contract>(contractJson);
 
@@ -20,10 +22,27 @@ function loadComposerDatabase() {
 
 function createDb() {
   const { database, composerError } = loadComposerDatabase();
-  if (database) return database.client;
+  if (database) {
+    const { connection } = database;
+    if (connection.kind === "pgPool") closeSilentConnections(connection.pool);
+    return database.client;
+  }
   const url = process.env.DATABASE_URL;
-  if (url) return postgres({ contract, url });
+  if (url) return postgres({ contract, pg: createPool(url) });
   return failOnFirstUse(composerError);
+}
+
+/** Set up like the pool that Prisma Composer makes. */
+function createPool(url: string): Pool {
+  const pool = new Pool({
+    connectionString: url,
+    connectionTimeoutMillis: 20_000,
+    idleTimeoutMillis: 5_000,
+    allowExitOnIdle: true,
+  });
+  pool.on("error", (error) => console.error("An idle database connection was lost", error));
+  closeSilentConnections(pool);
+  return pool;
 }
 
 export const db = createDb();

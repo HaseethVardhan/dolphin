@@ -22,7 +22,7 @@
     "migration:show": "prisma migration show",
     "migration:status": "prisma migration status",
     "start": "node dist/server.mjs",
-    "test": "tsx --test \"src/**/*.spec.ts\""
+    "test": "tsx --test --test-force-exit \"src/**/*.spec.ts\""
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.112",
