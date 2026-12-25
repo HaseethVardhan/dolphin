@@ -8,8 +8,12 @@ import type {
   HistoryMessage,
   ResultCard,
 } from '@/lib/chat/types';
+import type { Message } from '@/lib/message';
 
-const EMPTY_REPLY_ERROR = 'Dolphin did not have an answer.';
+const EMPTY_REPLY_ERROR: Message = {
+  title: 'Dolphin had no answer',
+  advice: 'Try again, or ask in other words.',
+};
 
 type ChatAction =
   | { type: 'sent'; id: string; text: string }

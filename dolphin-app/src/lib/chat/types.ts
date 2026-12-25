@@ -1,3 +1,5 @@
+import type { Message } from '@/lib/message';
+
 export interface EmailCard {
   kind: 'email';
   to: string;
@@ -34,7 +36,7 @@ export interface AssistantMessage {
   steps: AgentStep[];
   text: string;
   card: ResultCard | null;
-  error: string | null;
+  error: Message | null;
 }
 
 export type ChatMessage = UserMessage | AssistantMessage;
@@ -50,4 +52,4 @@ export type ChatEvent =
   | { type: 'text'; text: string }
   | { type: 'card'; card: ResultCard }
   | { type: 'finished' }
-  | { type: 'failed'; message: string };
+  | { type: 'failed'; message: Message };

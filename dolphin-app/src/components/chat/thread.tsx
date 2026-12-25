@@ -1,31 +1,26 @@
-import ArrowDown from 'lucide-react-native/icons/arrow-down';
 import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
-  StyleSheet,
   View,
 } from 'react-native';
 
-import { IconButton } from '@/components/chat/controls';
 import { AssistantMessageView, UserMessageView } from '@/components/chat/message';
-import { ContentWidth } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { IconButton } from '@/components/ui/button';
+import { Appear } from '@/components/ui/motion';
 import type { ChatMessage, ResultCard } from '@/lib/chat/types';
 
 interface ThreadProps {
   messages: ChatMessage[];
-  gutter: number;
   onRetry: (replyId: string) => void;
   onChangeCard: (replyId: string, card: ResultCard) => void;
 }
 
 const NEAR_END = 64;
 
-export function Thread({ messages, gutter, onRetry, onChangeCard }: ThreadProps) {
-  const theme = useTheme();
+export function Thread({ messages, onRetry, onChangeCard }: ThreadProps) {
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const isFollowingRef = useRef(true);
   const offsetRef = useRef(0);
@@ -61,10 +56,10 @@ export function Thread({ messages, gutter, onRetry, onChangeCard }: ThreadProps)
   }, [messages.length]);
 
   return (
-    <View style={styles.container}>
+    <View className="flex-1">
       <FlatList
         ref={listRef}
-        contentContainerStyle={[styles.content, { paddingHorizontal: gutter }]}
+        contentContainerClassName="w-full max-w-3xl gap-6 self-center px-4 pb-4 pt-6 md:px-6"
         data={messages}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
@@ -87,32 +82,12 @@ export function Thread({ messages, gutter, onRetry, onChangeCard }: ThreadProps)
         scrollEventThrottle={16}
       />
       {isAwayFromEnd ? (
-        <View style={[styles.jump, { backgroundColor: theme.background, borderColor: theme.line }]}>
-          <IconButton icon={ArrowDown} label="Go to latest" onPress={() => scrollToEnd(true)} />
+        <View className="absolute bottom-3 self-center">
+          <Appear className="rounded-control border border-border-strong bg-card shadow-float">
+          <IconButton icon="arrowDown" label="Go to latest" onPress={() => scrollToEnd(true)} />
+          </Appear>
         </View>
       ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    width: '100%',
-    maxWidth: ContentWidth,
-    alignSelf: 'center',
-    paddingTop: 24,
-    paddingBottom: 16,
-    gap: 24,
-  },
-  jump: {
-    position: 'absolute',
-    bottom: 12,
-    alignSelf: 'center',
-    borderRadius: 19,
-    borderWidth: 1,
-    boxShadow: '0 4px 16px rgba(0, 0, 0, 0.1)',
-  },
-});

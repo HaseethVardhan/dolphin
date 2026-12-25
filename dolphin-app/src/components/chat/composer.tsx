@@ -1,18 +1,9 @@
-import ArrowUp from 'lucide-react-native/icons/arrow-up';
-import Square from 'lucide-react-native/icons/square';
 import { useState } from 'react';
-import {
-  Platform,
-  StyleSheet,
-  TextInput,
-  type TextInputKeyPressEvent,
-  type TextStyle,
-  View,
-} from 'react-native';
+import { Platform, TextInput, type TextInputKeyPressEvent, View } from 'react-native';
 
-import { IconButton } from '@/components/chat/controls';
-import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
+import { IconButton } from '@/components/ui/button';
+import { cn } from '@/components/ui/styles';
+import { Text } from '@/components/ui/text';
 
 interface ComposerProps {
   isWorking: boolean;
@@ -25,16 +16,11 @@ const HAS_KEYBOARD =
   typeof window !== 'undefined' &&
   window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-const webInputStyle = {
-  fieldSizing: 'content',
-  outlineStyle: 'none',
-} as unknown as TextStyle;
-
 export function Composer({ isWorking, onSend, onStop }: ComposerProps) {
-  const theme = useTheme();
   const [text, setText] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const trimmedText = text.trim();
+  const canStop = isWorking && !trimmedText;
 
   function handleSend() {
     if (trimmedText) {
@@ -52,15 +38,13 @@ export function Composer({ isWorking, onSend, onStop }: ComposerProps) {
   }
 
   return (
-    <View style={styles.wrapper}>
+    <View className="gap-2 pt-2">
       <View
-        style={[
-          styles.field,
-          {
-            backgroundColor: theme.background,
-            borderColor: isFocused ? theme.textSecondary : theme.line,
-          },
-        ]}>
+        className={cn(
+          'flex-row items-end rounded-2xl border bg-card p-[5px] pl-3.5',
+          'web:ring-0 web:ring-foreground/10 web:transition-[border-color,box-shadow] web:duration-200',
+          isFocused ? 'border-control web:ring-3' : 'border-border-strong',
+        )}>
         <TextInput
           accessibilityLabel="Message Dolphin"
           autoFocus={HAS_KEYBOARD}
@@ -70,56 +54,22 @@ export function Composer({ isWorking, onSend, onStop }: ComposerProps) {
           onFocus={() => setIsFocused(true)}
           onKeyPress={handleKeyPress}
           placeholder="Ask in any language"
-          placeholderTextColor={theme.textSecondary}
-          style={[styles.input, { color: theme.text }, Platform.OS === 'web' && webInputStyle]}
+          placeholderTextColorClassName="accent-muted-foreground"
+          className="max-h-[156px] min-h-9 flex-1 py-2 pr-2 font-sans text-[16px] text-foreground web:field-sizing-content web:resize-none web:outline-none"
           {...(Platform.OS === 'web' && { rows: 1 })}
           value={text}
         />
-        {isWorking && !trimmedText ? (
-          <IconButton icon={Square} isFilled isSolid label="Stop" onPress={onStop} />
-        ) : (
-          <IconButton
-            icon={ArrowUp}
-            disabled={!trimmedText}
-            isFilled
-            label="Send"
-            onPress={handleSend}
-          />
-        )}
+        <IconButton
+          icon={canStop ? 'stop' : 'arrowUp'}
+          variant="primary"
+          disabled={!canStop && !trimmedText}
+          label={canStop ? 'Stop' : 'Send'}
+          onPress={canStop ? onStop : handleSend}
+        />
       </View>
-      <ThemedText themeColor="textSecondary" style={styles.note}>
+      <Text variant="note" tone="soft" className="text-center web:text-balance">
         Dolphin can make mistakes. Chats are not saved yet.
-      </ThemedText>
+      </Text>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  wrapper: {
-    paddingTop: 8,
-    gap: 8,
-  },
-  field: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    padding: 6,
-    paddingLeft: 18,
-    borderRadius: 25,
-    borderWidth: 1,
-  },
-  input: {
-    flex: 1,
-    minHeight: 36,
-    maxHeight: 156,
-    paddingTop: 8,
-    paddingBottom: 8,
-    paddingRight: 8,
-    fontSize: 16,
-  },
-  note: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: 400,
-    textAlign: 'center',
-  },
-});

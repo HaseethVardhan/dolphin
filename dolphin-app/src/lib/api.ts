@@ -11,9 +11,11 @@ export interface UserProfile {
 const LOCALHOST = /\/\/localhost(?=[:/]|$)/;
 
 function devServerHost(): string | undefined {
-  return Platform.OS === 'web'
-    ? window.location.hostname
-    : Constants.expoConfig?.hostUri?.split(':')[0];
+  if (Platform.OS === 'web') {
+    // There is no window while a page is rendered to HTML.
+    return typeof window === 'undefined' ? undefined : window.location.hostname;
+  }
+  return Constants.expoConfig?.hostUri?.split(':')[0];
 }
 
 function resolveApiBaseUrl(): string {

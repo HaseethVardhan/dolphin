@@ -1,26 +1,50 @@
 import { isAuthError, isAuthRetryableFetchError } from '@supabase/supabase-js';
 
+import type { Message } from '@/lib/message';
+
 export interface AuthActionResult {
-  error: string | null;
-  notice?: string;
+  error: Message | null;
+  notice?: Message;
 }
 
-export const EMAIL_TAKEN_MESSAGE =
-  'This email already has an account. Sign in, or reset your password if you forgot it.';
+export const EMAIL_TAKEN_MESSAGE: Message = {
+  title: 'This email already has an account',
+  advice: 'Sign in, or reset your password if you forgot it.',
+};
 
-export function emailCooldownMessage(seconds: number): string {
-  return `We just emailed you. Check your inbox, or try again in ${seconds} seconds.`;
+export function emailCooldownMessage(seconds: number): Message {
+  return {
+    title: 'We just emailed you',
+    advice: `Check your inbox, or try again in ${seconds} seconds.`,
+  };
 }
 
-const MESSAGES: Record<string, string> = {
-  bad_code_verifier: 'This link was replaced by a newer request. Ask for a new one.',
-  email_address_not_authorized: 'We cannot send email to this address yet.',
-  invalid_credentials: 'Wrong email or password.',
-  over_email_send_rate_limit:
-    'Too many emails were requested in the last hour, so we could not send yours. Try again later.',
-  over_request_rate_limit: 'Too many attempts. Wait a few minutes, then try again.',
-  pkce_code_verifier_not_found:
-    'Open the link on the device where you asked for it. If you were confirming your email, that is done and you can sign in.',
+const MESSAGES: Record<string, Message> = {
+  bad_code_verifier: {
+    title: 'A newer link replaced this one',
+    advice: 'Open the latest email, or ask for a new link.',
+  },
+  email_address_not_authorized: {
+    title: 'We cannot email this address yet',
+    advice: 'Try a different email.',
+  },
+  invalid_credentials: {
+    title: 'That email or password is incorrect',
+    advice: 'Check both and try again.',
+  },
+  over_email_send_rate_limit: {
+    title: 'We could not send your email',
+    advice: 'Too many were requested in the last hour. Try again later.',
+  },
+  over_request_rate_limit: {
+    title: 'Too many attempts',
+    advice: 'Wait a few minutes, then try again.',
+  },
+  pkce_code_verifier_not_found: {
+    title: 'Open this link where you asked for it',
+    advice:
+      'It only works on the same device. If you were confirming your email, that is done and you can sign in.',
+  },
   user_already_exists: EMAIL_TAKEN_MESSAGE,
 };
 
@@ -32,9 +56,12 @@ export async function attempt(action: () => Promise<AuthActionResult>): Promise<
   }
 }
 
-function authErrorMessage(error: unknown): string {
+function authErrorMessage(error: unknown): Message {
   if (isAuthRetryableFetchError(error)) {
-    return 'Could not reach the server. Check your connection and try again.';
+    return {
+      title: 'We could not reach Dolphin',
+      advice: 'Check your connection and try again.',
+    };
   }
   const seconds = isAuthError(error) && /after (\d+) seconds/.exec(error.message)?.[1];
   if (seconds) {
@@ -43,5 +70,8 @@ function authErrorMessage(error: unknown): string {
   if (isAuthError(error) && error.code && MESSAGES[error.code]) {
     return MESSAGES[error.code];
   }
-  return error instanceof Error ? error.message : 'Something went wrong. Try again.';
+  return {
+    title: 'That did not work',
+    advice: error instanceof Error ? error.message : 'Try again in a moment.',
+  };
 }

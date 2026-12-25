@@ -1,13 +1,13 @@
 import { type ExternalPathString, Link } from 'expo-router';
 import { lexer, type MarkedToken, type Token, type Tokens } from 'marked';
 import { memo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, type ScrollViewProps, Text as NativeText, View } from 'react-native';
+import { withUniwind } from 'uniwind';
 
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Fonts } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { cn, FOCUS_RING_INSET } from '@/components/ui/styles';
+import { Text } from '@/components/ui/text';
 
+const StyledLink = withUniwind(Link);
 const WEB_LINK = /^https?:\/\//i;
 
 export function toPlainText(text: string): string {
@@ -20,7 +20,7 @@ export function RichText({ text }: { text: string }) {
 
 function Blocks({ tokens }: { tokens: Token[] }) {
   return (
-    <View style={styles.blocks}>
+    <View className="gap-3">
       {tokens
         .filter((token) => token.type !== 'space')
         .map((token, index) => (
@@ -32,62 +32,74 @@ function Blocks({ tokens }: { tokens: Token[] }) {
 
 const Block = memo(
   function Block({ token }: { token: MarkedToken }) {
-    const theme = useTheme();
-
     switch (token.type) {
       case 'heading':
         return (
-          <ThemedText
+          <Text
             accessibilityRole="header"
             selectable
-            style={token.depth <= 2 ? styles.heading : styles.subheading}>
+            variant={token.depth <= 2 ? 'heading' : 'subheading'}>
             <Inline tokens={token.tokens} />
-          </ThemedText>
+          </Text>
         );
       case 'list':
         return <List list={token} />;
       case 'code':
         return (
-          <ThemedView type="backgroundElement" style={styles.codeBlock}>
-            <ScrollView horizontal contentContainerStyle={styles.codeContent}>
-              <ThemedText selectable style={styles.code}>
+          <View className="rounded-xl border border-border bg-card">
+            <SideScroller label="Code" className="rounded-xl" contentContainerClassName="p-3.5">
+              <Text selectable variant="code">
                 {token.text}
-              </ThemedText>
-            </ScrollView>
-          </ThemedView>
+              </Text>
+            </SideScroller>
+          </View>
         );
       case 'blockquote':
         return (
-          <View style={[styles.quote, { borderLeftColor: theme.line }]}>
+          <View className="border-l-2 border-border pl-3.5">
             <Blocks tokens={token.tokens} />
           </View>
         );
       case 'table':
         return <Table table={token} />;
       case 'hr':
-        return <ThemedView type="line" style={styles.rule} />;
+        return <View className="h-px bg-border" />;
       case 'def':
         return null;
       default:
         return (
-          <ThemedText selectable style={styles.body}>
+          <Text selectable className="tabular-nums web:wrap-anywhere">
             <Inline tokens={[token]} />
-          </ThemedText>
+          </Text>
         );
     }
   },
   (previous, next) => previous.token.raw === next.token.raw,
 );
 
+/** Focusable, so a keyboard can scroll content that is wider than the screen. */
+function SideScroller({ label, className, ...props }: ScrollViewProps & { label: string }) {
+  return (
+    <ScrollView
+      horizontal
+      aria-label={label}
+      role="group"
+      tabIndex={0}
+      className={cn(FOCUS_RING_INSET, className)}
+      {...props}
+    />
+  );
+}
+
 function List({ list }: { list: Tokens.List }) {
   return (
-    <View style={styles.list}>
+    <View className="gap-1.5">
       {list.items.map((item, index) => (
-        <View key={index} style={styles.listItem}>
-          <ThemedText themeColor="textSecondary" style={[styles.body, styles.marker]}>
+        <View key={index} className="flex-row">
+          <Text tone="soft" className="min-w-5 pr-1.5 tabular-nums">
             {list.ordered ? `${Number(list.start) + index}.` : '•'}
-          </ThemedText>
-          <View style={styles.listContent}>
+          </Text>
+          <View className="flex-1">
             <Blocks tokens={item.tokens} />
           </View>
         </View>
@@ -97,26 +109,24 @@ function List({ list }: { list: Tokens.List }) {
 }
 
 function Table({ table }: { table: Tokens.Table }) {
-  const theme = useTheme();
-
   return (
-    <ScrollView horizontal>
+    <SideScroller label="Table">
       <View>
         {[table.header, ...table.rows].map((row, rowIndex) => (
-          <View key={rowIndex} style={[styles.row, { borderBottomColor: theme.line }]}>
+          <View key={rowIndex} className="flex-row border-b border-border">
             {row.map((cell, cellIndex) => (
-              <ThemedText
+              <Text
                 key={cellIndex}
                 selectable
-                type={rowIndex === 0 ? 'smallBold' : 'smallRegular'}
-                style={styles.cell}>
+                variant={rowIndex === 0 ? 'label' : 'small'}
+                className="w-[148px] py-2 pr-3 tabular-nums">
                 <Inline tokens={cell.tokens} />
-              </ThemedText>
+              </Text>
             ))}
           </View>
         ))}
       </View>
-    </ScrollView>
+    </SideScroller>
   );
 }
 
@@ -125,41 +135,39 @@ function Inline({ tokens }: { tokens: Token[] }) {
 }
 
 function InlineToken({ token }: { token: MarkedToken }) {
-  const theme = useTheme();
-
   switch (token.type) {
     case 'strong':
       return (
-        <Text style={styles.strong}>
+        <NativeText className="font-semibold">
           <Inline tokens={token.tokens} />
-        </Text>
+        </NativeText>
       );
     case 'em':
       return (
-        <Text style={styles.emphasis}>
+        <NativeText className="italic">
           <Inline tokens={token.tokens} />
-        </Text>
+        </NativeText>
       );
     case 'del':
       return (
-        <Text style={styles.deleted}>
+        <NativeText className="line-through">
           <Inline tokens={token.tokens} />
-        </Text>
+        </NativeText>
       );
     case 'codespan':
       return (
-        <Text style={[styles.code, { backgroundColor: theme.backgroundElement }]}>
+        <NativeText className="bg-accent font-mono text-[14px] web:rounded web:px-1 web:py-0.5">
           {token.text}
-        </Text>
+        </NativeText>
       );
     case 'link':
       return WEB_LINK.test(token.href) ? (
-        <Link
+        <StyledLink
           href={token.href as ExternalPathString}
           target="_blank"
-          style={[styles.link, { color: theme.accent }]}>
+          className="font-medium underline decoration-control web:underline-offset-2">
           <Inline tokens={token.tokens} />
-        </Link>
+        </StyledLink>
       ) : (
         <Inline tokens={token.tokens} />
       );
@@ -175,78 +183,3 @@ function InlineToken({ token }: { token: MarkedToken }) {
       return 'text' in token ? token.text : token.raw;
   }
 }
-
-const styles = StyleSheet.create({
-  blocks: {
-    gap: 12,
-  },
-  heading: {
-    fontSize: 19,
-    lineHeight: 26,
-    fontWeight: 600,
-  },
-  subheading: {
-    fontSize: 16,
-    lineHeight: 25,
-    fontWeight: 600,
-  },
-  body: {
-    fontSize: 16,
-    lineHeight: 25,
-    fontWeight: 400,
-    fontVariant: ['tabular-nums'],
-  },
-  strong: {
-    fontWeight: 600,
-  },
-  emphasis: {
-    fontStyle: 'italic',
-  },
-  deleted: {
-    textDecorationLine: 'line-through',
-  },
-  link: {
-    textDecorationLine: 'underline',
-  },
-  list: {
-    gap: 6,
-  },
-  listItem: {
-    flexDirection: 'row',
-  },
-  marker: {
-    minWidth: 20,
-    paddingRight: 6,
-  },
-  listContent: {
-    flex: 1,
-  },
-  codeBlock: {
-    borderRadius: 12,
-  },
-  codeContent: {
-    padding: 14,
-  },
-  code: {
-    fontFamily: Fonts.mono,
-    fontSize: 14,
-    lineHeight: 21,
-    fontWeight: 400,
-  },
-  quote: {
-    paddingLeft: 14,
-    borderLeftWidth: 2,
-  },
-  rule: {
-    height: 1,
-  },
-  row: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-  },
-  cell: {
-    width: 148,
-    paddingVertical: 8,
-    paddingRight: 12,
-  },
-});

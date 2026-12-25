@@ -1,32 +1,52 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import { ActivityIndicator, StyleSheet, useColorScheme } from 'react-native';
+import '@/global.css';
 
-import { ThemedView } from '@/components/themed-view';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
+import * as SystemUI from 'expo-system-ui';
+import { type ReactNode, useEffect } from 'react';
+import { Platform, View } from 'react-native';
+import { useCSSVariable, useUniwind } from 'uniwind';
+
+import { TravelDot } from '@/components/ui/motion';
+import { useAppFonts } from '@/lib/fonts';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
+
+const COLOR_VARIABLES = [
+  '--color-background',
+  '--color-card',
+  '--color-foreground',
+  '--color-border',
+  '--color-primary',
+  '--color-destructive',
+];
 
 function AuthGate() {
   const { session, isLoading, needsNewPassword } = useAuth();
   const isSignedIn = session !== null;
+  const isLandingPage = usePathname() === '/' && Platform.OS === 'web';
 
-  if (isLoading) {
+  // The landing page is for everyone, so it never waits for the session.
+  if (isLoading && !isLandingPage) {
     return (
-      <ThemedView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" />
-      </ThemedView>
+      <View
+        accessibilityLabel="Loading"
+        className="flex-1 items-center justify-center bg-background">
+        <TravelDot />
+      </View>
     );
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
+      <Stack.Screen name="index" />
       <Stack.Protected
         guard={isSignedIn && !needsNewPassword}
         redirectTo={isSignedIn ? 'reset-password' : 'login'}>
-        <Stack.Screen name="index" />
+        <Stack.Screen name="chat" />
       </Stack.Protected>
-      <Stack.Protected guard={isSignedIn && needsNewPassword} redirectTo="index">
+      <Stack.Protected guard={isSignedIn && needsNewPassword} redirectTo="chat">
         <Stack.Screen name="reset-password" />
       </Stack.Protected>
-      <Stack.Protected guard={!isSignedIn} redirectTo="index">
+      <Stack.Protected guard={!isSignedIn} redirectTo="chat">
         <Stack.Screen name="login" />
       </Stack.Protected>
       <Stack.Screen name="auth/callback" />
@@ -34,22 +54,42 @@ function AuthGate() {
   );
 }
 
-export default function RootLayout() {
-  const colorScheme = useColorScheme();
+function NavigationTheme({ children }: { children: ReactNode }) {
+  const { theme } = useUniwind();
+  const values = useCSSVariable(COLOR_VARIABLES).map(String);
+  // The web page follows the variables itself, also before any script runs.
+  const [background, card, text, border, primary, notification] =
+    Platform.OS === 'web' ? COLOR_VARIABLES.map((name) => `var(${name})`) : values;
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      SystemUI.setBackgroundColorAsync(background);
+    }
+  }, [background]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AuthProvider>
-        <AuthGate />
-      </AuthProvider>
+    <ThemeProvider
+      value={{
+        ...(theme === 'dark' ? DarkTheme : DefaultTheme),
+        colors: { background, card, text, border, primary, notification },
+      }}>
+      {children}
     </ThemeProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+export default function RootLayout() {
+  const areFontsReady = useAppFonts();
+
+  if (!areFontsReady) {
+    return null;
+  }
+
+  return (
+    <NavigationTheme>
+      <AuthProvider>
+        <AuthGate />
+      </AuthProvider>
+    </NavigationTheme>
+  );
+}

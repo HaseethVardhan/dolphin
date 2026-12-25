@@ -11,6 +11,7 @@ import {
   emailCooldownMessage,
 } from '@/lib/auth-errors';
 import { authRedirectUrl, completeAuthRedirect } from '@/lib/auth-redirect';
+import type { Message } from '@/lib/message';
 import {
   authStorage,
   isGoogleSignInEnabled,
@@ -28,7 +29,7 @@ interface AuthContextValue {
   isLoading: boolean;
   needsNewPassword: boolean;
   isConfigured: boolean;
-  configError: string | null;
+  configError: Message | null;
   signInWithEmail: (email: string, password: string) => Promise<AuthActionResult>;
   signUpWithEmail: (email: string, password: string) => Promise<AuthActionResult>;
   signInWithGoogle: () => Promise<AuthActionResult>;
@@ -157,9 +158,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           options: { emailRedirectTo: authRedirectUrl },
         });
         return {
-          error: resendError
-            ? 'Confirm your email before signing in. Check your inbox for the link.'
-            : `Confirm your email before signing in. We sent a new link to ${email}.`,
+          error: {
+            title: 'Confirm your email first',
+            advice: resendError
+              ? 'Open the link we sent to your inbox.'
+              : `We sent a new link to ${email}.`,
+          },
         };
       }
 
@@ -186,8 +190,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return {
         error: null,
         notice: isRepeatSignUp(data.user)
-          ? `You already signed up with ${email}, and your first password still applies. We sent a new link to confirm your email.`
-          : `Account created. Open the link we sent to ${email} to confirm it.`,
+          ? {
+              title: 'You already signed up with this email',
+              advice: `Your first password still applies. We sent a new link to ${email}.`,
+            }
+          : { title: 'Account created', advice: `Open the link we sent to ${email} to confirm it.` },
       };
     });
   }
@@ -196,7 +203,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return attempt(async () => {
       const { auth } = requireSupabaseClient();
       if (!(await isGoogleSignInEnabled())) {
-        return { error: 'Google sign-in is not set up yet. Use your email instead.' };
+        return {
+          error: { title: 'Google sign-in is not set up yet', advice: 'Use your email instead.' },
+        };
       }
 
       const { data, error } = await auth.signInWithOAuth({
@@ -211,7 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { error: null };
       }
       if (result.type !== 'success') {
-        return { error: 'Google sign-in did not complete.' };
+        return { error: { title: 'Google sign-in did not finish', advice: 'Try again.' } };
       }
       return completeAuthRedirect(result.url);
     });
@@ -230,7 +239,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if (error) throw error;
       lastResetRef.current = { email, sentAt: Date.now() };
-      return { error: null, notice: `If ${email} has an account, we sent it a reset link.` };
+      return {
+        error: null,
+        notice: { title: 'Check your inbox', advice: `If ${email} has an account, we sent it a link.` },
+      };
     });
   }
 

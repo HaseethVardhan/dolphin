@@ -1,14 +1,12 @@
-import type { LucideIcon } from 'lucide-react-native';
-import CalendarDays from 'lucide-react-native/icons/calendar-days';
-import Mail from 'lucide-react-native/icons/mail';
-import Repeat from 'lucide-react-native/icons/repeat';
 import { type ReactNode, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 
-import { PillButton } from '@/components/chat/controls';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { useTheme } from '@/hooks/use-theme';
+import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
+import type { IconName } from '@/components/ui/icon-paths';
+import { type Status, StatusBadge } from '@/components/ui/status-badge';
+import { cn, CONTROL, CONTROL_IDLE } from '@/components/ui/styles';
+import { Text } from '@/components/ui/text';
 import type { EmailCard, ResultCard, ToggleCard } from '@/lib/chat/types';
 
 interface ResultCardViewProps {
@@ -16,27 +14,37 @@ interface ResultCardViewProps {
   onChange: (card: ResultCard) => void;
 }
 
-const EMAIL_STATUS: Record<EmailCard['status'], { badge: string; outcome: string | null }> = {
-  pending: { badge: 'Needs approval', outcome: null },
+const EMAIL_STATUS: Record<EmailCard['status'], Status & { outcome: string | null }> = {
+  pending: { label: 'Needs approval', icon: 'clock', tone: 'warning', outcome: null },
   approved: {
-    badge: 'Approved',
+    label: 'Approved',
+    icon: 'check',
+    tone: 'success',
     outcome: 'This is a preview, so nothing was sent.',
   },
-  declined: { badge: 'Declined', outcome: 'Nothing was sent.' },
+  declined: {
+    label: 'Declined',
+    icon: 'close',
+    tone: 'neutral',
+    outcome: 'Nothing was sent.',
+  },
 };
 
-const TOGGLE_COPY = {
+const TOGGLE_COPY: Record<
+  ToggleCard['kind'],
+  { icon: IconName; on: Status; off: Status; turnOff: string; turnOn: string }
+> = {
   event: {
-    icon: CalendarDays,
-    on: 'Added',
-    off: 'Removed',
+    icon: 'calendar',
+    on: { label: 'Added', icon: 'check', tone: 'success' },
+    off: { label: 'Removed', icon: 'minus', tone: 'neutral' },
     turnOff: 'Undo',
     turnOn: 'Add back',
   },
   routine: {
-    icon: Repeat,
-    on: 'Active',
-    off: 'Paused',
+    icon: 'repeat',
+    on: { label: 'Active', icon: 'check', tone: 'success' },
+    off: { label: 'Paused', icon: 'pause', tone: 'pending' },
     turnOff: 'Pause',
     turnOn: 'Resume',
   },
@@ -57,37 +65,40 @@ function EmailCardView({
   card: EmailCard;
   onChange: (card: EmailCard) => void;
 }) {
-  const theme = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
-  const { badge, outcome } = EMAIL_STATUS[card.status];
+  const status = EMAIL_STATUS[card.status];
 
   return (
-    <CardFrame icon={Mail} title="Email" badge={badge} isHighlighted={card.status === 'pending'}>
-      <View style={styles.fields}>
-        <Field label="To" value={card.to} />
-        <Field label="From" value={card.from} />
+    <CardFrame icon="mail" title="Email" status={status}>
+      <View className="gap-1">
+        <Detail label="To" value={card.to} />
+        <Detail label="From" value={card.from} />
       </View>
 
-      <ThemedView type="line" style={styles.divider} />
+      <View className="h-px bg-border" />
 
       {draft === null ? (
-        <ThemedText selectable style={styles.emailBody}>
+        <Text selectable className="web:wrap-anywhere">
           {card.body}
-        </ThemedText>
+        </Text>
       ) : (
         <TextInput
           accessibilityLabel="Email text"
           autoFocus
           multiline
           onChangeText={setDraft}
-          style={[styles.editor, { color: theme.text, backgroundColor: theme.backgroundElement }]}
+          className={cn(
+            'min-h-28 rounded-control p-3 align-top text-[16px] web:field-sizing-content web:resize-none',
+            CONTROL,
+            CONTROL_IDLE,
+          )}
           value={draft}
         />
       )}
 
       {draft !== null ? (
-        <View style={styles.actions}>
-          <PillButton
+        <View className="flex-row flex-wrap gap-2">
+          <Button
             title="Save changes"
             variant="primary"
             onPress={() => {
@@ -95,26 +106,26 @@ function EmailCardView({
               setDraft(null);
             }}
           />
-          <PillButton title="Cancel" variant="ghost" onPress={() => setDraft(null)} />
+          <Button title="Cancel" variant="ghost" onPress={() => setDraft(null)} />
         </View>
       ) : card.status === 'pending' ? (
-        <View style={styles.actions}>
-          <PillButton
+        <View className="flex-row flex-wrap gap-2">
+          <Button
             title="Approve"
             variant="primary"
             onPress={() => onChange({ ...card, status: 'approved' })}
           />
-          <PillButton title="Edit" onPress={() => setDraft(card.body)} />
-          <PillButton
+          <Button title="Edit" onPress={() => setDraft(card.body)} />
+          <Button
             title="Decline"
             variant="ghost"
             onPress={() => onChange({ ...card, status: 'declined' })}
           />
         </View>
       ) : (
-        <ThemedText type="smallRegular" themeColor="textSecondary">
-          {outcome}
-        </ThemedText>
+        <Text variant="small" tone="soft">
+          {status.outcome}
+        </Text>
       )}
     </CardFrame>
   );
@@ -127,20 +138,16 @@ function ToggleCardView({
   card: ToggleCard;
   onChange: (card: ToggleCard) => void;
 }) {
-  const copy = TOGGLE_COPY[card.kind];
+  const { icon, on, off, turnOff, turnOn } = TOGGLE_COPY[card.kind];
 
   return (
-    <CardFrame
-      icon={copy.icon}
-      title={card.title}
-      badge={card.isActive ? copy.on : copy.off}
-      isHighlighted={card.isActive}>
-      <View style={styles.toggleRow}>
-        <ThemedText type="smallRegular" themeColor="textSecondary" style={styles.toggleDetail}>
+    <CardFrame icon={icon} title={card.title} status={card.isActive ? on : off}>
+      <View className="flex-row items-center gap-3">
+        <Text variant="small" tone="soft" className="flex-1">
           {card.detail}
-        </ThemedText>
-        <PillButton
-          title={card.isActive ? copy.turnOff : copy.turnOn}
+        </Text>
+        <Button
+          title={card.isActive ? turnOff : turnOn}
           onPress={() => onChange({ ...card, isActive: !card.isActive })}
         />
       </View>
@@ -149,116 +156,36 @@ function ToggleCardView({
 }
 
 interface CardFrameProps {
-  icon: LucideIcon;
+  icon: IconName;
   title: string;
-  badge: string;
-  isHighlighted: boolean;
+  status: Status;
   children: ReactNode;
 }
 
-function CardFrame({ icon: Icon, title, badge, isHighlighted, children }: CardFrameProps) {
-  const theme = useTheme();
-
+function CardFrame({ icon, title, status, children }: CardFrameProps) {
   return (
-    <View style={[styles.card, { borderColor: theme.line }]}>
-      <View style={styles.cardHeader}>
-        <Icon color={theme.textSecondary} size={18} strokeWidth={1.75} />
-        <ThemedText style={styles.cardTitle}>{title}</ThemedText>
-        <ThemedView type="backgroundElement" style={styles.badge}>
-          <ThemedText
-            accessibilityLiveRegion="polite"
-            themeColor={isHighlighted ? 'text' : 'textSecondary'}
-            style={styles.badgeText}>
-            {badge}
-          </ThemedText>
-        </ThemedView>
+    <View className="w-full max-w-[520px] gap-3.5 rounded-2xl border border-border bg-card p-4">
+      <View className="flex-row items-center gap-2">
+        <Icon name={icon} className="text-muted-foreground" />
+        <Text variant="title" className="flex-1">
+          {title}
+        </Text>
+        <StatusBadge icon={status.icon} label={status.label} tone={status.tone} />
       </View>
       {children}
     </View>
   );
 }
 
-function Field({ label, value }: { label: string; value: string }) {
+function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <View style={styles.field}>
-      <ThemedText type="smallRegular" themeColor="textSecondary" style={styles.fieldLabel}>
+    <View className="flex-row">
+      <Text variant="small" tone="muted" className="w-12 shrink-0">
         {label}
-      </ThemedText>
-      <ThemedText selectable type="smallRegular" style={styles.fieldValue}>
+      </Text>
+      <Text selectable variant="small" className="min-w-0 flex-1 web:wrap-anywhere">
         {value}
-      </ThemedText>
+      </Text>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    maxWidth: 520,
-    padding: 16,
-    gap: 14,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  cardTitle: {
-    flex: 1,
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: 600,
-  },
-  badge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  badgeText: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: 500,
-  },
-  fields: {
-    gap: 4,
-  },
-  field: {
-    flexDirection: 'row',
-  },
-  fieldLabel: {
-    width: 48,
-  },
-  fieldValue: {
-    flex: 1,
-  },
-  divider: {
-    height: 1,
-  },
-  emailBody: {
-    fontSize: 15,
-    lineHeight: 22,
-    fontWeight: 400,
-  },
-  editor: {
-    minHeight: 112,
-    marginHorizontal: -4,
-    padding: 12,
-    borderRadius: 12,
-    fontSize: 16,
-    textAlignVertical: 'top',
-  },
-  actions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  toggleDetail: {
-    flex: 1,
-  },
-});

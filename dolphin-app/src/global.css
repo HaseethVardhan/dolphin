@@ -1,9 +1,116 @@
-:root {
-  --font-display:
-    Spline Sans, Inter, ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji,
-    Segoe UI Symbol, Noto Color Emoji;
-  --font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
-  --font-rounded: 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif;
-  --font-serif: Georgia, 'Times New Roman', serif;
+@import 'tailwindcss';
+@import 'uniwind';
+
+@theme {
+  --radius-control: 10px;
+
+  /* A button is a small physical key: light on its top edge, shade under it. */
+  --shadow-key:
+    inset 0 1px 0 var(--color-key-light), inset 0 -1px 0 var(--color-key-shade),
+    0 1px 2px var(--color-key-drop), 0 3px 8px -2px var(--color-key-drop);
+  --shadow-key-soft:
+    inset 0 -1.5px 0 var(--color-key-soft-shade), 0 1px 2px var(--color-key-soft-shade);
+  --shadow-float: 0 16px 40px -12px var(--color-float);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* A damped spring that passes its target by 2%: felt, not seen. */
+  --ease-spring: linear(
+    0, 0.052, 0.172, 0.32, 0.47, 0.607, 0.723, 0.817, 0.888, 0.939, 0.975, 0.998, 1.011, 1.018, 1.02,
+    1.019, 1.017, 1.014, 1.011, 1.008, 1.006, 1.004, 1.002, 1
+  );
+}
+
+@layer theme {
+  :root {
+    --font-sans: 'Instrument Sans', system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    @variant ios {
+      --font-sans: 'Instrument Sans';
+      --font-mono: 'ui-monospace';
+    }
+
+    @variant android {
+      --font-sans: 'Instrument Sans';
+      --font-mono: 'monospace';
+    }
+
+    @variant light {
+      --color-background: #f8f7f4;
+      --color-foreground: #292925;
+      --color-primary: #292925;
+      --color-primary-foreground: #ffffff;
+      --color-card: #ffffff;
+      --color-border: #e5e3de;
+      --color-muted: #efede8;
+      --color-muted-foreground: #77766f;
+      --color-accent: #edebe6;
+      --color-success: #247a4b;
+      --color-warning: #946318;
+      --color-destructive: #b83a3a;
+      --color-pending: #626a73;
+
+      /* Between the colours above, for the jobs they are too light or too dark for. */
+      --color-primary-hover: #3b3b36;
+      --color-soft-foreground: #52514b;
+      --color-border-strong: #cbc8bf;
+      --color-control: #8f8d84;
+      --color-success-surface: #e8f0e9;
+      --color-warning-surface: #f6efdf;
+      --color-destructive-surface: #f9eae6;
+      --color-pending-surface: #ebedee;
+
+      --color-key-light: rgb(255 255 255 / 0.2);
+      --color-key-shade: rgb(0 0 0 / 0.35);
+      --color-key-drop: rgb(41 41 37 / 0.24);
+      --color-key-soft-shade: rgb(41 41 37 / 0.07);
+      --color-float: rgb(41 41 37 / 0.18);
+    }
+
+    @variant dark {
+      --color-background: #171614;
+      --color-foreground: #eeece6;
+      --color-primary: #eeece6;
+      --color-primary-foreground: #1a1a17;
+      --color-card: #1f1e1b;
+      --color-border: #34322d;
+      --color-muted: #282723;
+      --color-muted-foreground: #9c998f;
+      --color-accent: #2d2b27;
+      --color-success: #6cc196;
+      --color-warning: #e2b45c;
+      --color-destructive: #f28d80;
+      --color-pending: #a3acb6;
+
+      --color-primary-hover: #ffffff;
+      --color-soft-foreground: #b9b6ad;
+      --color-border-strong: #4c4942;
+      --color-control: #7f7b71;
+      --color-success-surface: #1b2c22;
+      --color-warning-surface: #332916;
+      --color-destructive-surface: #3a211d;
+      --color-pending-surface: #282b2e;
+
+      --color-key-light: rgb(255 255 255 / 0.9);
+      --color-key-shade: rgb(60 55 40 / 0.22);
+      --color-key-drop: rgb(0 0 0 / 0.5);
+      --color-key-soft-shade: rgb(0 0 0 / 0.3);
+      --color-float: rgb(0 0 0 / 0.5);
+    }
+  }
+}
+
+@supports selector(div > div) {
+  html {
+    color-scheme: light dark;
+  }
+
+  body {
+    background-color: var(--color-background);
+  }
+
+  input:-webkit-autofill {
+    -webkit-text-fill-color: var(--color-foreground);
+    box-shadow: inset 0 0 0 100px var(--color-card);
+  }
 }

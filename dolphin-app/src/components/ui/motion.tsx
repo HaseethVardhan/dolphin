@@ -1,0 +1,166 @@
+import { type ReactNode, useState } from 'react';
+import { Pressable, type PressableProps, View } from 'react-native';
+import Animated, { cubicBezier, linear, useReducedMotion } from 'react-native-reanimated';
+
+import { cn } from '@/components/ui/styles';
+
+const EASE_OUT = cubicBezier(0.22, 1, 0.36, 1);
+const SPRING = linear(
+  0, 0.052, 0.172, 0.32, 0.47, 0.607, 0.723, 0.817, 0.888, 0.939, 0.975, 0.998, 1.011, 1.018, 1.02,
+  1.019, 1.017, 1.014, 1.011, 1.008, 1.006, 1.004, 1.002, 1,
+);
+
+const SWAP = { from: { opacity: 0, transform: [{ scale: 0.7 }] } };
+const TRAVEL = {
+  '0%': { opacity: 0, transform: [{ translateX: 0 }] },
+  '20%': { opacity: 1 },
+  '78%': { opacity: 1 },
+  '100%': { opacity: 0, transform: [{ translateX: 11 }] },
+};
+
+interface AppearProps {
+  children: ReactNode;
+  className?: string;
+  delay?: number;
+  distance?: number;
+  /** Grows out of its top right corner, for something that opens from a button there. */
+  isPopover?: boolean;
+}
+
+/** Rises into place once, when it is first shown. */
+export function Appear({
+  children,
+  className,
+  delay = 0,
+  distance = 8,
+  isPopover = false,
+}: AppearProps) {
+  const isMotionReduced = useReducedMotion();
+  const start = isPopover ? { scale: 0.96 } : { translateY: distance };
+
+  return (
+    <Animated.View
+      style={
+        !isMotionReduced && {
+          animationName: { from: { opacity: 0, transform: [start] } },
+          animationDuration: isPopover ? '180ms' : '420ms',
+          animationDelay: `${delay}ms`,
+          animationFillMode: 'backwards',
+          animationTimingFunction: EASE_OUT,
+          transformOrigin: isPopover ? 'top right' : 'center',
+        }
+      }>
+      <View className={className}>{children}</View>
+    </Animated.View>
+  );
+}
+
+/** Pops its content in again each time `id` changes, such as an icon that becomes a tick. */
+export function Swap({ id, children }: { id: string; children: ReactNode }) {
+  const isMotionReduced = useReducedMotion();
+  const [firstId] = useState(id);
+  const [hasChanged, setHasChanged] = useState(false);
+  if (!hasChanged && id !== firstId) {
+    setHasChanged(true);
+  }
+
+  return (
+    <Animated.View
+      key={id}
+      style={
+        hasChanged &&
+        !isMotionReduced && {
+          animationName: SWAP,
+          animationDuration: '320ms',
+          animationTimingFunction: SPRING,
+        }
+      }>
+      {children}
+    </Animated.View>
+  );
+}
+
+/** Makes room smoothly for something that appears or goes away. Render it even when empty. */
+export function Reveal({ children }: { children: ReactNode }) {
+  const isMotionReduced = useReducedMotion();
+  const [height, setHeight] = useState<number>();
+
+  return (
+    <Animated.View
+      style={[
+        { height, overflow: 'hidden' },
+        !isMotionReduced && {
+          transitionProperty: 'height',
+          transitionDuration: '320ms',
+          transitionTimingFunction: EASE_OUT,
+        },
+      ]}>
+      <View
+        className={height === undefined ? undefined : 'absolute left-0 right-0 top-0'}
+        onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}>
+        {children}
+      </View>
+    </Animated.View>
+  );
+}
+
+interface PressProps extends Omit<PressableProps, 'children' | 'className' | 'style'> {
+  children: ReactNode;
+  /** Layout, corners and the focus ring. */
+  className?: string;
+  /** What is seen, and what moves. */
+  surfaceClassName?: string;
+  pressedScale?: number;
+}
+
+/** Sinks fast when touched, and rises back on a spring. */
+export function Press({
+  children,
+  className,
+  surfaceClassName,
+  pressedScale = 0.975,
+  ...props
+}: PressProps) {
+  const isMotionReduced = useReducedMotion();
+
+  return (
+    <Pressable className={className} {...props}>
+      {({ pressed }) => (
+        <Animated.View
+          style={
+            !isMotionReduced && {
+              transform: [{ scale: pressed ? pressedScale : 1 }],
+              transitionProperty: 'transform',
+              transitionDuration: pressed ? '70ms' : '420ms',
+              transitionTimingFunction: pressed ? EASE_OUT : SPRING,
+            }
+          }>
+          <View className={cn(surfaceClassName, pressed && 'opacity-90')}>{children}</View>
+        </Animated.View>
+      )}
+    </Pressable>
+  );
+}
+
+/** Our loading mark: something on its way from one place to another. */
+export function TravelDot({ className = 'bg-foreground' }: { className?: string }) {
+  const isMotionReduced = useReducedMotion();
+
+  return (
+    <View aria-hidden className="size-4 justify-center">
+      <View className={cn('mx-0.5 h-[1.5px] rounded-full opacity-30', className)} />
+      <Animated.View
+        style={[
+          { position: 'absolute', left: 0 },
+          !isMotionReduced && {
+            animationName: TRAVEL,
+            animationDuration: '1150ms',
+            animationIterationCount: 'infinite',
+            animationTimingFunction: cubicBezier(0.65, 0, 0.35, 1),
+          },
+        ]}>
+        <View className={cn('size-1 rounded-full', className)} />
+      </Animated.View>
+    </View>
+  );
+}

@@ -1,19 +1,16 @@
-import type { LucideIcon } from 'lucide-react-native';
-import Clock from 'lucide-react-native/icons/clock';
-import Languages from 'lucide-react-native/icons/languages';
-import ListTodo from 'lucide-react-native/icons/list-todo';
-import Mail from 'lucide-react-native/icons/mail';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
-import { ThemedText } from '@/components/themed-text';
-import { useTheme } from '@/hooks/use-theme';
+import { Icon } from '@/components/ui/icon';
+import { Appear, Press } from '@/components/ui/motion';
+import { cn, FOCUS_RING_INSET, HOVER } from '@/components/ui/styles';
+import { Text } from '@/components/ui/text';
 
-const SUGGESTIONS: { icon: LucideIcon; text: string }[] = [
-  { icon: Mail, text: 'Write a note telling Rohan Friday works' },
-  { icon: Clock, text: 'What time is it in London right now?' },
-  { icon: Languages, text: 'Say “see you tomorrow” in Marathi' },
-  { icon: ListTodo, text: 'Kal ke liye ek study plan banao' },
+const SUGGESTIONS = [
+  { kind: 'Write', text: 'Write a note telling Rohan Friday works' },
+  { kind: 'Check', text: 'What time is it in London right now?' },
+  { kind: 'Translate', text: 'Say “see you tomorrow” in Marathi' },
+  { kind: 'Plan', text: 'Kal ke liye ek study plan banao' },
 ];
 
 function greeting(): string {
@@ -28,74 +25,45 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({ isRoomy, onPick }: EmptyStateProps) {
-  const theme = useTheme();
   const [title] = useState(greeting);
+  const titleVariant = isRoomy ? 'displayLarge' : 'display';
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.content, isRoomy && styles.contentRoomy]}
+      contentContainerClassName={cn(
+        'grow px-4 py-6 md:px-6',
+        isRoomy ? 'justify-center gap-10' : 'justify-end gap-7',
+      )}
       keyboardShouldPersistTaps="handled">
-      <View>
-        <ThemedText accessibilityRole="header" style={[styles.title, isRoomy && styles.titleRoomy]}>
+      <Appear>
+        <Text accessibilityRole="header" variant={titleVariant}>
           {title}
-        </ThemedText>
-        <ThemedText themeColor="textSecondary" style={[styles.title, isRoomy && styles.titleRoomy]}>
-          What should we get done?
-        </ThemedText>
-      </View>
-      <View>
-        {SUGGESTIONS.map(({ icon: Icon, text }, index) => (
-          <Pressable
-            key={text}
-            accessibilityRole="button"
-            onPress={() => onPick(text)}
-            style={({ pressed, hovered }) => [
-              styles.suggestion,
-              index > 0 && { borderTopWidth: 1, borderTopColor: theme.line },
-              (pressed || hovered) && { opacity: 0.6 },
-            ]}>
-            <Icon color={theme.textSecondary} size={18} strokeWidth={1.75} />
-            <ThemedText style={styles.suggestionText}>{text}</ThemedText>
-          </Pressable>
+        </Text>
+        <Text variant={titleVariant} tone="muted">
+          What needs doing?
+        </Text>
+      </Appear>
+      <View className="border-b border-border">
+        {SUGGESTIONS.map(({ kind, text }, index) => (
+          <Appear key={text} delay={80 + index * 50}>
+            <Press
+              accessibilityRole="button"
+              onPress={() => onPick(text)}
+              pressedScale={0.99}
+              className={cn('border-t border-border', FOCUS_RING_INSET)}
+              surfaceClassName={cn(
+                'min-h-[54px] flex-row items-center gap-4 py-3 web:hover:bg-accent',
+                HOVER,
+              )}>
+              <Text variant="small" tone="soft" className="hidden w-[68px] md:flex">
+                {kind}
+              </Text>
+              <Text className="flex-1">{text}</Text>
+              <Icon name="arrowRight" className="mr-1 text-control" />
+            </Press>
+          </Appear>
         ))}
       </View>
     </ScrollView>
   );
 }
-
-const styles = StyleSheet.create({
-  content: {
-    flexGrow: 1,
-    justifyContent: 'flex-end',
-    paddingVertical: 24,
-    gap: 28,
-  },
-  contentRoomy: {
-    justifyContent: 'center',
-    gap: 36,
-  },
-  title: {
-    fontSize: 30,
-    lineHeight: 37,
-    fontWeight: 500,
-    letterSpacing: -0.7,
-  },
-  titleRoomy: {
-    fontSize: 38,
-    lineHeight: 46,
-    letterSpacing: -1.1,
-  },
-  suggestion: {
-    minHeight: 52,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  suggestionText: {
-    flex: 1,
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: 400,
-  },
-});
