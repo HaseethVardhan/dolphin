@@ -56,12 +56,14 @@ export class ChatController {
 
     try {
       for await (const event of runAgent({
-        messages: request.data.messages,
+        history: request.data.messages,
+        limits: { attempts: 1 },
         signal: connection.signal,
       })) {
         if (event.type === "cancelled") break;
-        if (event.type === "failed") this.logger.error(`Agent run failed: ${event.message}`);
-        response.write(`${JSON.stringify(toStreamEvent(event))}\n`);
+        if (event.type === "failed") this.logger.error(`Agent run failed: ${event.failure.message}`);
+        const streamEvent = toStreamEvent(event);
+        if (streamEvent) response.write(`${JSON.stringify(streamEvent)}\n`);
       }
     } finally {
       clearInterval(keepAlive);
@@ -70,7 +72,7 @@ export class ChatController {
   }
 }
 
-function toStreamEvent(event: Exclude<AgentEvent, { type: "cancelled" }>): ChatStreamEvent {
+function toStreamEvent(event: Exclude<AgentEvent, { type: "cancelled" }>): ChatStreamEvent | null {
   switch (event.type) {
     case "text":
       return event;
@@ -83,5 +85,9 @@ function toStreamEvent(event: Exclude<AgentEvent, { type: "cancelled" }>): ChatS
     case "finished":
     case "failed":
       return { type: event.type };
+    case "step":
+    case "rewind":
+    case "retrying":
+      return null;
   }
 }
