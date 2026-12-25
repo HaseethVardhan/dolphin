@@ -8,7 +8,10 @@ import { useCSSVariable, useUniwind } from 'uniwind';
 
 import { TravelDot } from '@/components/ui/motion';
 import { useAppFonts } from '@/lib/fonts';
+import { applyTheme } from '@/lib/preferences';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
+
+applyTheme();
 
 const COLOR_VARIABLES = [
   '--color-background',

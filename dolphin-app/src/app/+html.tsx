@@ -1,6 +1,11 @@
 import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
+import { PREFERENCES_KEY } from '@/lib/preferences-key';
+
+/** Before the first paint, so a chosen theme never flashes in the other one. */
+const CHOSEN_THEME = `try{const t=JSON.parse(localStorage.getItem('${PREFERENCES_KEY}')).theme;if(t==='light'||t==='dark')document.documentElement.classList.add(t)}catch{}`;
+
 const FONT = '/fonts/instrument-sans.woff2';
 const LATIN =
   'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD';
@@ -21,7 +26,7 @@ export default function RootHtml({ children }: PropsWithChildren) {
   const { headNodes, bodyNodes, htmlAttributes, bodyAttributes } = useServerDocumentContext();
 
   return (
-    <html lang="en" {...htmlAttributes}>
+    <html lang="en" suppressHydrationWarning {...htmlAttributes}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -30,6 +35,7 @@ export default function RootHtml({ children }: PropsWithChildren) {
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="preload" href={FONT} as="font" type="font/woff2" crossOrigin="anonymous" />
         <style dangerouslySetInnerHTML={{ __html: FONT_FACES }} />
+        <script dangerouslySetInnerHTML={{ __html: CHOSEN_THEME }} />
         <ScrollViewStyleReset />
         {headNodes}
       </head>

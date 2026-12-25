@@ -4,7 +4,9 @@ import Animated, { cubicBezier, linear, useReducedMotion } from 'react-native-re
 
 import { cn } from '@/components/ui/styles';
 
-const EASE_OUT = cubicBezier(0.22, 1, 0.36, 1);
+export const EASE_OUT = cubicBezier(0.22, 1, 0.36, 1);
+/** For something that slides or grows a long way. */
+export const EASE_DRAWER = cubicBezier(0.32, 0.72, 0, 1);
 const SPRING = linear(
   0, 0.052, 0.172, 0.32, 0.47, 0.607, 0.723, 0.817, 0.888, 0.939, 0.975, 0.998, 1.011, 1.018, 1.02,
   1.019, 1.017, 1.014, 1.011, 1.008, 1.006, 1.004, 1.002, 1,
