@@ -5,3 +5,12 @@ capabilities {
   +postgresDriver
 }
 
+model UserProfile {
+  id        Uuid      @id
+  email     String?
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+  @@map("user_profiles")
+}
+
