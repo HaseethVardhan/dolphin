@@ -99,9 +99,51 @@
     background-color: var(--color-background);
   }
 
-  /* With a mouse, the controls of older replies wait until the reply is pointed at. */
+  /* A thin thumb with no track. Its clear border leaves a wider area to grab. */
+  @media (pointer: fine) {
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    /* Clear of the rounded corners of a code block. */
+    ::-webkit-scrollbar-track:horizontal {
+      margin-inline: 10px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      min-height: 40px;
+      border: 2px solid transparent;
+      border-radius: 99px;
+      background-color: var(--color-border-strong);
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--color-control);
+    }
+  }
+
+  /* Firefox. Elsewhere these would switch the rules above off. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--color-border-strong) transparent;
+    }
+  }
+
+  /*
+   * With a mouse, the controls of older replies wait until the reply is pointed at. They show in the
+   * space before the next message, which must not cover them, so they take almost none of their own.
+   */
   @media (hover: hover) and (pointer: fine) {
     .quiet-controls {
+      margin-bottom: -24px;
       opacity: 0;
       transition: opacity 150ms;
     }

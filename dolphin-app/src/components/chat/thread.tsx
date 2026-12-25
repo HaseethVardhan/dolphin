@@ -86,8 +86,9 @@ export function Thread({ messages, nextBefore, older, isConnectionLost, session 
     <View className="flex-1">
       <FlatList
         ref={listRef}
-        className="web:[overflow-anchor:none]"
-        contentContainerClassName="w-full max-w-3xl gap-6 self-center px-4 pb-4 pt-6 md:px-6"
+        // The same gutter on both sides keeps the messages in line with the message box.
+        className="web:[overflow-anchor:none] web:[scrollbar-gutter:stable_both-edges]"
+        contentContainerClassName="w-full max-w-3xl gap-6 self-center px-4 pb-4 pt-6 web:pointer-fine:max-md:px-2 md:px-6"
         data={messages}
         // The web keeps its place by the height that older messages add, so they must come all at once.
         initialNumToRender={IS_WEB ? messages.length : FIRST_RENDER}
