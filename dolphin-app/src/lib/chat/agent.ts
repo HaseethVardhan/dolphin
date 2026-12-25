@@ -2,6 +2,7 @@ import { fetch } from 'expo/fetch';
 
 import { apiBaseUrl } from '@/lib/api';
 import type { ChatEvent, HistoryMessage } from '@/lib/chat/types';
+import type { Message } from '@/lib/message';
 import { requireSupabaseClient } from '@/lib/supabase';
 
 type ServerEvent =
@@ -29,12 +30,21 @@ const TOOL_LABELS: Record<string, { running: string; done: string; failed: strin
 };
 const OTHER_TOOL = { running: 'Using a tool', done: 'Used a tool', failed: 'A tool did not work' };
 
-const UNREACHABLE = 'Could not reach Dolphin. Check your connection.';
-const SIGNED_OUT = 'Your session has ended. Sign out, then sign in again.';
-const NO_REPLY = 'The reply did not come through.';
+const UNREACHABLE: Message = {
+  title: 'Dolphin could not be reached',
+  advice: 'Check your connection. Your message is still here.',
+};
+const SIGNED_OUT: Message = {
+  title: 'You were signed out',
+  advice: 'Sign out from the account menu, then sign in again.',
+};
+const NO_REPLY: Message = {
+  title: 'The reply did not come through',
+  advice: 'Your message is still here.',
+};
 
 export async function streamReply({ history, signal, onEvent }: StreamReplyInput): Promise<void> {
-  const fail = (message: string) => onEvent({ type: 'failed', message });
+  const fail = (message: Message) => onEvent({ type: 'failed', message });
 
   try {
     const { data } = await requireSupabaseClient().auth.getSession();

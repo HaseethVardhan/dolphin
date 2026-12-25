@@ -1,14 +1,27 @@
-import { useState } from 'react';
+import type { Metadata } from 'expo-router/server';
+import { useRef, useState } from 'react';
+import type { TextInputInstance } from 'react-native';
 
-import { AuthButton, AuthField, AuthScreen } from '@/components/auth-form';
-import { validateNewPassword } from '@/lib/auth-validation';
+import { AuthScreen } from '@/components/auth-screen';
+import { PageTitle } from '@/components/page-title';
+import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
+import { type FieldErrors, PASSWORD_HINT, validateNewPassword } from '@/lib/auth-validation';
+import type { Message } from '@/lib/message';
 import { useAuth } from '@/providers/auth-provider';
+
+export function generateMetadata(): Metadata {
+  return { title: 'Choose a new password · Dolphin', robots: { index: false } };
+}
 
 export default function ResetPasswordScreen() {
   const { updatePassword } = useAuth();
+  const passwordRef = useRef<TextInputInstance>(null);
+  const confirmationRef = useRef<TextInputInstance>(null);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [error, setError] = useState<Message | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit() {
@@ -16,9 +29,14 @@ export default function ResetPasswordScreen() {
       return;
     }
 
-    const problem = validateNewPassword(password, confirmation);
-    if (problem) {
-      setError(problem);
+    const problems = validateNewPassword(password, confirmation);
+    setFieldErrors(problems);
+    if (problems.password) {
+      passwordRef.current?.focus();
+      return;
+    }
+    if (problems.confirmation) {
+      confirmationRef.current?.focus();
       return;
     }
 
@@ -30,26 +48,47 @@ export default function ResetPasswordScreen() {
   }
 
   return (
-    <AuthScreen subtitle="Choose a new password" error={error}>
-      <AuthField
+    <AuthScreen
+      title="Choose a new password"
+      detail="Then you can carry on."
+      error={error}>
+      <PageTitle>Choose a new password · Dolphin</PageTitle>
+      <Field
+        ref={passwordRef}
         autoComplete="new-password"
         editable={!submitting}
-        onChangeText={setPassword}
+        error={fieldErrors.password}
+        hint={PASSWORD_HINT}
+        label="New password"
+        onChangeText={(value) => {
+          setPassword(value);
+          setFieldErrors({});
+        }}
         onSubmitEditing={handleSubmit}
-        placeholder="New password"
         secureTextEntry
         value={password}
       />
-      <AuthField
+      <Field
+        ref={confirmationRef}
         autoComplete="new-password"
         editable={!submitting}
-        onChangeText={setConfirmation}
+        error={fieldErrors.confirmation}
+        label="Confirm password"
+        onChangeText={(value) => {
+          setConfirmation(value);
+          setFieldErrors({});
+        }}
         onSubmitEditing={handleSubmit}
-        placeholder="Confirm password"
         secureTextEntry
         value={confirmation}
       />
-      <AuthButton title="Save Password" busy={submitting} onPress={handleSubmit} />
+      <Button
+        title="Save password"
+        busyTitle={submitting ? 'Saving…' : undefined}
+        variant="primary"
+        size="field"
+        onPress={handleSubmit}
+      />
     </AuthScreen>
   );
 }

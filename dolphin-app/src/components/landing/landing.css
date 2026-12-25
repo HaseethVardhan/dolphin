@@ -1,0 +1,268 @@
+/* Movement on the landing page. Everything is visible without it: it runs only when
+   someone allows motion and the browser supports it. */
+
+.landing {
+  scrollbar-width: none;
+}
+
+.landing::-webkit-scrollbar {
+  display: none;
+}
+
+.landing :is(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+.landing summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Keeps the text at 4.5:1 on the paintings, and shades only where the text is: above the
+   chat on a narrow screen, beside it on a wide one. */
+.hero-shade {
+  background: linear-gradient(to bottom, rgb(14 44 78 / 0.5) 46%, transparent 66%);
+}
+
+@media (min-width: 64rem) {
+  .hero-shade {
+    background: linear-gradient(100deg, rgb(14 44 78 / 0.6) 34%, transparent 60%);
+  }
+}
+
+.night-shade {
+  background: linear-gradient(to bottom, rgb(14 14 14 / 0.62) 50%, rgb(14 14 14 / 0.4));
+}
+
+@media (min-width: 64rem) {
+  .night-shade {
+    background:
+      linear-gradient(90deg, rgb(14 14 14 / 0.66) 30%, transparent 62%),
+      linear-gradient(to top, rgb(14 14 14 / 0.5), transparent 50%);
+  }
+}
+
+/* A key you can press: light on its top edge, and it rises back on a spring. */
+.key {
+  transition:
+    scale 420ms var(--ease-spring),
+    background-color 150ms,
+    border-color 150ms,
+    color 150ms;
+}
+
+.key:active {
+  scale: 0.975;
+  transition-duration: 70ms;
+}
+
+.key svg {
+  transition: translate 420ms var(--ease-spring);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .key:hover svg {
+    translate: 2px;
+  }
+}
+
+.swap {
+  transition:
+    opacity 260ms,
+    translate 420ms var(--ease-out),
+    filter 260ms;
+}
+
+.swap[data-hidden='true'] {
+  visibility: hidden;
+  opacity: 0;
+  translate: 0 10px;
+  filter: blur(4px);
+}
+
+.answer {
+  interpolate-size: allow-keywords;
+}
+
+.answer::details-content {
+  height: 0;
+  overflow: clip;
+  opacity: 0;
+  transition:
+    height 320ms var(--ease-out),
+    opacity 220ms,
+    content-visibility 320ms allow-discrete;
+}
+
+.answer[open]::details-content {
+  height: auto;
+  opacity: 1;
+}
+
+.answer .turn {
+  transition: rotate 420ms var(--ease-spring);
+}
+
+.answer[open] .turn {
+  rotate: 45deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing {
+    scroll-behavior: smooth;
+  }
+
+  .enter {
+    animation: enter 720ms var(--ease-out) var(--delay, 0ms) backwards;
+  }
+
+  .enter-card {
+    animation: enter-card 900ms var(--ease-out) 320ms backwards;
+  }
+
+  .settle {
+    animation: settle 1800ms var(--ease-out) backwards;
+  }
+
+  /* Tide: slow enough that it is felt more than seen. */
+  .drift {
+    animation: drift 26s ease-in-out infinite alternate;
+  }
+
+  .leaps path {
+    stroke-dasharray: 1;
+    animation: draw 420ms cubic-bezier(0.4, 0, 0.3, 1) 900ms backwards;
+  }
+
+  .leaps path:nth-child(2) {
+    animation-duration: 520ms;
+    animation-delay: 1240ms;
+  }
+
+  .leaps path:nth-child(3) {
+    animation-duration: 640ms;
+    animation-delay: 1680ms;
+  }
+
+  .leaps circle {
+    animation: land 420ms var(--ease-spring) 2240ms backwards;
+  }
+
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: reveal linear backwards;
+      animation-timeline: view();
+      animation-range: entry 5% entry min(80%, 280px);
+    }
+
+    /* The painting moves a little slower than the page. */
+    .deep {
+      animation: deep linear both;
+      animation-timeline: view();
+    }
+
+    /* The line grows as the page is read, and each stop lights up when it arrives. */
+    .line-grows {
+      transform-origin: top;
+      animation: grow linear both;
+      animation-timeline: view();
+      animation-range: entry 45% exit 15%;
+    }
+
+    .stop-lights {
+      animation: light linear both;
+      animation-timeline: view();
+      animation-range: entry 100% cover 45%;
+    }
+
+    .leap-on-view path {
+      stroke-dasharray: 1;
+      animation: draw linear both;
+      animation-timeline: view();
+      animation-range: entry 40% cover 55%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing *,
+  .landing ::details-content {
+    transition-duration: 1ms !important;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(6px);
+  }
+}
+
+@keyframes enter-card {
+  from {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}
+
+@keyframes settle {
+  from {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: scale(1.03) translate(-0.7%, 0.3%);
+  }
+
+  to {
+    transform: scale(1.05) translate(0.9%, -0.5%);
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes land {
+  from {
+    opacity: 0;
+    scale: 0;
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+}
+
+@keyframes deep {
+  from {
+    transform: scale(1.12) translateY(-3%);
+  }
+
+  to {
+    transform: scale(1.12) translateY(3%);
+  }
+}
+
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes light {
+  from {
+    opacity: 0.25;
+  }
+}

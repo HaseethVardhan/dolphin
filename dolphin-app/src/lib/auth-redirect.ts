@@ -25,10 +25,12 @@ async function exchangeRedirectCode(url: string): Promise<AuthActionResult> {
   ]);
 
   if (params.error || params.error_description) {
-    return { error: params.error_description ?? params.error };
+    return {
+      error: { title: params.error_description ?? params.error, advice: 'Ask for a new link.' },
+    };
   }
   if (!params.code) {
-    return { error: 'This link is not valid. Request a new one.' };
+    return { error: { title: 'This link is not valid', advice: 'Ask for a new one.' } };
   }
 
   const { error } = await requireSupabaseClient().auth.exchangeCodeForSession(params.code, {

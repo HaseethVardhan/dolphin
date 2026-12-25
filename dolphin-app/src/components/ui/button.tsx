@@ -1,0 +1,154 @@
+import type { ReactNode } from 'react';
+import { Pressable } from 'react-native';
+
+import { Icon } from '@/components/ui/icon';
+import type { IconName } from '@/components/ui/icon-paths';
+import { Press, Swap, TravelDot } from '@/components/ui/motion';
+import { cn, FOCUS_RING, HOVER } from '@/components/ui/styles';
+import { Text } from '@/components/ui/text';
+
+const VARIANTS = {
+  primary: {
+    surface: 'bg-primary shadow-key web:hover:bg-primary-hover',
+    tone: 'onPrimary',
+    icon: 'text-primary-foreground',
+    dot: 'bg-primary-foreground',
+  },
+  secondary: {
+    surface: 'border border-border-strong bg-card shadow-key-soft web:hover:bg-background',
+    tone: 'default',
+    icon: 'text-foreground',
+    dot: 'bg-foreground',
+  },
+  ghost: {
+    surface: 'web:hover:bg-accent',
+    tone: 'soft',
+    icon: 'text-soft-foreground',
+    dot: 'bg-foreground',
+  },
+} as const;
+
+const DISABLED = { surface: 'bg-muted', tone: 'muted', icon: 'text-muted-foreground' } as const;
+
+const SIZES = {
+  md: { surface: 'h-9 px-3.5', hitSlop: 4 },
+  // As tall as a field, for the buttons of a form.
+  field: { surface: 'h-11 px-4', hitSlop: 0 },
+};
+
+interface ButtonProps {
+  title: string;
+  onPress: () => void;
+  variant?: keyof typeof VARIANTS;
+  size?: keyof typeof SIZES;
+  icon?: IconName;
+  leading?: ReactNode;
+  busyTitle?: string;
+  disabled?: boolean;
+}
+
+/** Shows our loading mark and stops responding while `busyTitle` is set. */
+export function Button({
+  title,
+  onPress,
+  variant = 'secondary',
+  size = 'md',
+  icon,
+  leading,
+  busyTitle,
+  disabled = false,
+}: ButtonProps) {
+  const isBusy = busyTitle !== undefined;
+  const look = disabled && !isBusy ? DISABLED : VARIANTS[variant];
+
+  return (
+    <Press
+      accessibilityRole="button"
+      accessibilityState={{ busy: isBusy, disabled: disabled || isBusy }}
+      disabled={disabled || isBusy}
+      hitSlop={SIZES[size].hitSlop}
+      onPress={onPress}
+      className={cn('rounded-control', FOCUS_RING)}
+      surfaceClassName={cn(
+        'flex-row items-center justify-center gap-2 rounded-control',
+        SIZES[size].surface,
+        look.surface,
+        look === DISABLED && variant === 'secondary' && 'border border-border',
+        HOVER,
+      )}>
+      {isBusy ? (
+        <TravelDot className={VARIANTS[variant].dot} />
+      ) : icon ? (
+        <Icon name={icon} className={look.icon} />
+      ) : (
+        leading
+      )}
+      <Text variant="label" tone={look.tone}>
+        {busyTitle ?? title}
+      </Text>
+    </Press>
+  );
+}
+
+interface IconButtonProps {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  variant?: 'primary' | 'ghost';
+  disabled?: boolean;
+}
+
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  variant = 'ghost',
+  disabled = false,
+}: IconButtonProps) {
+  const look = disabled ? DISABLED : VARIANTS[variant];
+
+  return (
+    <Press
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      hitSlop={4}
+      onPress={onPress}
+      pressedScale={0.92}
+      className={cn('rounded-control', FOCUS_RING)}
+      surfaceClassName={cn(
+        'size-9 items-center justify-center rounded-control',
+        look.surface,
+        HOVER,
+      )}>
+      <Swap id={icon}>
+        <Icon name={icon} className={look.icon} />
+      </Swap>
+    </Press>
+  );
+}
+
+interface TextLinkProps {
+  title: string;
+  onPress: () => void;
+  disabled?: boolean;
+}
+
+export function TextLink({ title, onPress, disabled = false }: TextLinkProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      hitSlop={12}
+      onPress={onPress}
+      className={cn('rounded active:opacity-60 disabled:opacity-50', FOCUS_RING)}>
+      <Text
+        variant="label"
+        className="underline decoration-control web:underline-offset-4 web:transition-colors web:duration-150 web:hover:decoration-foreground">
+        {title}
+      </Text>
+    </Pressable>
+  );
+}

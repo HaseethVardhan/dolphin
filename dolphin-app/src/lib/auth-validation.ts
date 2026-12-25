@@ -1,13 +1,21 @@
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 
-export function validateEmail(email: string): string | null {
-  return EMAIL_PATTERN.test(email) ? null : 'Enter a valid email address.';
+export const PASSWORD_HINT = `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+
+export interface FieldErrors {
+  email?: string;
+  password?: string;
+  confirmation?: string;
 }
 
-export function validateNewPassword(password: string, confirmation: string): string | null {
+export function validateEmail(email: string): FieldErrors {
+  return EMAIL_PATTERN.test(email) ? {} : { email: 'Enter an email like name@example.com.' };
+}
+
+export function validateNewPassword(password: string, confirmation: string): FieldErrors {
   if (password.length < MIN_PASSWORD_LENGTH) {
-    return `Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`;
+    return { password: PASSWORD_HINT };
   }
-  return password === confirmation ? null : 'The passwords do not match.';
+  return password === confirmation ? {} : { confirmation: 'The passwords do not match.' };
 }

@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import type { Message } from '@/lib/message';
 import '@/lib/web-crypto';
 
 const supabaseUrl = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').trim();
@@ -13,9 +14,13 @@ export const authRedirectScheme =
 export const isSupabaseConfigured =
   supabaseUrl.length > 0 && supabasePublishableKey.length > 0;
 
-export const supabaseConfigError = isSupabaseConfigured
+export const supabaseConfigError: Message | null = isSupabaseConfigured
   ? null
-  : 'Missing Supabase configuration. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY in dolphin-app/.env.';
+  : {
+      title: 'Sign-in is not set up',
+      advice:
+        'Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY in dolphin-app/.env.',
+    };
 
 const SECURE_STORE_CHUNK_SIZE = 1900;
 
@@ -127,10 +132,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 
 export function requireSupabaseClient(): SupabaseClient {
   if (!supabase) {
-    throw new Error(
-      supabaseConfigError ??
-        'Supabase client is not configured. Check your environment variables.',
-    );
+    throw new Error('Supabase is not configured. Check your environment variables.');
   }
   return supabase;
 }

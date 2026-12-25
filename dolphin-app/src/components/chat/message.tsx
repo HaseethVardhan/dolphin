@@ -1,23 +1,16 @@
 import * as Clipboard from 'expo-clipboard';
-import Check from 'lucide-react-native/icons/check';
-import Copy from 'lucide-react-native/icons/copy';
-import RotateCcw from 'lucide-react-native/icons/rotate-ccw';
-import { memo, type ReactNode, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import Animated, { cubicBezier, useReducedMotion } from 'react-native-reanimated';
+import { memo, useEffect, useState } from 'react';
+import { View } from 'react-native';
 
-import { IconButton, PillButton } from '@/components/chat/controls';
 import { ProgressTrail } from '@/components/chat/progress-trail';
 import { ResultCardView } from '@/components/chat/result-card';
 import { RichText, toPlainText } from '@/components/chat/rich-text';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
+import { Alert } from '@/components/ui/alert';
+import { Button, IconButton } from '@/components/ui/button';
+import { Appear } from '@/components/ui/motion';
+import { Text } from '@/components/ui/text';
 import type { AgentStep, AssistantMessage, ResultCard, UserMessage } from '@/lib/chat/types';
 
-const RISE = {
-  from: { opacity: 0, transform: [{ translateY: 8 }] },
-  to: { opacity: 1, transform: [{ translateY: 0 }] },
-};
 const THINKING: AgentStep = { id: 'thinking', label: 'Thinking', status: 'running' };
 const COPIED_MS = 1500;
 
@@ -27,13 +20,16 @@ export const UserMessageView = memo(function UserMessageView({
   message: UserMessage;
 }) {
   return (
-    <Entrance>
-      <ThemedView aria-label="You" role="article" type="backgroundElement" style={styles.bubble}>
-        <ThemedText selectable style={styles.bubbleText}>
+    <Appear>
+      <View
+        aria-label="You"
+        role="article"
+        className="max-w-[85%] self-end rounded-2xl bg-accent px-4 py-2.5">
+        <Text selectable className="web:wrap-anywhere">
           {message.text}
-        </ThemedText>
-      </ThemedView>
-    </Entrance>
+        </Text>
+      </View>
+    </Appear>
   );
 });
 
@@ -55,8 +51,8 @@ export const AssistantMessageView = memo(function AssistantMessageView({
   const retry = () => onRetry(id);
 
   return (
-    <Entrance>
-      <View aria-label="Dolphin" role="article" style={styles.reply}>
+    <Appear>
+      <View aria-label="Dolphin" role="article" className="gap-3.5">
         {isThinking || steps.length > 0 ? (
           <ProgressTrail steps={isThinking ? [THINKING] : steps} isWorking={status === 'working'} />
         ) : null}
@@ -64,51 +60,30 @@ export const AssistantMessageView = memo(function AssistantMessageView({
         {card ? (
           <ResultCardView card={card} onChange={(nextCard) => onChangeCard(id, nextCard)} />
         ) : null}
-        {status === 'failed' ? <FailedNotice message={error} onRetry={retry} /> : null}
+        {status === 'failed' ? (
+          <View className="max-w-[520px]">
+            <Alert
+              tone="destructive"
+              message={error ?? { title: 'Dolphin could not reply' }}
+              action={<Button title="Try again" icon="retry" onPress={retry} />}
+            />
+          </View>
+        ) : null}
         {status === 'stopped' ? (
-          <ThemedText type="smallRegular" themeColor="textSecondary">
+          <Text variant="small" tone="soft">
             Stopped
-          </ThemedText>
+          </Text>
         ) : null}
         {status === 'finished' || status === 'stopped' ? (
-          <View style={styles.actions}>
+          <View className="-ml-2.5 -mt-1.5 flex-row">
             {text ? <CopyButton text={text} /> : null}
-            {isLatest ? <IconButton icon={RotateCcw} label="Try again" onPress={retry} /> : null}
+            {isLatest ? <IconButton icon="retry" label="Try again" onPress={retry} /> : null}
           </View>
         ) : null}
       </View>
-    </Entrance>
+    </Appear>
   );
 });
-
-function Entrance({ children }: { children: ReactNode }) {
-  const isMotionReduced = useReducedMotion();
-
-  return (
-    <Animated.View
-      style={
-        !isMotionReduced && {
-          animationName: RISE,
-          animationDuration: '240ms',
-          animationTimingFunction: cubicBezier(0.22, 1, 0.36, 1),
-        }
-      }>
-      {children}
-    </Animated.View>
-  );
-}
-
-function FailedNotice({ message, onRetry }: { message: string | null; onRetry: () => void }) {
-  return (
-    <View accessibilityRole="alert" style={styles.failed}>
-      <ThemedView type="negative" style={styles.failedDot} />
-      <ThemedText type="smallRegular" style={styles.failedText}>
-        {message}
-      </ThemedText>
-      <PillButton title="Try again" onPress={onRetry} />
-    </View>
-  );
-}
 
 function CopyButton({ text }: { text: string }) {
   const [isCopied, setIsCopied] = useState(false);
@@ -123,7 +98,7 @@ function CopyButton({ text }: { text: string }) {
 
   return (
     <IconButton
-      icon={isCopied ? Check : Copy}
+      icon={isCopied ? 'check' : 'copy'}
       label={isCopied ? 'Copied' : 'Copy reply'}
       onPress={async () => {
         setIsCopied(await Clipboard.setStringAsync(toPlainText(text)));
@@ -131,39 +106,3 @@ function CopyButton({ text }: { text: string }) {
     />
   );
 }
-
-const styles = StyleSheet.create({
-  bubble: {
-    alignSelf: 'flex-end',
-    maxWidth: '85%',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 22,
-  },
-  bubbleText: {
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: 400,
-  },
-  reply: {
-    gap: 14,
-  },
-  actions: {
-    flexDirection: 'row',
-    marginTop: -6,
-    marginLeft: -9,
-  },
-  failed: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  failedDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  failedText: {
-    flexShrink: 1,
-  },
-});

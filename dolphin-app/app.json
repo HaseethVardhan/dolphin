@@ -8,21 +8,31 @@
     "userInterfaceStyle": "automatic",
     "android": {
       "predictiveBackGestureEnabled": false,
-      "package": "com.dolphin.dolphin"
+      "package": "com.dolphin.dolphin",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#292925"
+      }
     },
     "web": {
-      "output": "single"
+      "output": "static"
     },
     "ios": {
       "bundleIdentifier": "com.dolphin.dolphin"
     },
     "plugins": [
-      "expo-router",
+      [
+        "expo-router",
+        {
+          "sitemap": false
+        }
+      ],
       "expo-secure-store",
       "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "icon": "./assets/icon.png"
   }
 }
