@@ -1,0 +1,26 @@
+import { Tabs } from 'expo-router/js-tabs';
+
+import { Shell } from '@/components/shell/shell';
+import { useAuth } from '@/providers/auth-provider';
+import { ChatProvider } from '@/providers/chat-provider';
+
+/** The screens stay in place while another one shows, so the chat keeps its position and draft. */
+export default function AppLayout() {
+  const { user } = useAuth();
+  if (!user) return null;
+
+  // Another user gets another chat, with nothing left over from the last one.
+  return (
+    <ChatProvider key={user.id} userId={user.id}>
+      <Shell>
+        <Tabs screenOptions={{ headerShown: false }} tabBar={() => null}>
+          <Tabs.Screen name="chat" />
+          <Tabs.Screen name="tasks" />
+          <Tabs.Screen name="memory" />
+          <Tabs.Screen name="connections" />
+          <Tabs.Screen name="settings" />
+        </Tabs>
+      </Shell>
+    </ChatProvider>
+  );
+}

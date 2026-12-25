@@ -17,14 +17,16 @@ Application screens and navigation are in `src/app`.
 | --- | --- | --- |
 | `/` | Landing page, for everyone | Opens the chat |
 | `/chat` | Chat, once signed in | Chat, once signed in |
+| `/tasks`, `/memory`, `/connections` | What each will do. None of them works yet | Same |
+| `/settings` | Account, light or dark, and whether Dolphin moves | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
 apps. The landing page is `src/components/home-screen.web.tsx` and `src/components/landing`.
 
 `npx expo export --platform web` writes each page as HTML to `dist`. Set `EXPO_PUBLIC_SITE_URL` first, so
-shared links show `public/og.jpg`. The host must serve `/chat` from `chat.html` and unknown addresses
-from `+not-found.html`.
+shared links show `public/og.jpg`. The host must serve `/chat` from `chat.html`, the other pages in the
+same way, and unknown addresses from `+not-found.html`.
 
 ## Chat
 
@@ -39,7 +41,23 @@ the changes it has not confirmed on top. A change that fails is taken away again
 - Every request can be sent twice without doing anything twice, because the app picks the ids.
 - The round button in the message box is the only control of a reply: send, pause or resume.
 
-`npm test` runs the tests of `src/lib`.
+`npm test` runs the tests of the chat and of how Dolphin moves.
+
+## Around every screen
+
+`src/components/shell` stands around the screens in `src/app/(app)`. They stay in place while another
+one shows, so the chat keeps its position, its draft and the reply it is following.
+
+- **Dolphin** is at the top. `src/components/dolphin/body.ts` draws a pose as dots, and `swim.ts` decides
+  how it moves: it circles while it thinks, swims while it writes, sleeps while a reply is paused, and
+  looks around without a connection. It flips when a reply is done, and otherwise does a trick now and
+  then, or when it is tapped. In the apps both run on the UI thread, so every function they call needs
+  `'worklet'`.
+- **The menu** is a card that grows out of its button. From 1210px it stays open beside the chat, and
+  below 768px it is a whole screen that follows a finger from the left.
+- `src/lib/preferences.ts` keeps the choices from the settings on the device.
+
+To add a screen, put it in `src/app/(app)`, list it in its `_layout.tsx` and in `shell/sections.ts`.
 
 ## Styling
 

@@ -44,12 +44,12 @@ function AuthGate() {
       <Stack.Protected
         guard={isSignedIn && !needsNewPassword}
         redirectTo={isSignedIn ? 'reset-password' : 'login'}>
-        <Stack.Screen name="chat" />
+        <Stack.Screen name="(app)" />
       </Stack.Protected>
-      <Stack.Protected guard={isSignedIn && needsNewPassword} redirectTo="chat">
+      <Stack.Protected guard={isSignedIn && needsNewPassword} redirectTo="(app)">
         <Stack.Screen name="reset-password" />
       </Stack.Protected>
-      <Stack.Protected guard={!isSignedIn} redirectTo="chat">
+      <Stack.Protected guard={!isSignedIn} redirectTo="(app)">
         <Stack.Screen name="login" />
       </Stack.Protected>
       <Stack.Screen name="auth/callback" />

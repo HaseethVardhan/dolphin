@@ -1,5 +1,5 @@
 import { getRandomBytes } from 'expo-crypto';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
 import { createChatApi } from '@/lib/chat/api';
@@ -14,9 +14,9 @@ function createUuid(): string {
   return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 }
 
-export function useChat(userId: string) {
+/** The user's chat, open for as long as the caller is on the screen. */
+export function useChatSession(userId: string): ChatSession {
   const [session] = useState(() => new ChatSession(createChatApi(userId), createUuid));
-  const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
   useEffect(() => {
     session.open();
@@ -43,5 +43,5 @@ export function useChat(userId: string) {
     };
   }, [session]);
 
-  return { ...state, session };
+  return session;
 }

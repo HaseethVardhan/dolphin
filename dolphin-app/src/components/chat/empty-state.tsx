@@ -21,19 +21,22 @@ function greeting(): string {
 
 interface EmptyStateProps {
   isRoomy: boolean;
+  /** Room to leave for Dolphin. */
+  top: number;
   onPick: (text: string) => void;
 }
 
-export function EmptyState({ isRoomy, onPick }: EmptyStateProps) {
+export function EmptyState({ isRoomy, top, onPick }: EmptyStateProps) {
   const [title] = useState(greeting);
   const titleVariant = isRoomy ? 'displayLarge' : 'display';
 
   return (
     <ScrollView
       contentContainerClassName={cn(
-        'grow px-4 py-6 md:px-6',
+        'grow px-4 pb-6 md:px-6',
         isRoomy ? 'justify-center gap-10' : 'justify-end gap-7',
       )}
+      contentContainerStyle={{ paddingTop: top + 16 }}
       keyboardShouldPersistTaps="handled">
       <Appear>
         <Text accessibilityRole="header" variant={titleVariant}>

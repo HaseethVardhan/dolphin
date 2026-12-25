@@ -1,0 +1,108 @@
+import type { Metadata } from 'expo-router/server';
+import { type ReactNode, useState } from 'react';
+import { View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
+
+import { Avatar } from '@/components/shell/avatar';
+import { SectionScreen } from '@/components/shell/section-screen';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Segmented } from '@/components/ui/segmented';
+import { Text } from '@/components/ui/text';
+import { Toggle } from '@/components/ui/toggle';
+import type { Message } from '@/lib/message';
+import { type Preferences, setPreference, usePreference } from '@/lib/preferences';
+import { useAuth } from '@/providers/auth-provider';
+
+const THEMES: { value: Preferences['theme']; label: string }[] = [
+  { value: 'system', label: 'Automatic' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
+
+export function generateMetadata(): Metadata {
+  return { title: 'Settings · Dolphin', robots: { index: false } };
+}
+
+export default function SettingsScreen() {
+  const theme = usePreference('theme');
+  const isLively = usePreference('isDolphinLively');
+  const isMotionReduced = useReducedMotion();
+
+  return (
+    <SectionScreen title="Settings" intro="Your account, and how Dolphin looks on this device.">
+      <Account />
+      <Card>
+        <View className="gap-3">
+          <Text variant="title">Appearance</Text>
+          <Segmented
+            label="Appearance"
+            options={THEMES}
+            value={theme}
+            onChange={(next) => setPreference('theme', next)}
+          />
+        </View>
+        <View className="-mx-4 h-px bg-border" />
+        <View className="flex-row items-center gap-4">
+          <View className="flex-1">
+            <Text variant="title">Let Dolphin move</Text>
+            <Text variant="small" tone="soft">
+              {isMotionReduced
+                ? 'Your device asks for less motion, so Dolphin stays still.'
+                : 'It swims, flips and dives. Turn it off for a calmer screen.'}
+            </Text>
+          </View>
+          <Toggle
+            label="Let Dolphin move"
+            isOn={isLively && !isMotionReduced}
+            disabled={isMotionReduced}
+            onChange={(next) => setPreference('isDolphinLively', next)}
+          />
+        </View>
+      </Card>
+    </SectionScreen>
+  );
+}
+
+function Account() {
+  const { user, signOut } = useAuth();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [error, setError] = useState<Message | null>(null);
+  const email = user?.email ?? 'Your account';
+
+  async function handleSignOut() {
+    setError(null);
+    setIsSigningOut(true);
+    const result = await signOut();
+    setIsSigningOut(false);
+    setError(result.error);
+  }
+
+  return (
+    <View className="gap-3">
+      <Card>
+        <View className="flex-row items-center gap-3">
+          <Avatar email={email} />
+          <View className="min-w-0 flex-1">
+            <Text variant="note" tone="muted">
+              Signed in as
+            </Text>
+            <Text selectable variant="title" numberOfLines={1}>
+              {email}
+            </Text>
+          </View>
+          <Button
+            title="Sign out"
+            busyTitle={isSigningOut ? 'Signing out…' : undefined}
+            onPress={handleSignOut}
+          />
+        </View>
+      </Card>
+      {error ? <Alert tone="destructive" message={error} /> : null}
+    </View>
+  );
+}
+
+function Card({ children }: { children: ReactNode }) {
+  return <View className="gap-4 rounded-[20px] border border-border bg-card p-4">{children}</View>;
+}

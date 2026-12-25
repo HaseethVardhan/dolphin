@@ -22,6 +22,8 @@ interface ThreadProps extends Pick<
   'messages' | 'nextBefore' | 'older' | 'isConnectionLost'
 > {
   session: ChatSession;
+  /** Room to leave for Dolphin. */
+  top: number;
 }
 
 const NEAR_END = 64;
@@ -29,7 +31,7 @@ const NEAR_END = 64;
 const FIRST_RENDER = 50;
 const IS_WEB = Platform.OS === 'web';
 
-export function Thread({ messages, nextBefore, older, isConnectionLost, session }: ThreadProps) {
+export function Thread({ messages, nextBefore, older, isConnectionLost, session, top }: ThreadProps) {
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const isFollowingRef = useRef(true);
   const offsetRef = useRef(0);
@@ -88,7 +90,8 @@ export function Thread({ messages, nextBefore, older, isConnectionLost, session 
         ref={listRef}
         // The same gutter on both sides keeps the messages in line with the message box.
         className="web:[overflow-anchor:none] web:[scrollbar-gutter:stable_both-edges]"
-        contentContainerClassName="w-full max-w-3xl gap-6 self-center px-4 pb-4 pt-6 web:pointer-fine:max-md:px-2 md:px-6"
+        contentContainerClassName="w-full max-w-3xl gap-6 self-center px-4 pb-4 web:pointer-fine:max-md:px-2 md:px-6"
+        contentContainerStyle={{ paddingTop: top + 12 }}
         data={messages}
         // The web keeps its place by the height that older messages add, so they must come all at once.
         initialNumToRender={IS_WEB ? messages.length : FIRST_RENDER}
