@@ -1,0 +1,132 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+
+const supabaseUrl = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').trim();
+const supabasePublishableKey = (process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? '').trim();
+
+export const authRedirectScheme =
+  (process.env.EXPO_PUBLIC_AUTH_REDIRECT_SCHEME ?? '').trim() || 'dolphin';
+
+export const isSupabaseConfigured =
+  supabaseUrl.length > 0 && supabasePublishableKey.length > 0;
+
+export const supabaseConfigError = isSupabaseConfigured
+  ? null
+  : 'Missing Supabase configuration. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY in dolphin-app/.env.';
+
+const SECURE_STORE_CHUNK_SIZE = 1900;
+
+function getChunkCountKey(key: string): string {
+  return `${key}.__chunks`;
+}
+
+async function deleteSecureStoreChunks(key: string): Promise<void> {
+  const countRaw = await SecureStore.getItemAsync(getChunkCountKey(key));
+  const count = countRaw ? Number.parseInt(countRaw, 10) : 0;
+
+  if (Number.isFinite(count) && count > 0) {
+    await Promise.all(
+      Array.from({ length: count }, (_, index) =>
+        SecureStore.deleteItemAsync(`${key}.__${index}`),
+      ),
+    );
+  }
+
+  await SecureStore.deleteItemAsync(getChunkCountKey(key));
+}
+
+const secureStoreAdapter = {
+  getItem: async (key: string): Promise<string | null> => {
+    if (Platform.OS === 'web') {
+      try {
+        return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    const countRaw = await SecureStore.getItemAsync(getChunkCountKey(key));
+    const count = countRaw ? Number.parseInt(countRaw, 10) : 0;
+
+    if (Number.isFinite(count) && count > 0) {
+      const chunks = await Promise.all(
+        Array.from({ length: count }, (_, index) =>
+          SecureStore.getItemAsync(`${key}.__${index}`),
+        ),
+      );
+      if (chunks.some((chunk) => chunk === null)) {
+        return null;
+      }
+      return chunks.join('');
+    }
+
+    return SecureStore.getItemAsync(key);
+  },
+  setItem: async (key: string, value: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(key, value);
+        }
+      } catch {
+        // Ignore storage errors on web
+      }
+      return;
+    }
+
+    await deleteSecureStoreChunks(key);
+
+    if (value.length <= SECURE_STORE_CHUNK_SIZE) {
+      await SecureStore.setItemAsync(key, value);
+      return;
+    }
+
+    await SecureStore.deleteItemAsync(key);
+    const chunks: string[] = [];
+    for (let i = 0; i < value.length; i += SECURE_STORE_CHUNK_SIZE) {
+      chunks.push(value.slice(i, i + SECURE_STORE_CHUNK_SIZE));
+    }
+
+    await Promise.all(
+      chunks.map((chunk, index) => SecureStore.setItemAsync(`${key}.__${index}`, chunk)),
+    );
+    await SecureStore.setItemAsync(getChunkCountKey(key), String(chunks.length));
+  },
+  removeItem: async (key: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage.removeItem(key);
+        }
+      } catch {
+        // Ignore storage errors on web
+      }
+      return;
+    }
+
+    await deleteSecureStoreChunks(key);
+    await SecureStore.deleteItemAsync(key);
+  },
+};
+
+export const supabase: SupabaseClient | null = isSupabaseConfigured
+  ? createClient(supabaseUrl, supabasePublishableKey, {
+      auth: {
+        storage: secureStoreAdapter,
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: false,
+      },
+    })
+  : null;
+
+export function requireSupabaseClient(): SupabaseClient {
+  if (!supabase) {
+    throw new Error(
+      supabaseConfigError ??
+        'Supabase client is not configured. Check your environment variables.',
+    );
+  }
+  return supabase;
+}

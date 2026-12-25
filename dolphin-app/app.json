@@ -4,7 +4,7 @@
     "slug": "dolphin-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "dolphinapp",
+    "scheme": "dolphin",
     "userInterfaceStyle": "automatic",
     "android": {
       "predictiveBackGestureEnabled": false,
@@ -17,7 +17,9 @@
       "bundleIdentifier": "com.dolphin.dolphin"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "expo-secure-store",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true
