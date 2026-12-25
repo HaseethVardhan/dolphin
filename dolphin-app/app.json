@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Dolphin",
+    "slug": "dolphin-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "dolphinapp",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "predictiveBackGestureEnabled": false,
+      "package": "com.dolphin.dolphin"
+    },
+    "web": {
+      "output": "single"
+    },
+    "ios": {
+      "bundleIdentifier": "com.dolphin.dolphin"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
