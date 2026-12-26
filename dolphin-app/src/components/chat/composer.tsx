@@ -16,6 +16,9 @@ interface ComposerProps {
   onSend: (text: string) => void;
   onPause: () => void;
   onResume: () => void;
+  isOnCall: boolean;
+  onCall: () => void;
+  onHangUp: () => void;
 }
 
 /** The server allows the same. */
@@ -46,6 +49,9 @@ export const Composer = memo(function Composer({
   onSend,
   onPause,
   onResume,
+  isOnCall,
+  onCall,
+  onHangUp,
 }: ComposerProps) {
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const isMotionReduced = useReducedMotion();
@@ -74,6 +80,8 @@ export const Composer = memo(function Composer({
     if (!trimmedText && replyStatus === 'paused') {
       return { icon: 'play', label: 'Resume', onPress: onResume };
     }
+    if (!trimmedText && isOnCall) return { icon: 'hangUp', label: 'Hang up', onPress: onHangUp };
+    if (!trimmedText) return { icon: 'phone', label: 'Call Dolphin', onPress: onCall, disabled: !isReady };
     return { icon: 'arrowUp', label: 'Send', onPress: handleSend, disabled: !canSend };
   }
 

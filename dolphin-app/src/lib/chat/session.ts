@@ -53,6 +53,8 @@ const FIRST_WAIT_MS = 500;
 const OPEN_AGAIN_MS = 5_000;
 /** The answer to longer work can come at any moment, but nobody waits for it by the second. */
 const ASK_FOR_WORK_EVERY_MS = 3_000;
+/** A call can go on for long, and only its length is to be seen here. */
+const ASK_FOR_CALL_EVERY_MS = 10_000;
 /** Text goes to the screen in small groups, because each one is work. There it flows out evenly. */
 const SHOW_TEXT_EVERY_MS = 100;
 
@@ -291,6 +293,12 @@ export class ChatSession {
           work.length === this.state.work.length &&
           work.every(({ id }, index) => id === this.state.work[index].id);
         if (!isSame) this.set({ work });
+        if (this.state.messages.some((message) => message.role === 'user' && message.call?.isLive)) {
+          await wait(ASK_FOR_CALL_EVERY_MS, watch.signal);
+          // Shows it as it is by then, and asks again.
+          if (!watch.signal.aborted) this.open();
+          return;
+        }
         if (work.length === 0) return;
       } catch (error) {
         if (isFinal(toChatError(error))) return;

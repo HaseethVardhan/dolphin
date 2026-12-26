@@ -4,11 +4,12 @@ import { AHEAD, COLUMNS, type Drop, type Pose, REST, ROWS } from '@/components/d
  * What Dolphin is doing, told by how it moves:
  * - `idle`: floats, and does something for fun now and then.
  * - `thinking`: swims in circles.
- * - `writing`: swims ahead, with bubbles behind it.
+ * - `writing`: swims ahead, with bubbles behind it. In a call it is what it does while it speaks.
+ * - `listening`: stays where it is and keeps its eyes on the user, without any tricks.
  * - `asleep`: rests with its eyes closed, while a reply is paused.
  * - `lost`: looks around, while there is no connection.
  */
-export type Mood = 'idle' | 'thinking' | 'writing' | 'asleep' | 'lost';
+export type Mood = 'idle' | 'thinking' | 'writing' | 'listening' | 'asleep' | 'lost';
 
 const TRICKS = { flip: 1.3, dive: 2.3, turn: 0.7, nod: 1.1, spout: 1.4, wiggle: 0.9 };
 type Trick = keyof typeof TRICKS;

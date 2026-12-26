@@ -15,6 +15,7 @@ import { Button, IconButton } from '@/components/ui/button';
 import { Fade } from '@/components/ui/fade';
 import { Appear, TravelDot } from '@/components/ui/motion';
 import { latestReplyOf } from '@/lib/chat/changes';
+import { useCall } from '@/providers/call-provider';
 import { useChat } from '@/providers/chat-provider';
 
 const ROOMY = { width: 768, height: 600 };
@@ -37,6 +38,7 @@ export default function ChatScreen() {
   const { width, height } = useWindowDimensions();
   const { isReady, loadError, messages, notice, session, ...thread } = useChat();
 
+  const { state: callState, call, session: callSession } = useCall();
   const isEmpty = isReady && messages.length === 0;
   const stageHeight = useStageHeight();
   const bottomPadding = Math.max(insets.bottom, IS_WEB ? 16 : 12);
@@ -140,6 +142,9 @@ export default function ChatScreen() {
             onSend={session.send}
             onPause={session.pause}
             onResume={session.resume}
+            isOnCall={callState !== null && callState.phase !== 'ended'}
+            onCall={call}
+            onHangUp={callSession.hangUp}
           />
         </View>
       </KeyboardDock>

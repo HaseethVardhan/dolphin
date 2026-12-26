@@ -34,7 +34,7 @@ export function Segmented<Value extends string>({
           <Pressable
             key={option.value}
             accessibilityRole="radio"
-            accessibilityState={{ checked: option.value === value }}
+            aria-checked={option.value === value}
             hitSlop={{ top: 6, bottom: 6 }}
             onPress={() => onChange(option.value)}
             className={cn('h-8 flex-1 items-center justify-center rounded-full', FOCUS_RING)}>

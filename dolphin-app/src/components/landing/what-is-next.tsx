@@ -21,7 +21,6 @@ const RULES = [
 
 /** The build order in the product specification. */
 const NEXT = [
-  'Voice',
   'Memory',
   'Reminders and tasks',
   'Calendar',

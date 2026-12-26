@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 
+import { CallCard } from '@/components/chat/call-card';
 import { Reply } from '@/components/chat/reply';
 import { ReplyTray, StepList } from '@/components/chat/reply-tray';
 import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
@@ -28,6 +29,8 @@ interface UserMessageViewProps {
 export function UserMessageView({ message, session, getDrop }: UserMessageViewProps) {
   // Only a message that is on its way now, not one that was there when the chat opened.
   const [isJustSent] = useState(message.delivery === 'sending');
+  if (message.call) return <CallCard call={message.call} />;
+
   const words = (
     <View aria-label="You" role="article" className="px-3.5 py-2">
       <Text selectable variant="message" className="web:wrap-anywhere">
