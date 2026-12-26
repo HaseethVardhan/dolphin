@@ -1,4 +1,4 @@
-import { type ComponentRef, memo, useRef, useState } from 'react';
+import { type ComponentRef, memo, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, TextInput, type TextInputKeyPressEvent, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
@@ -8,6 +8,7 @@ import { Glass } from '@/components/ui/glass';
 import { EASE_OUT, Reveal, SPRING } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
 import type { ReplyStatus } from '@/lib/chat/types';
+import { forgetFirstTask, readFirstTask } from '@/lib/first-task';
 
 interface ComposerProps {
   isReady: boolean;
@@ -48,12 +49,15 @@ export const Composer = memo(function Composer({
 }: ComposerProps) {
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const isMotionReduced = useReducedMotion();
-  const [text, setText] = useState('');
+  // A visitor can type their first task before they have an account.
+  const [text, setText] = useState(readFirstTask);
   const [isFocused, setIsFocused] = useState(false);
   const [height, setHeight] = useState(LINE_HEIGHT);
   const trimmedText = text.trim();
   const excess = trimmedText.length - MAX_LENGTH;
   const canSend = isReady && trimmedText !== '' && excess <= 0;
+
+  useEffect(forgetFirstTask, []);
 
   function handleSend() {
     if (canSend) {
