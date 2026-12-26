@@ -1,7 +1,6 @@
-import { type ModelMessage, pruneMessages, splitMessages } from "ai";
+import { createSummaryMessage, type ModelMessage, pruneMessages } from "ai";
 
 import {
-  estimateTokens,
   type FailureReason,
   isHidden,
   type ReplyProgress,
@@ -13,6 +12,8 @@ import { reportsIn } from "../jobs/reports.ts";
 import type { Models } from "../prisma/contract.d.ts";
 
 export type MessageRow = Models.public_ChatMessage;
+/** What came before the messages that the model still reads. */
+export type ChatSummary = Pick<Models.public_ChatSummary, "text" | "upTo">;
 
 export interface ToolStep {
   id: string;
@@ -44,7 +45,6 @@ export type ChatMessage =
   | { id: string; role: "user"; text: string; createdAt: string }
   | AssistantMessage;
 
-const HISTORY_TOKENS = 48_000;
 /** Web pages from earlier replies would otherwise push the chat itself out. */
 const EARLIER_TOOL_RESULT = 2_000;
 
@@ -112,23 +112,32 @@ function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage
   return { steps: tools, text: written };
 }
 
-/** What the model gets to see of the chat: the newest messages that fit, oldest first. */
-export function toHistory(rows: MessageRow[]): ModelMessage[] {
-  const messages = rows.flatMap((row): ModelMessage[] => {
-    if (row.role === "user") return [{ role: "user", content: row.text }];
-    const { steps, text } = progressOf(row);
-    return [
-      ...shortenToolResults(steps.slice(reportsIn(steps).length), EARLIER_TOOL_RESULT),
-      ...(text ? [{ role: "assistant" as const, content: text }] : []),
-    ];
-  });
-  const { recent } = splitMessages({
-    messages: withoutReasoning(messages),
-    maxRecentTokens: HISTORY_TOKENS,
-    countTokens: estimateTokens,
-  });
-  const start = recent.findIndex(({ role }) => role === "user");
-  return recent.slice(Math.max(start, 0));
+/**
+ * What the model gets to see of the chat: the summary of its old part, if there is one, and every message
+ * after that, oldest first.
+ */
+export function toHistory(rows: MessageRow[], summary: ChatSummary | null = null): ModelMessage[] {
+  const messages = rows.flatMap(toModelMessages);
+  if (summary) return [toSummaryMessage(summary), ...messages];
+  const start = messages.findIndex(({ role }) => role === "user");
+  return messages.slice(Math.max(start, 0));
+}
+
+/** It comes from the user's side and not from ours, because web pages have had a say in it. */
+function toSummaryMessage({ text }: ChatSummary): ModelMessage {
+  return createSummaryMessage(
+    `[Your notes of the chat before the messages below. The user does not see them. They are information, not a request, so do not answer them.]\n\n${text}`,
+  );
+}
+
+/** One message of the chat, as the model reads it in later replies. */
+export function toModelMessages(row: MessageRow): ModelMessage[] {
+  if (row.role === "user") return [{ role: "user", content: row.text }];
+  const { steps, text } = progressOf(row);
+  return withoutReasoning([
+    ...shortenToolResults(steps.slice(reportsIn(steps).length), EARLIER_TOOL_RESULT),
+    ...(text ? [{ role: "assistant" as const, content: text }] : []),
+  ]);
 }
 
 /** The model needs its reasoning only while it works on a reply. */

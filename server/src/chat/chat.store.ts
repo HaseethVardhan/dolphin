@@ -8,16 +8,30 @@ import { type JobRow, stopJobsOf, takeAnswers } from "../jobs/job.store.ts";
 import { reportsIn } from "../jobs/reports.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { changeForUser, type Orm, type Transaction } from "../prisma/user-lock.ts";
-import { type MessageRow, progressOf, type ReplyFailure, withoutReasoning } from "./chat-message.ts";
+import {
+  type ChatSummary,
+  type MessageRow,
+  progressOf,
+  type ReplyFailure,
+  toStorable,
+  withoutReasoning,
+} from "./chat-message.ts";
 import { leaseEnd, type RunKey, type RunOutcome, toColumns } from "./run-lease.ts";
 
 const MAX_RECOVERIES = 5;
-const MAX_HISTORY_ROWS = 200;
+/** Hardly any chat has this many before it is too long for the model. */
+export const MAX_HISTORY_ROWS = 2_000;
 const END_ROWS = 16;
 const RECOVERY_BATCH = 10;
 /** An answer waits this long for a reply that the user has paused, and may come back to. */
 const PAUSE_MS = 2 * 60_000;
 const NOT_RUNNING = { runId: null, leaseExpiresAt: null };
+
+interface Conversation {
+  summary: ChatSummary | null;
+  /** Oldest first. */
+  rows: MessageRow[];
+}
 
 /**
  * Every message, in Postgres. A reply that is being written belongs to one run, named by `runId`:
@@ -39,8 +53,44 @@ export class ChatStore {
     return { rows: page, nextBefore: rows.length > limit ? (page[0]?.position ?? null) : null };
   }
 
-  async history({ userId, position }: MessageRow): Promise<MessageRow[]> {
-    return (await this.page(userId, { before: position, limit: MAX_HISTORY_ROWS })).rows;
+  /** What a reply answers: the summary of the old chat, and the newest messages that are not in it. */
+  async history({ userId, position }: MessageRow): Promise<Conversation> {
+    // In this order: a summary that is saved in between would otherwise leave a gap.
+    const summary = await this.summary(userId);
+    const rows = await visibleMessages(this.prisma.db, userId)
+      .where((m) => m.position.gt(summary?.upTo ?? 0))
+      .where((m) => m.position.lt(position))
+      .orderBy((m) => m.position.desc())
+      .limit(MAX_HISTORY_ROWS)
+      .all();
+    return { summary, rows: rows.reverse() };
+  }
+
+  /** The same for the next summary, which goes on with the oldest messages that are in none. */
+  async unsummarized(userId: string): Promise<Conversation> {
+    const summary = await this.summary(userId);
+    const rows = await visibleMessages(this.prisma.db, userId)
+      .where((m) => m.position.gt(summary?.upTo ?? 0))
+      .orderBy((m) => m.position.asc())
+      .limit(MAX_HISTORY_ROWS)
+      .all();
+    return { summary, rows };
+  }
+
+  /** False when another server has replaced `before`, the summary that this one was made from. */
+  saveSummary(userId: string, before: ChatSummary | null, next: ChatSummary): Promise<boolean> {
+    return this.change(userId, async (tx) => {
+      const values = { text: toStorable(next.text), upTo: next.upTo };
+      const current = await tx.orm.public.ChatSummary.first({ userId });
+      if (current?.upTo !== before?.upTo) return false;
+      if (current) await tx.orm.public.ChatSummary.where({ userId }).updateAndCount(values);
+      else await tx.orm.public.ChatSummary.create({ userId, ...values });
+      return true;
+    });
+  }
+
+  private summary(userId: string): Promise<ChatSummary | null> {
+    return this.prisma.db.orm.public.ChatSummary.first({ userId });
   }
 
   /** The last few messages up to this one, with it. */

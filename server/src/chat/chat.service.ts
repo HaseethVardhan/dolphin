@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { waitUntil } from "@prisma/compute";
 
-import { runAgent } from "../agent-core/index.ts";
+import { estimateTokens, isNearlyFull, runAgent } from "../agent-core/index.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { toWriterInput } from "../jobs/reports.ts";
 import {
@@ -22,7 +22,8 @@ import {
   toHistory,
   toReply,
 } from "./chat-message.ts";
-import { ChatStore } from "./chat.store.ts";
+import { ChatStore, MAX_HISTORY_ROWS } from "./chat.store.ts";
+import { CompactionService } from "./compaction.service.ts";
 import { type ReplyEvent, ReplyRun } from "./reply-run.ts";
 import { keepSaving, type RunOutcome, saveEnd } from "./run-lease.ts";
 
@@ -30,6 +31,10 @@ const LOOK_FOR_ABANDONED_EVERY_MS = 5_000;
 const CHECK_OTHER_SERVER_EVERY_MS = 1_000;
 /** The host sleeps when nobody is connected, unless we keep it awake. No reply takes this long. */
 const LONGEST_AWAKE_MS = 15 * 60_000;
+/** A reply that has to wait for a summary goes on without it after this, and leaves out the oldest messages. */
+const LONGEST_SUMMARY_WAIT_MS = 90_000;
+/** Very short messages can be too many to load before they are too much for the model. */
+const MANY_MESSAGES = MAX_HISTORY_ROWS * 0.75;
 
 /**
  * Writes replies in the background, so a reply does not depend on the app staying connected.
@@ -46,6 +51,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   constructor(
     @Inject(ChatStore) private readonly store: ChatStore,
     @Inject(JobService) private readonly jobs: JobService,
+    @Inject(CompactionService) private readonly compaction: CompactionService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -174,6 +180,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     const startedAt = Date.now();
     const tokens = { input: 0, output: 0 };
     let outcome: RunOutcome | null = null;
+    let isFull = false;
     const stopSaving = keepSaving(
       run,
       (changed) => this.store.save(run, changed),
@@ -181,13 +188,21 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     );
 
     try {
-      const history = toHistory(await this.store.history(run.row));
+      const { summary, rows } = await this.store.history(run.row);
+      const history = toHistory(rows, summary);
+      isFull = rows.length >= MANY_MESSAGES || isNearlyFull(estimateTokens(history));
       const { progress, userId, controller } = run;
       const events = runAgent({
         history,
         progress,
         userId,
         signal: controller.signal,
+        compact: async () => {
+          await this.waitForSummary(run);
+          isFull = false;
+          const shorter = await this.store.history(run.row);
+          return toHistory(shorter.rows, shorter.summary);
+        },
         // An answer to longer work is written again from the same reports.
         ...(toWriterInput(history, progress) ?? { desk: () => this.jobs.deskFor(run) }),
       });
@@ -197,6 +212,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
           case "step":
             tokens.input += event.usage.inputTokens ?? 0;
             tokens.output += event.usage.outputTokens ?? 0;
+            isFull ||= isNearlyFull((event.usage.inputTokens ?? 0) + (event.usage.outputTokens ?? 0));
             break;
           case "retrying":
             this.logger.warn(
@@ -222,6 +238,21 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     this.logger.log(
       `Reply ${run.id} ${outcome?.status ?? "suspended"} after ${Date.now() - startedAt} ms, ${tokens.input} tokens in, ${tokens.output} out`,
     );
+    // Before it has to be, so that hardly any reply ever waits for it.
+    if (isFull && !this.isStopping) {
+      waitUntil(this.compaction.compact(run.userId), { signal: AbortSignal.timeout(LONGEST_AWAKE_MS) });
+    }
+  }
+
+  /** Ends early when the reply is paused or stopped. The summary is written all the same. */
+  private async waitForSummary({ id, userId, controller }: ReplyRun): Promise<void> {
+    this.logger.log(`Reply ${id} waits for a summary of the chat`);
+    const isOver = new AbortController();
+    const signal = AbortSignal.any([controller.signal, isOver.signal]);
+    await Promise.race([
+      this.compaction.compact(userId),
+      delay(LONGEST_SUMMARY_WAIT_MS, undefined, { signal }),
+    ]).finally(() => isOver.abort());
   }
 
   private saveLast(run: ReplyRun, outcome: RunOutcome | null): Promise<void> {
