@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Uses the web app the way a user does, with the real model, and fails when it does not do what it should.
-//   drive.mjs <work|several|stop|change|away>
+//   drive.mjs <work|several|stop|change|away|call>
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,8 +21,44 @@ const must = (isSo, what) => {
   if (!isSo) process.exitCode = 1;
 };
 
+/** What the microphone of a call hears: silence, and these words at these seconds. */
+const SAYS = [[16, 'Please send me a simple recipe for lemon rice in the chat.'], [33, 'Thank you. Goodbye, you can hang up now.']];
+/** Needs `say` of macOS, and ffmpeg. */
+function recordMicrophone() {
+  const files = SAYS.map(([, words], index) => {
+    const file = join(run, `says-${index}.aiff`);
+    execFileSync('say', ['-v', 'Samantha', '-o', file, words]);
+    return file;
+  });
+  const delays = SAYS.map(([at], index) => `[${index}]adelay=${at * 1000}:all=1[a${index}]`).join(';');
+  const mix = `${SAYS.map((_, index) => `[a${index}]`).join('')}amix=inputs=${SAYS.length}:normalize=0,apad=pad_dur=30`;
+  const output = join(run, 'microphone.wav');
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...files.flatMap((file) => ['-i', file]), '-filter_complex', `${delays};${mix}`, '-ar', '48000', '-ac', '1', output]);
+  return output;
+}
+
+const recording = name === 'call' ? recordMicrophone() : null;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
-const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+const context = await browser.newContext({
+  viewport: { width: Number(process.env.WIDTH ?? 390), height: Number(process.env.HEIGHT ?? 844) },
+  deviceScaleFactor: 2,
+  colorScheme: process.env.THEME ?? 'light',
+});
+if (name === 'call') {
+  // macOS asks for the microphone itself, which nobody can answer here, so the page gets a recording.
+  await context.route('**/microphone.wav', (route) => route.fulfill({ path: recording }));
+  await context.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const room = new AudioContext();
+      const voice = room.createBufferSource();
+      voice.buffer = await room.decodeAudioData(await (await fetch('/microphone.wav')).arrayBuffer());
+      const stream = room.createMediaStreamDestination();
+      voice.connect(stream);
+      voice.start();
+      return stream.stream;
+    };
+  });
+}
 const session = await (await fetch(`http://127.0.0.1:${Number(PORT) + 1}`)).text();
 await context.addInitScript((value) => localStorage.setItem('sb-127-auth-token', value), session);
 const page = await context.newPage();
@@ -122,6 +159,53 @@ const FLOWS = {
     });
     must((await page.title()) === title, 'the title is back when the user is');
     await shot('back');
+  },
+  async call() {
+    await page.goto(`http://127.0.0.1:${WEB_PORT}/settings`);
+    const sample = page.waitForResponse((response) => response.url().includes('simran'), { timeout: 20000 });
+    must(await page.getByRole('radio', { name: /^Ishita/ }).isChecked(), 'Dolphin has the voice of Ishita at first');
+    await page.getByRole('radio', { name: /^Simran/ }).click();
+    must((await sample).ok(), 'a tap on a voice in Settings plays it');
+    must(await page.getByRole('radio', { name: /^Simran/ }).isChecked(), 'and picks it');
+    await page.waitForTimeout(400);
+    await shot('settings');
+    await page.goto(`http://127.0.0.1:${WEB_PORT}/chat`);
+    await page.getByLabel('Call Dolphin').click();
+    must(await until(() => page.getByText('Talk with Dolphin').isVisible(), 5), 'it says first where the voice goes');
+    await page.waitForTimeout(600);
+    await shot('asks');
+    await page.getByRole('button', { name: 'Start call' }).click();
+    must(await until(() => page.getByText(/^0:0\d$/).isVisible(), 10), 'Dolphin picks up, and the time runs');
+    await page.waitForTimeout(600);
+    await shot('on-call');
+    await page.getByRole('button', { name: 'Voice', exact: true }).click();
+    await page.waitForTimeout(600);
+    must(await page.getByRole('radio', { name: /^Simran/ }).isChecked(), 'the call has the voice from Settings');
+    await page.getByRole('radio', { name: /^Rahul/ }).click();
+    must(await until(() => page.getByRole('radio', { name: /^Rahul/ }).isChecked(), 5), 'another voice can be picked during the call');
+    await shot('voices');
+    await page.getByRole('button', { name: 'Voice', exact: true }).click();
+    // The user goes on typing meanwhile.
+    await box.fill('what is 17*23?');
+    await page.getByLabel('Send', { exact: true }).click();
+    must(await until(() => page.getByText('391').count(), 20), 'a typed question is answered in the chat during the call');
+    must(await page.getByRole('button', { name: 'End call' }).isVisible(), 'and the call goes on');
+    await page.waitForTimeout(600);
+    await shot('typed');
+    must(await until(async () => /rice/i.test(await replies.last().innerText().catch(() => '')), 30), 'what was asked for aloud is in the chat');
+    await page.waitForTimeout(600);
+    await shot('sent');
+    must(await until(async () => !(await page.getByRole('button', { name: 'End call' }).isVisible()), 40), 'Dolphin hangs up after the goodbye');
+    const card = page.getByRole('article', { name: 'Voice call' });
+    must(await until(async () => /\d+ sec/.test(await card.innerText().catch(() => '')), 15), 'one message with its length is left');
+    must((await card.innerText()).split('\n').length === 2, 'and nothing of what was said');
+    await page.waitForTimeout(600);
+    await shot('after');
+    const before = await replies.count();
+    await send('What did we talk about on the call? One sentence.');
+    must(await until(async () => (await replies.count()) > before && /rice/i.test(await replies.last().innerText()), 40), 'but Dolphin knows it when asked');
+    await page.waitForTimeout(800);
+    await shot('asked');
   },
 };
 
