@@ -23,11 +23,6 @@ export default function ConnectionsScreen() {
             detail: 'Find threads and draft replies. You approve before anything is sent.',
           },
           {
-            icon: 'arrowOut',
-            title: 'Web search',
-            detail: 'Look up what is true today, with links to the sources.',
-          },
-          {
             icon: 'plug',
             title: 'Your own tools',
             detail: 'Add any MCP server. Dolphin asks before it uses a new tool.',

@@ -12,6 +12,22 @@ const TOOL_LABELS: Record<string, (subject: string | null) => StepLabels> = {
       failed: `Could not check ${time}`,
     };
   },
+  searchWeb: (query) => {
+    const search = query ? `the web for “${query}”` : 'the web';
+    return {
+      running: `Searching ${search}`,
+      done: `Searched ${search}`,
+      failed: `Could not search ${search}`,
+    };
+  },
+  readWebPages: (sites) => {
+    const pages = sites ?? 'a web page';
+    return {
+      running: `Reading ${pages}`,
+      done: `Read ${pages}`,
+      failed: `Could not read ${pages}`,
+    };
+  },
 };
 const OTHER_TOOL: StepLabels = {
   running: 'Using a tool',

@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { toAgentStep } from '@/lib/chat/labels';
+
+const label = (tool: string, status: 'running' | 'done' | 'failed', subject: string | null) =>
+  toAgentStep({ id: '0', tool, status, subject, at: 0 }).label;
+
+describe('toAgentStep', () => {
+  it('says what is searched for and which sites are read', () => {
+    assert.equal(label('searchWeb', 'running', 'weather in Pune'), 'Searching the web for “weather in Pune”');
+    assert.equal(label('searchWeb', 'done', null), 'Searched the web');
+    assert.equal(label('readWebPages', 'running', 'bbc.com and 2 more'), 'Reading bbc.com and 2 more');
+    assert.equal(label('readWebPages', 'failed', null), 'Could not read a web page');
+  });
+
+  it('has words for a tool it does not know', () => {
+    assert.equal(label('newTool', 'done', 'x'), 'Used a tool');
+  });
+});
