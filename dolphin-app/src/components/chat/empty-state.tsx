@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
+import { type Dock, DockedScrollView } from '@/components/keyboard/keyboard';
 import { Icon } from '@/components/ui/icon';
 import { Appear, Press } from '@/components/ui/motion';
 import { cn, FOCUS_RING_INSET, HOVER } from '@/components/ui/styles';
@@ -23,17 +24,20 @@ interface EmptyStateProps {
   isRoomy: boolean;
   /** Room to leave for Dolphin. */
   top: number;
+  dock: Dock;
   onPick: (text: string) => void;
 }
 
-export function EmptyState({ isRoomy, top, onPick }: EmptyStateProps) {
+export function EmptyState({ isRoomy, top, dock, onPick }: EmptyStateProps) {
   const [title] = useState(greeting);
   const titleVariant = isRoomy ? 'displayLarge' : 'display';
 
   return (
-    <ScrollView
+    <DockedScrollView
+      dock={dock}
+      endSpace={24}
       contentContainerClassName={cn(
-        'grow px-4 pb-6 md:px-6',
+        'grow px-4 md:px-6',
         isRoomy ? 'justify-center gap-10' : 'justify-end gap-7',
       )}
       contentContainerStyle={{ paddingTop: top + 16 }}
@@ -67,6 +71,6 @@ export function EmptyState({ isRoomy, top, onPick }: EmptyStateProps) {
           </Appear>
         ))}
       </View>
-    </ScrollView>
+    </DockedScrollView>
   );
 }

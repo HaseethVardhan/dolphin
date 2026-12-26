@@ -6,6 +6,7 @@ import { type ReactNode, useEffect } from 'react';
 import { Platform, View } from 'react-native';
 import { useCSSVariable, useUniwind } from 'uniwind';
 
+import { KeyboardProvider } from '@/components/keyboard/keyboard';
 import { TravelDot } from '@/components/ui/motion';
 import { useAppFonts } from '@/lib/fonts';
 import { applyTheme } from '@/lib/preferences';
@@ -90,9 +91,11 @@ export default function RootLayout() {
 
   return (
     <NavigationTheme>
-      <AuthProvider>
-        <AuthGate />
-      </AuthProvider>
+      <KeyboardProvider>
+        <AuthProvider>
+          <AuthGate />
+        </AuthProvider>
+      </KeyboardProvider>
     </NavigationTheme>
   );
 }

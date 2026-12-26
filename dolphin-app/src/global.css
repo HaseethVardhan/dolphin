@@ -6,6 +6,8 @@
 
   /* Lifts a thumb that slides just off its track. */
   --shadow-thumb: 0 1px 2px var(--color-thumb-shade);
+  /* Under something that floats just above the page. */
+  --shadow-dock: 0 12px 32px -18px var(--color-float);
   --shadow-float: 0 16px 40px -12px var(--color-float);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

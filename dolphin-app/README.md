@@ -39,9 +39,16 @@ the changes it has not confirmed on top. A change that fails is taken away again
 - `follow.ts` listens to a reply while it is written. It reconnects by itself, and asks once a second
   when a host holds streams back.
 - Every request can be sent twice without doing anything twice, because the app picks the ids.
-- The round button in the message box is the only control of a reply: send, pause or resume.
+- The round button in the message box is the only control of a reply: send, pause or resume. It stays
+  away while there is nothing to do.
+- The message box floats over the chat (`components/ui/glass.tsx`: Liquid Glass from iOS 26, frosted on
+  the web, a card on Android and older iPhones). In the apps it and the chat move with the keyboard on the UI thread, in
+  `components/keyboard`. Do not use `KeyboardAvoidingView` there: the chat would trail behind.
+- A message that is sent rises from under the send button and grows to its size, in one soft movement
+  with the chat that makes room for it (`take-off.tsx`, with its own version for the web). The marks in
+  the menu and the settings flow like liquid (`LiquidPill`).
 
-`npm test` runs the tests of the chat and of how Dolphin moves.
+`npm test` runs the tests of the chat, of how Dolphin moves and of the spring that sent messages rise on.
 
 ## Around every screen
 
@@ -53,8 +60,9 @@ one shows, so the chat keeps its position, its draft and the reply it is followi
   looks around without a connection. It flips when a reply is done, and otherwise does a trick now and
   then, or when it is tapped. In the apps both run on the UI thread, so every function they call needs
   `'worklet'`.
-- **The menu** is a card that grows out of its button. From 1210px it stays open beside the chat, and
-  below 768px it is a whole screen that follows a finger from the left.
+- **The menu** is only words in the margin from 1210px, where it can stay open without asking to be
+  looked at. Below that it lies on glass over the chat, and below 768px it is a whole screen that
+  follows a finger from the left.
 - `src/lib/preferences.ts` keeps the choices from the settings on the device.
 
 To add a screen, put it in `src/app/(app)`, list it in its `_layout.tsx` and in `shell/sections.ts`.
@@ -68,7 +76,8 @@ Styles use [Uniwind](https://docs.uniwind.dev), which runs Tailwind CSS v4 on iO
 - Build screens from the components in `src/components/ui`. They add no UI or icon library.
 - Icons are drawn on a 16px grid with one 1.5px line, in `icon-paths.ts`. Draw a new one the same way.
 - Buttons are flat pills, or circles when they hold only an icon. Fields have a 10px corner.
-- `motion.tsx` holds every movement in the app: `Appear`, `Swap`, `Reveal`, `Press` and `TravelDot`.
+- `motion.tsx` holds the movements that are used in more than one place: `Appear`, `Swap`, `Reveal`,
+  `Press`, `LiquidPill` and `TravelDot`.
   Movement answers a touch or explains a change, and all of it stops when someone prefers less motion.
   The landing page's own is in `landing.css`.
 - An error has a title that says what happened and advice that says what to do (`Message`).

@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { ProgressTrail } from '@/components/chat/progress-trail';
+import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
 import { RichText, toPlainText } from '@/components/chat/rich-text';
+import { TakeOff } from '@/components/chat/take-off';
 import { Alert } from '@/components/ui/alert';
 import { Button, IconButton, TextLink } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -20,24 +22,30 @@ const COPIED_MS = 1500;
 interface UserMessageViewProps {
   message: UserMessage;
   session: ChatSession;
+  /** See `TakeOff`. */
+  getDrop: () => number;
 }
 
-export function UserMessageView({
-  message,
-  session,
-}: UserMessageViewProps) {
+export function UserMessageView({ message, session, getDrop }: UserMessageViewProps) {
+  // Only a message that is on its way now, not one that was there when the chat opened.
+  const [isJustSent] = useState(message.delivery === 'sending');
+  const words = (
+    <View aria-label="You" role="article" className="px-4 py-2.5">
+      <Text selectable className="web:wrap-anywhere">
+        {message.text}
+      </Text>
+    </View>
+  );
+
   return (
-    <Appear className="items-end gap-1.5">
-      <View
-        aria-label="You"
-        role="article"
-        className="max-w-[85%] rounded-2xl bg-accent px-4 py-2.5">
-        <Text selectable className="web:wrap-anywhere">
-          {message.text}
-        </Text>
-      </View>
+    <View className="gap-1.5">
+      {isJustSent ? (
+        <TakeOff getDrop={getDrop}>{words}</TakeOff>
+      ) : (
+        <Appear className={cn(BUBBLE_PLACE, BUBBLE)}>{words}</Appear>
+      )}
       {message.delivery === 'failed' ? (
-        <View accessibilityRole="alert" className="flex-row items-center gap-2">
+        <View accessibilityRole="alert" className="flex-row items-center gap-2 self-end">
           <Icon name="alert" size={14} className="text-destructive" />
           <Text variant="small" tone="destructive">
             Not sent
@@ -45,7 +53,7 @@ export function UserMessageView({
           <TextLink title="Send again" onPress={() => session.sendAgain(message.id)} />
         </View>
       ) : null}
-    </Appear>
+    </View>
   );
 }
 
@@ -67,9 +75,11 @@ export function AssistantMessageView({
   const activity = activityOf(message, isConnectionLost);
   const steps = message.steps.map(toAgentStep);
   const trail = activity && !text ? [...steps, activity] : steps;
+  // Lets the message it answers land first.
+  const [delay] = useState(isWorking && !text ? 320 : 0);
 
   return (
-    <Appear>
+    <Appear delay={delay}>
       <View aria-label="Dolphin" role="article" className="group gap-3.5">
         {trail.length > 0 ? <ProgressTrail steps={trail} isWorking={isWorking} /> : null}
         {text ? <RichText text={text} /> : null}
@@ -104,6 +114,11 @@ export function AssistantMessageView({
                 {status === 'paused' ? 'Paused' : 'Stopped'}
               </Text>
             )}
+            {isLatest && status === 'finished' ? (
+              <Text variant="note" tone="soft" className="ml-auto">
+                Dolphin can make mistakes
+              </Text>
+            ) : null}
           </View>
         )}
       </View>

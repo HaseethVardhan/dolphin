@@ -1,16 +1,19 @@
 import type { Metadata } from 'expo-router/server';
-import { useEffect } from 'react';
-import { AccessibilityInfo, KeyboardAvoidingView, useWindowDimensions, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Platform, useWindowDimensions, View } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Composer } from '@/components/chat/composer';
 import { EmptyState } from '@/components/chat/empty-state';
-import { Thread } from '@/components/chat/thread';
+import { Thread, type ThreadHandle } from '@/components/chat/thread';
+import { KeyboardDock } from '@/components/keyboard/keyboard';
 import { PageTitle } from '@/components/page-title';
 import { useStageHeight } from '@/components/shell/dolphin-stage';
 import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { TravelDot } from '@/components/ui/motion';
+import { Button, IconButton } from '@/components/ui/button';
+import { Fade } from '@/components/ui/fade';
+import { Appear, TravelDot } from '@/components/ui/motion';
 import { latestReplyOf } from '@/lib/chat/changes';
 import { useChat } from '@/providers/chat-provider';
 
@@ -35,7 +38,19 @@ export default function ChatScreen() {
 
   const isEmpty = isReady && messages.length === 0;
   const stageHeight = useStageHeight();
-  const bottomPadding = Math.max(insets.bottom, 12);
+  const bottomPadding = Math.max(insets.bottom, Platform.OS === 'web' ? 16 : 12);
+  const threadRef = useRef<ThreadHandle>(null);
+  const [isAwayFromEnd, setIsAwayFromEnd] = useState(false);
+  const [dockHeight, setDockHeight] = useState(0);
+  const sharedDockHeight = useSharedValue(0);
+  const dock = useMemo(
+    () => ({
+      height: dockHeight,
+      sharedHeight: sharedDockHeight,
+      offset: bottomPadding - KEYBOARD_GAP,
+    }),
+    [bottomPadding, dockHeight, sharedDockHeight],
+  );
   const replyStatus = latestReplyOf(messages)?.status ?? null;
 
   useEffect(() => {
@@ -51,41 +66,70 @@ export default function ChatScreen() {
       className="flex-1"
       style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
       <PageTitle>Chat · Dolphin</PageTitle>
-      <KeyboardAvoidingView
-        behavior="padding"
-        keyboardVerticalOffset={KEYBOARD_GAP - bottomPadding}
-        className="flex-1">
-        {isEmpty ? (
-          <View className="w-full max-w-3xl flex-1 self-center">
-            <EmptyState
-              isRoomy={width >= ROOMY.width && height >= ROOMY.height}
-              top={stageHeight}
-              onPick={session.send}
-            />
-          </View>
-        ) : isReady ? (
-          <Thread top={stageHeight} messages={messages} session={session} {...thread} />
-        ) : (
-          <View className="w-full max-w-[520px] flex-1 items-center justify-center self-center px-4">
-            {loadError ? (
-              <View className="w-full">
-                <Alert
-                  tone="destructive"
-                  message={loadError}
-                  action={<Button title="Try again" icon="retry" onPress={session.open} />}
-                />
-              </View>
-            ) : (
-              <View accessibilityLabel="Loading your chat">
-                <TravelDot />
-              </View>
-            )}
-          </View>
-        )}
+      {isEmpty ? (
+        <View className="w-full max-w-3xl flex-1 self-center">
+          <EmptyState
+            isRoomy={width >= ROOMY.width && height >= ROOMY.height}
+            top={stageHeight}
+            dock={dock}
+            onPick={session.send}
+          />
+        </View>
+      ) : isReady ? (
+        <Thread
+          ref={threadRef}
+          top={stageHeight}
+          dock={dock}
+          messages={messages}
+          session={session}
+          onAwayFromEnd={setIsAwayFromEnd}
+          {...thread}
+        />
+      ) : (
+        <View className="w-full max-w-[520px] flex-1 items-center justify-center self-center px-4">
+          {loadError ? (
+            <View className="w-full">
+              <Alert
+                tone="destructive"
+                message={loadError}
+                action={<Button title="Try again" icon="retry" onPress={session.open} />}
+              />
+            </View>
+          ) : (
+            <View accessibilityLabel="Loading your chat">
+              <TravelDot />
+            </View>
+          )}
+        </View>
+      )}
+      <KeyboardDock offset={dock.offset}>
+        <Fade to="bottom" className="absolute inset-0" />
         <View
-          className="w-full max-w-3xl self-center px-4 md:px-6"
+          onLayout={({ nativeEvent }) => {
+            const { height: dockHeight } = nativeEvent.layout;
+            sharedDockHeight.set(dockHeight);
+            // It changes with every frame while the message box grows.
+            if (Platform.OS === 'web') setDockHeight(dockHeight);
+          }}
+          pointerEvents="box-none"
+          className="w-full max-w-3xl self-center px-4 pt-3 md:px-6"
           style={{ paddingBottom: bottomPadding }}>
-          {notice ? <Alert tone="destructive" message={notice} /> : null}
+          {isAwayFromEnd && !isEmpty ? (
+            <View className="absolute -top-9 self-center">
+              <Appear className="rounded-full border border-border bg-card shadow-dock">
+                <IconButton
+                  icon="arrowDown"
+                  label="Go to latest"
+                  onPress={() => threadRef.current?.scrollToEnd()}
+                />
+              </Appear>
+            </View>
+          ) : null}
+          {notice ? (
+            <View className="pb-3">
+              <Alert tone="destructive" message={notice} />
+            </View>
+          ) : null}
           <Composer
             isReady={isReady}
             replyStatus={replyStatus}
@@ -94,7 +138,7 @@ export default function ChatScreen() {
             onResume={session.resume}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardDock>
     </View>
   );
 }

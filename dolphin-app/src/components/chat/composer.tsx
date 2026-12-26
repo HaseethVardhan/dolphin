@@ -1,8 +1,11 @@
-import { useState } from 'react';
-import { Platform, TextInput, type TextInputKeyPressEvent, View } from 'react-native';
+import { type ComponentRef, memo, useRef, useState } from 'react';
+import { Platform, Pressable, TextInput, type TextInputKeyPressEvent, View } from 'react-native';
+import Animated, { useReducedMotion } from 'react-native-reanimated';
 
+import { SEND_BUTTON_ID } from '@/components/chat/take-off';
 import { IconButton, type IconButtonProps } from '@/components/ui/button';
-import { cn } from '@/components/ui/styles';
+import { Glass } from '@/components/ui/glass';
+import { EASE_OUT, Reveal, SPRING } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
 import type { ReplyStatus } from '@/lib/chat/types';
 
@@ -16,15 +19,38 @@ interface ComposerProps {
 
 /** The server allows the same. */
 const MAX_LENGTH = 20_000;
+/** The button is 36px in 8px of space, so its curve runs along the corner of the glass. */
+const RADIUS = 26;
+const LINE_HEIGHT = 40;
+
+/**
+ * iOS puts all the extra room of a line height above the text, and Android none of it around the
+ * placeholder. So there the text keeps its own height, 1.22 of its size, with the same room around it.
+ */
+const CENTERED = Platform.OS !== 'web' && {
+  paddingVertical: (LINE_HEIGHT - 16 * 1.22) / 2,
+  includeFontPadding: false,
+  textAlignVertical: 'center' as const,
+};
 
 const HAS_KEYBOARD =
   Platform.OS === 'web' &&
   typeof window !== 'undefined' &&
   window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-export function Composer({ isReady, replyStatus, onSend, onPause, onResume }: ComposerProps) {
+/** Remembered, because the screen renders again with each word of a reply. */
+export const Composer = memo(function Composer({
+  isReady,
+  replyStatus,
+  onSend,
+  onPause,
+  onResume,
+}: ComposerProps) {
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const isMotionReduced = useReducedMotion();
   const [text, setText] = useState('');
   const [isFocused, setIsFocused] = useState(false);
+  const [height, setHeight] = useState(LINE_HEIGHT);
   const trimmedText = text.trim();
   const excess = trimmedText.length - MAX_LENGTH;
   const canSend = isReady && trimmedText !== '' && excess <= 0;
@@ -36,7 +62,7 @@ export function Composer({ isReady, replyStatus, onSend, onPause, onResume }: Co
     }
   }
 
-  /** One button for the whole chat: it always does what makes sense now. */
+  /** One button for the whole chat: it always does what makes sense now, or stays away. */
   function mainAction(): Pick<IconButtonProps, 'icon' | 'label' | 'onPress' | 'disabled'> {
     if (!trimmedText && replyStatus === 'working') {
       return { icon: 'pause', label: 'Pause', onPress: onPause };
@@ -57,43 +83,72 @@ export function Composer({ isReady, replyStatus, onSend, onPause, onResume }: Co
     }
   }
 
+  const action = mainAction();
+  const isButtonShown = !action.disabled || trimmedText !== '';
+
   return (
-    <View className="gap-2 pt-2">
-      <View
-        className={cn(
-          'flex-row items-end rounded-3xl border bg-card p-[5px] pl-4.5',
-          'web:ring-0 web:ring-foreground/10 web:transition-[border-color,box-shadow] web:duration-200',
-          isFocused ? 'border-control web:ring-3' : 'border-border-strong',
-        )}>
-        <TextInput
-          accessibilityLabel="Message Dolphin"
-          autoFocus={HAS_KEYBOARD}
-          multiline
-          onBlur={() => setIsFocused(false)}
-          onChangeText={setText}
-          onFocus={() => setIsFocused(true)}
-          onKeyPress={handleKeyPress}
-          placeholder="Ask in any language"
-          placeholderTextColorClassName="accent-muted-foreground"
-          className="max-h-[156px] min-h-9 flex-1 py-2 pr-2 font-sans text-[16px] text-foreground web:field-sizing-content web:resize-none web:outline-none"
-          {...(Platform.OS === 'web' && { rows: 1 })}
-          value={text}
-        />
-        <IconButton variant="primary" {...mainAction()} />
-      </View>
-      {excess > 0 ? (
-        <Text
-          accessibilityLiveRegion="polite"
-          variant="note"
-          tone="destructive"
-          className="text-center tabular-nums">
-          Too long to send. Shorten it by {excess.toLocaleString()} characters.
-        </Text>
-      ) : (
-        <Text variant="note" tone="soft" className="text-center web:text-balance">
-          Dolphin can make mistakes. Check anything that matters.
-        </Text>
-      )}
+    <View>
+      <Glass radius={RADIUS} isFocused={isFocused}>
+        <Pressable
+          accessible={false}
+          onPress={() => inputRef.current?.focus()}
+          tabIndex={-1}
+          className="flex-row items-end py-[5px] pl-5 pr-[7px] web:cursor-text web:outline-none">
+          <Animated.View
+            style={[
+              { flex: 1, height, overflow: 'hidden' },
+              !isMotionReduced && {
+                transitionProperty: 'height',
+                transitionDuration: '200ms',
+                transitionTimingFunction: EASE_OUT,
+              },
+            ]}>
+            <TextInput
+              ref={inputRef}
+              accessibilityLabel="Message Dolphin"
+              autoFocus={HAS_KEYBOARD}
+              multiline
+              onBlur={() => setIsFocused(false)}
+              onChangeText={setText}
+              onFocus={() => setIsFocused(true)}
+              onKeyPress={handleKeyPress}
+              onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+              placeholder="Ask in any language"
+              placeholderTextColorClassName="accent-muted-foreground"
+              className="absolute inset-x-0 top-0 max-h-[168px] min-h-10 pr-3 font-sans text-[16px] text-foreground web:py-2 web:leading-6 web:field-sizing-content web:resize-none web:caret-foreground web:outline-none"
+              {...(Platform.OS === 'web' && { rows: 1 })}
+              {...(Platform.OS === 'ios' && { selectionColorClassName: 'accent-foreground' })}
+              style={CENTERED}
+              value={text}
+            />
+          </Animated.View>
+          <Animated.View
+            nativeID={SEND_BUTTON_ID}
+            pointerEvents={isButtonShown ? 'auto' : 'none'}
+            style={[
+              { marginVertical: 2 },
+              { opacity: isButtonShown ? 1 : 0, transform: [{ scale: isButtonShown ? 1 : 0.5 }] },
+              !isMotionReduced && {
+                transitionProperty: ['opacity', 'transform'],
+                transitionDuration: isButtonShown ? ['160ms', '420ms'] : ['120ms', '160ms'],
+                transitionTimingFunction: [EASE_OUT, isButtonShown ? SPRING : EASE_OUT],
+              },
+            ]}>
+            <IconButton variant="primary" {...action} />
+          </Animated.View>
+        </Pressable>
+      </Glass>
+      <Reveal>
+        {excess > 0 ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            variant="note"
+            tone="destructive"
+            className="pt-2 text-center tabular-nums">
+            Too long to send. Shorten it by {excess.toLocaleString()} characters.
+          </Text>
+        ) : null}
+      </Reveal>
     </View>
   );
-}
+});
