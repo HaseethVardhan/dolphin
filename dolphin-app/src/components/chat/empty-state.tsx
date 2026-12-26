@@ -36,6 +36,7 @@ export function EmptyState({ isRoomy, top, dock, onPick }: EmptyStateProps) {
     <DockedScrollView
       dock={dock}
       endSpace={24}
+      isFilled
       contentContainerClassName={cn(
         'grow px-4 md:px-6',
         isRoomy ? 'justify-center gap-10' : 'justify-end gap-7',

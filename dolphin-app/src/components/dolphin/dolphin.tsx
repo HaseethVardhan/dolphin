@@ -78,7 +78,13 @@ export function Dolphin({ width, dot, mood, tricks }: DolphinProps) {
       viewBox={`0 0 ${columns} ${rows}`}
       fill="none">
       {DOT_SIZES.map((size, index) => (
-        <Dots key={size} className="text-foreground" dots={dots} index={index} size={size} />
+        <Dots
+          key={size}
+          className="text-foreground"
+          dots={dots}
+          index={index}
+          size={size}
+        />
       ))}
     </Svg>
   );

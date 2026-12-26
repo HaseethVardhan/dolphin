@@ -1,23 +1,22 @@
-import * as Clipboard from 'expo-clipboard';
-import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { useState } from 'react';
+import { Platform, Pressable, View } from 'react-native';
 
-import { ProgressTrail } from '@/components/chat/progress-trail';
+import { Reply } from '@/components/chat/reply';
+import { ReplyTray, StepList } from '@/components/chat/reply-tray';
 import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
-import { RichText, toPlainText } from '@/components/chat/rich-text';
 import { TakeOff } from '@/components/chat/take-off';
 import { Alert } from '@/components/ui/alert';
-import { Button, IconButton, TextLink } from '@/components/ui/button';
+import { Button, TextLink } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { Appear } from '@/components/ui/motion';
+import { Appear, Reveal } from '@/components/ui/motion';
 import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 import { REPLY_FAILURES } from '@/lib/chat/errors';
-import { activityOf, toAgentStep } from '@/lib/chat/labels';
+import { toAgentStep } from '@/lib/chat/labels';
 import type { ChatSession } from '@/lib/chat/session';
 import type { AssistantMessage, UserMessage } from '@/lib/chat/types';
-
-const COPIED_MS = 1500;
+import { toPlainText } from '@/lib/markdown/plain-text';
+import { HAS_TOUCH } from '@/lib/touch';
 
 interface UserMessageViewProps {
   message: UserMessage;
@@ -30,8 +29,8 @@ export function UserMessageView({ message, session, getDrop }: UserMessageViewPr
   // Only a message that is on its way now, not one that was there when the chat opened.
   const [isJustSent] = useState(message.delivery === 'sending');
   const words = (
-    <View aria-label="You" role="article" className="px-4 py-2.5">
-      <Text selectable className="web:wrap-anywhere">
+    <View aria-label="You" role="article" className="px-3.5 py-2">
+      <Text selectable variant="message" className="web:wrap-anywhere">
         {message.text}
       </Text>
     </View>
@@ -71,80 +70,62 @@ export function AssistantMessageView({
   session,
 }: AssistantMessageViewProps) {
   const { status, text, failure } = message;
-  const isWorking = status === 'working';
-  const activity = activityOf(message, isConnectionLost);
+  const [isPicked, setIsPicked] = useState(false);
+  const [isStepsOpen, setIsStepsOpen] = useState(false);
   const steps = message.steps.map(toAgentStep);
-  const trail = activity && !text ? [...steps, activity] : steps;
+  const isShown = isLatest || isPicked;
   // Lets the message it answers land first.
-  const [delay] = useState(isWorking && !text ? 320 : 0);
+  const [delay] = useState(status === 'working' && !text ? 420 : 0);
+
+  const tray =
+    status === 'failed' || (Platform.OS !== 'web' && !isShown) ? null : (
+      <ReplyTray
+        getText={text ? () => toPlainText(text) : null}
+        onRetry={isLatest ? session.retry : null}
+        onSteps={steps.length > 0 ? () => setIsStepsOpen(!isStepsOpen) : null}
+        isStepsOpen={isStepsOpen}
+        isWaiting={!isShown}
+      />
+    );
+  const reply = (
+    <Reply message={message} isConnectionLost={isConnectionLost} tray={tray}>
+      <Reveal>{isStepsOpen ? <StepList steps={steps} /> : null}</Reveal>
+      {status === 'paused' || status === 'stopped' ? (
+        <View className="flex-row items-center self-start pl-1.5 pt-0.5">
+          <Text variant="note" tone="soft">
+            {status === 'paused' ? 'Paused' : 'Stopped'}
+          </Text>
+          {/* With no bubble there is nothing for the buttons to stand beside. */}
+          {text ? null : tray}
+        </View>
+      ) : null}
+      {status === 'failed' ? (
+        <View className="max-w-[520px] pt-1">
+          <Alert
+            tone="destructive"
+            message={REPLY_FAILURES[failure ?? 'internal'] ?? REPLY_FAILURES.internal}
+            action={
+              isLatest ? (
+                <Button title="Try again" icon="retry" onPress={session.retry} />
+              ) : undefined
+            }
+          />
+        </View>
+      ) : null}
+    </Reply>
+  );
 
   return (
     <Appear delay={delay}>
-      <View aria-label="Dolphin" role="article" className="group gap-3.5">
-        {trail.length > 0 ? <ProgressTrail steps={trail} isWorking={isWorking} /> : null}
-        {text ? <RichText text={text} /> : null}
-        {activity && text ? <ProgressTrail steps={[activity]} isWorking /> : null}
-        {status === 'failed' ? (
-          <View className="max-w-[520px]">
-            <Alert
-              tone="destructive"
-              message={REPLY_FAILURES[failure ?? 'internal'] ?? REPLY_FAILURES.internal}
-              action={
-                isLatest ? (
-                  <Button title="Try again" icon="retry" onPress={session.retry} />
-                ) : undefined
-              }
-            />
-          </View>
-        ) : null}
-        {status === 'working' || status === 'failed' ? null : (
-          <View
-            className={cn('-ml-2 -mt-2 h-8 flex-row items-center', !isLatest && 'quiet-controls')}>
-            {text ? <CopyButton text={text} /> : null}
-            {isLatest ? (
-              <IconButton
-                icon="retry"
-                label="Write another reply"
-                size="sm"
-                onPress={session.retry}
-              />
-            ) : null}
-            {status === 'finished' ? null : (
-              <Text variant="small" tone="soft" className="ml-2">
-                {status === 'paused' ? 'Paused' : 'Stopped'}
-              </Text>
-            )}
-            {isLatest && status === 'finished' ? (
-              <Text variant="note" tone="soft" className="ml-auto">
-                Dolphin can make mistakes
-              </Text>
-            ) : null}
-          </View>
+      <View aria-label="Dolphin" role="article" className="group">
+        {HAS_TOUCH && !isLatest ? (
+          <Pressable accessible={false} tabIndex={-1} onPress={() => setIsPicked(!isPicked)}>
+            {reply}
+          </Pressable>
+        ) : (
+          reply
         )}
       </View>
     </Appear>
-  );
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [isCopied, setIsCopied] = useState(false);
-
-  useEffect(() => {
-    if (!isCopied) {
-      return;
-    }
-    const timer = setTimeout(() => setIsCopied(false), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [isCopied]);
-
-  return (
-    <IconButton
-      icon={isCopied ? 'check' : 'copy'}
-      label={isCopied ? 'Copied' : 'Copy reply'}
-      size="sm"
-      onPress={async () => {
-        setIsCopied(await Clipboard.setStringAsync(toPlainText(text)));
-      }}
-    />
   );
 }

@@ -14,9 +14,11 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { DolphinStage } from '@/components/shell/dolphin-stage';
 import { MenuButton } from '@/components/shell/menu-button';
 import { MenuCard } from '@/components/shell/menu-card';
+import { MenuDragContext } from '@/components/shell/menu-drag';
 import { MenuSheet } from '@/components/shell/menu-sheet';
 import { useInert } from '@/components/shell/use-inert';
 import { setPreference, usePreference } from '@/lib/preferences';
+import { HAS_TOUCH } from '@/lib/touch';
 
 /** Below this the menu takes the whole screen. */
 const COMPACT = 768;
@@ -27,11 +29,6 @@ const DRAG_START = 8;
 /** A faster swipe opens or closes the menu wherever it is let go. */
 const FLICK = 500;
 const SLIDE = { duration: 440, easing: Easing.bezier(0.32, 0.72, 0, 1) };
-/** With a mouse, a drag to the right is there to select text. */
-const HAS_TOUCH =
-  Platform.OS !== 'web' ||
-  (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
-
 /** `Keyboard` itself cannot go to the thread where a drag runs, but a function can be called back. */
 function dismissKeyboard() {
   Keyboard.dismiss();
@@ -63,6 +60,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const close = () => setIsOpen(false);
 
   const drag = usePanGesture({
+    // With a mouse, a drag to the right is there to select text.
     enabled: isCompact && HAS_TOUCH,
     activeOffsetX: isOpen ? -DRAG_START : DRAG_START,
     failOffsetY: [-DRAG_START, DRAG_START],
@@ -136,7 +134,7 @@ export function Shell({ children }: { children: ReactNode }) {
           )}
           <DolphinStage />
           <Animated.View {...screen} style={[{ flex: 1 }, screenStyle]}>
-            {children}
+            <MenuDragContext value={drag}>{children}</MenuDragContext>
           </Animated.View>
           {isCompact ? (
             <MenuSheet progress={progress} width={width} isOpen={isOpen} onClose={close} />

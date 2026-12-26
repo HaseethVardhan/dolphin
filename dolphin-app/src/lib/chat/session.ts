@@ -44,8 +44,8 @@ const CHANGE_FAILED: Record<'pause' | 'resume' | 'replace', string> = {
 const TRIES = 4;
 const FIRST_WAIT_MS = 500;
 const OPEN_AGAIN_MS = 5_000;
-/** Text is shown in small groups, because showing a long reply is work for every update. */
-const SHOW_TEXT_EVERY_MS = 50;
+/** Text goes to the screen in small groups, because each one is work. There it flows out evenly. */
+const SHOW_TEXT_EVERY_MS = 100;
 
 /**
  * The user's one chat, as the app sees it: what the server last told us, with the changes it has not

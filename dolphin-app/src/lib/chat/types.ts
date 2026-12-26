@@ -15,7 +15,7 @@ export interface ToggleCard {
 
 export type ResultCard = EmailCard | ToggleCard;
 
-/** A line in the progress trail. */
+/** Something Dolphin did, in words. */
 export interface AgentStep {
   id: string;
   label: string;
@@ -26,6 +26,10 @@ export interface ToolStep {
   id: string;
   tool: string;
   status: AgentStep['status'];
+  /** What it was about, such as the place whose time was checked. */
+  subject: string | null;
+  /** How much of the reply's text was there before it. */
+  at: number;
 }
 
 export type ReplyStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';

@@ -13,10 +13,10 @@ export const SEND_BUTTON_ID = undefined;
 const BUTTON_INSET = 7;
 /**
  * The bottom of the button, below the place where a new row starts before the list has scrolled: 12 over
- * the message box, 8 in it, and the button of 36, less the 8 by which the gap of rows is more than the
- * space at the end of the list.
+ * the message box, 8 in it, and the button of 36. The gap of rows is as wide as the space at the end of
+ * the list, so neither counts.
  */
-const BUTTON_BOTTOM = 48;
+const BUTTON_BOTTOM = 56;
 const SOFT_SPRING = linear(...springPoints(RISE.damping));
 
 export interface TakeOffProps {
@@ -94,4 +94,17 @@ export function glideToEnd(list: List, _onEnd: () => void): Glide | null {
     },
     isAt: () => false,
   };
+}
+
+const SMALL_STEP = 12;
+
+/**
+ * Goes to `offset`, or to the end of the list, when it has grown by `added`. A few pixels are something
+ * that grows softly by itself, and need no movement of their own.
+ */
+export function easeTo(list: List, offset: number | null, added: number): void {
+  const animated = added > SMALL_STEP;
+  const view = list.getScrollResponder();
+  if (offset === null) view?.scrollToEnd({ animated });
+  else view?.scrollTo({ y: offset, animated });
 }

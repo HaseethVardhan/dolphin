@@ -3,6 +3,8 @@ export const COLUMNS = 44;
 export const ROWS = 34;
 /** Dots come in this many sizes, and each size is one path. */
 export const DOT_SIZES = [0.18, 0.34, 0.5, 0.64, 0.76, 0.86];
+/** How much bigger they are when they run together, because Dolphin is too small to be seen as dots. */
+export const SOLID = 1.7;
 
 export interface Pose {
   /** The middle of the body. */

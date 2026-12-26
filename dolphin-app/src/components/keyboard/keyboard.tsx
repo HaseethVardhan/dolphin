@@ -12,7 +12,10 @@ export { KeyboardProvider } from 'react-native-keyboard-controller';
 
 /** What stands at the bottom, over the end of the content. */
 export interface Dock {
-  /** Only kept up to date on the web, because each change renders the screen again. */
+  /**
+   * In a long chat only the web keeps it up to date, because each change renders the screen again. In
+   * the apps it is the height of an empty message box there.
+   */
   height: number;
   sharedHeight: SharedValue<number>;
   /** How much closer it comes to the keyboard than to the bottom of the screen. */
@@ -43,6 +46,8 @@ export interface DockedScrollViewProps extends Omit<ScrollViewProps, 'ref'> {
   dock: Dock;
   /** Room to leave between the two. */
   endSpace: number;
+  /** Its content fills the screen, so it has to end above the dock and not only scroll there. */
+  isFilled?: boolean;
 }
 
 /** Moves its content together with the dock, in the same frame, so neither trails the other. */
@@ -50,6 +55,7 @@ export function DockedScrollView({
   ref,
   dock,
   endSpace,
+  isFilled = false,
   contentContainerStyle,
   ...props
 }: DockedScrollViewProps) {
@@ -58,8 +64,11 @@ export function DockedScrollView({
       ref={ref as Ref<KeyboardChatScrollViewRef>}
       automaticallyAdjustContentInsets={false}
       contentInsetAdjustmentBehavior="never"
-      contentContainerStyle={[contentContainerStyle, { paddingBottom: endSpace }]}
-      extraContentPadding={dock.sharedHeight}
+      contentContainerStyle={[
+        contentContainerStyle,
+        { paddingBottom: endSpace + (isFilled ? dock.height : 0) },
+      ]}
+      extraContentPadding={isFilled ? undefined : dock.sharedHeight}
       offset={dock.offset}
       {...props}
     />

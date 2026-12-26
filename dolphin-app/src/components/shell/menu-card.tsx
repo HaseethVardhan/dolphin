@@ -20,7 +20,7 @@ interface MenuCardProps {
 
 /**
  * The menu beside or over the chat. In the free margin it is only words, because what is always there
- * must not ask to be looked at. Over the chat it needs glass behind it, which grows out of the button.
+ * must not ask to be looked at. Over the chat it needs a card behind it, which grows out of the button.
  */
 export function MenuCard({ isOpen, isRoomy, onToggle, onClose }: MenuCardProps) {
   const insets = useSafeAreaInsets();

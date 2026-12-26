@@ -1,12 +1,28 @@
 import { type ReactNode, useEffect, useState } from 'react';
 
-import { ProgressTrail } from '@/components/chat/progress-trail';
+import { Activity } from '@/components/chat/activity';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Appear } from '@/components/ui/motion';
 import { REPLY_FAILURES } from '@/lib/chat/errors';
+import { THINKING } from '@/lib/chat/labels';
 
 const RETRY_MS = 1200;
+const STEP_MS = 2600;
+const DOING = ['Checking the time in Tokyo', 'Checking the time in London', 'Typing…'];
+
+/** Goes from one thing to the next, the way it does in a reply. */
+function StepDemo() {
+  const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = setTimeout(() => setIndex((index + 1) % DOING.length), STEP_MS);
+    return () => clearTimeout(timer);
+  }, [index]);
+
+  return <Activity label={DOING[index]} surface="card" />;
+}
 
 function PauseDemo() {
   const [isPaused, setIsPaused] = useState(false);
@@ -18,10 +34,7 @@ function PauseDemo() {
           <span className="text-[14px] text-soft-foreground">Paused</span>
         </Appear>
       ) : (
-        <ProgressTrail
-          steps={[{ id: 'thinking', label: 'Thinking', status: 'running' }]}
-          isWorking
-        />
+        <Activity label={THINKING} surface="card" />
       )}
       <Button
         title={isPaused ? 'Resume' : 'Pause'}
@@ -71,23 +84,15 @@ const STOPS: { title: string; text: string; demo: ReactNode }[] = [
     title: 'You ask',
     text: 'Type it the way you would say it. No commands to learn.',
     demo: (
-      <p className="ml-auto w-fit max-w-[85%] rounded-2xl bg-accent px-4 py-2.5">
+      <p className="ml-auto w-fit max-w-[85%] rounded-[20px] bg-accent px-3.5 py-2">
         Tokyo mein abhi subah hai kya?
       </p>
     ),
   },
   {
     title: 'You see what it is doing',
-    text: 'When Dolphin uses a tool, the step shows up while it happens, and stays there after.',
-    demo: (
-      <ProgressTrail
-        isWorking
-        steps={[
-          { id: 'tokyo', label: 'Checked the time', status: 'done' },
-          { id: 'thinking', label: 'Thinking', status: 'running' },
-        ]}
-      />
-    ),
+    text: 'When Dolphin uses a tool, it says so while it happens. Later you can look up what it did.',
+    demo: <StepDemo />,
   },
   {
     title: 'You can pause it',
@@ -108,7 +113,8 @@ export function Steps() {
       className="mx-auto grid w-full max-w-6xl scroll-mt-24 gap-12 px-5 py-20 sm:py-28 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-20">
       <div className="reveal self-start lg:sticky lg:top-36">
         <h2 className="text-[32px]/[36px] font-medium tracking-[-0.035em] sm:text-[44px]/[48px]">
-          <span className="text-muted-foreground">It doesn’t just spin.</span> You can follow every step.
+          <span className="text-muted-foreground">It doesn’t just spin.</span> You can follow every
+          step.
         </h2>
         <p className="mt-5 max-w-md text-[18px]/[28px] text-soft-foreground">
           One line runs from your question to the answer. These are the same parts you use in the

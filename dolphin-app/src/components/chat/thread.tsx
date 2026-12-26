@@ -18,13 +18,12 @@ import {
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { AssistantMessageView, UserMessageView } from '@/components/chat/message';
-import { type Glide, glideToEnd } from '@/components/chat/take-off';
+import { easeTo, type Glide, glideToEnd } from '@/components/chat/take-off';
 import { type Dock, DockedScrollView, keyboardHeight } from '@/components/keyboard/keyboard';
 import { TextLink } from '@/components/ui/button';
-import { Divider } from '@/components/ui/divider';
 import { TravelDot } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
-import { dayLabel } from '@/lib/chat/labels';
+import { timeLabel } from '@/lib/chat/labels';
 import { latestReplyOf } from '@/lib/chat/changes';
 import type { ChatSession, ChatState } from '@/lib/chat/session';
 import type { ChatMessage } from '@/lib/chat/types';
@@ -50,6 +49,11 @@ const END_SPACE = 16;
 /** One page, so the thread opens at its end without empty space. */
 const FIRST_RENDER = 50;
 const IS_WEB = Platform.OS === 'web';
+const BREAK_MS = 30 * 60_000;
+/** Between two messages. The same as `gap-4`. */
+const ROW_GAP = 16;
+/** A question that is higher than this does not stay in sight above a long answer. */
+const TALL_QUESTION = 160;
 
 export function Thread({
   ref,
@@ -69,12 +73,27 @@ export function Thread({
   const heightRef = useRef(0);
   const heightBeforeRef = useRef(0);
   const glideRef = useRef<Glide>(null);
+  const isTouchedRef = useRef(false);
+  const rowHeightsRef = useRef(new Map<string, number>());
+  const settledHeightRef = useRef(0);
+  const settlingRef = useRef<number>(null);
+  /** The reply that is written while the chat is open. */
+  const liveIdRef = useRef<string>(null);
+  /** The long reply that was stopped at its start. That happens once, and then the reader decides. */
+  const heldIdRef = useRef<string>(null);
   const firstIdRef = useRef(messages[0]?.id);
   const isMotionReduced = useReducedMotion();
   const lastId = messages.at(-1)?.id;
   const latestReplyId = latestReplyOf(messages)?.id;
   const previous = messages.at(-2);
   const isJustSent = previous?.role === 'user' && previous.delivery === 'sending';
+
+  /** How much of the list the message box and the keyboard lie over. Only the apps ask. */
+  const { sharedHeight, offset } = dock;
+  const coveredHeight = useCallback(
+    () => Math.max(0, keyboardHeight() - offset) + sharedHeight.get(),
+    [offset, sharedHeight],
+  );
 
   const scrollToEnd = useCallback((animated: boolean) => {
     if (glideRef.current?.follow()) return;
@@ -84,7 +103,49 @@ export function Thread({
   useImperativeHandle(ref, () => ({ scrollToEnd: () => scrollToEnd(true) }), [scrollToEnd]);
 
   function follow() {
-    if (isFollowingRef.current) scrollToEnd(false);
+    // A finger on the list decides where it goes.
+    if (isFollowingRef.current && !isTouchedRef.current) scrollToEnd(false);
+  }
+
+  /**
+   * Where to stop when the newest reply is longer than the screen: at the question, so it can be read
+   * from its start. Null when all of it fits.
+   */
+  function startOfReply(): number | null {
+    const heights = rowHeightsRef.current;
+    const reply = heights.get(lastId ?? '');
+    if (reply === undefined) return null;
+    const question = heights.get(previous?.id ?? '') ?? 0;
+    const above = question > 0 && question < TALL_QUESTION ? question + ROW_GAP : 0;
+    // On the web the dock's room is part of the content.
+    const below = END_SPACE + (IS_WEB ? dock.height : 0);
+    const start = heightRef.current - below - reply - above - top - ROW_GAP;
+    const covered = IS_WEB ? 0 : coveredHeight();
+    const end = heightRef.current + covered - viewportRef.current;
+    return start < end ? Math.max(0, start) : null;
+  }
+
+  /** Makes room for a reply in one movement, after all of it is laid out. */
+  function settle() {
+    settlingRef.current = null;
+    const added = heightRef.current - settledHeightRef.current;
+    settledHeightRef.current = heightRef.current;
+    const list = listRef.current;
+    if (!list || !isFollowingRef.current || isTouchedRef.current) return;
+
+    const start = heldIdRef.current === lastId ? null : startOfReply();
+    // Never back up, away from what the reader is looking at.
+    if (start === null || start < offsetRef.current - 1) {
+      if (isMotionReduced) scrollToEnd(false);
+      else if (!glideRef.current?.follow()) easeTo(list, null, added);
+      return;
+    }
+    heldIdRef.current = lastId ?? null;
+    glideRef.current = null;
+    easeTo(list, start, isMotionReduced ? 0 : added);
+    // The button to the end shows that there is more.
+    isFollowingRef.current = false;
+    onAwayFromEnd(true);
   }
 
   function handleContentSize(_width: number, height: number) {
@@ -97,7 +158,14 @@ export function Thread({
       // Native keeps its place with `maintainVisibleContentPosition`, which the web does not have.
       listRef.current?.scrollToOffset({ offset: offsetRef.current + added, animated: false });
     } else {
-      follow();
+      const isReplyGrowing = lastId === liveIdRef.current && added !== 0;
+      if (!isReplyGrowing) {
+        settledHeightRef.current = height;
+        follow();
+      } else {
+        // Its rows tell their heights in the same frame, before or after this.
+        settlingRef.current ??= requestAnimationFrame(settle);
+      }
     }
   }
 
@@ -121,6 +189,17 @@ export function Thread({
   useLayoutEffect(() => {
     if (IS_WEB && isFollowingRef.current) scrollToEnd(false);
   }, [dock.height, scrollToEnd]);
+
+  const last = messages.at(-1);
+  useLayoutEffect(() => {
+    if (last?.role === 'assistant' && last.status === 'working') liveIdRef.current = last.id;
+  }, [last]);
+  useEffect(
+    () => () => {
+      if (settlingRef.current !== null) cancelAnimationFrame(settlingRef.current);
+    },
+    [],
+  );
 
   // Before the list is laid out again, so a new message knows where the chat ended without it.
   useLayoutEffect(() => {
@@ -146,12 +225,13 @@ export function Thread({
   }, [lastId, onAwayFromEnd, scrollToEnd]);
 
   /** In a short chat a new message has further to go than the list scrolls. Only the apps ask. */
-  const { sharedHeight, offset } = dock;
   const getDrop = useCallback(() => {
     const contentEnd = heightBeforeRef.current || top + END_SPACE;
-    const covered = Math.max(0, keyboardHeight() - offset) + sharedHeight.get();
-    return Math.max(0, viewportRef.current - covered - contentEnd);
-  }, [offset, sharedHeight, top]);
+    return Math.max(0, viewportRef.current - coveredHeight() - contentEnd);
+  }, [coveredHeight, top]);
+  const handleRowHeight = useCallback((id: string, height: number) => {
+    rowHeightsRef.current.set(id, height);
+  }, []);
 
   const renderScrollView = useCallback(
     (props: ScrollViewProps) => <DockedScrollView {...props} dock={dock} endSpace={END_SPACE} />,
@@ -163,7 +243,7 @@ export function Thread({
       ref={listRef}
       // The same gutter on both sides keeps the messages in line with the message box.
       className="web:[overflow-anchor:none] web:[scrollbar-gutter:stable_both-edges]"
-      contentContainerClassName="w-full max-w-3xl gap-6 self-center px-4 web:pointer-fine:max-md:px-2 md:px-6"
+      contentContainerClassName="w-full max-w-3xl gap-4 self-center px-4 web:pointer-fine:max-md:px-2 md:px-6"
       contentContainerStyle={{ paddingTop: top + 12 }}
       data={messages}
       // The web keeps its place by the height that older messages add, so they must come all at once.
@@ -181,6 +261,12 @@ export function Thread({
         follow();
       }}
       onScroll={handleScroll}
+      onScrollBeginDrag={() => {
+        isTouchedRef.current = true;
+      }}
+      onScrollEndDrag={() => {
+        isTouchedRef.current = false;
+      }}
       onStartReached={() => {
         if (older === 'idle' && !isFollowingRef.current) session.loadOlder();
       }}
@@ -194,6 +280,7 @@ export function Thread({
           isConnectionLost={isConnectionLost && item.id === latestReplyId}
           session={session}
           getDrop={getDrop}
+          onHeight={handleRowHeight}
         />
       )}
       renderScrollComponent={renderScrollView}
@@ -234,6 +321,7 @@ interface RowProps {
   isConnectionLost: boolean;
   session: ChatSession;
   getDrop: () => number;
+  onHeight: (id: string, height: number) => void;
 }
 
 /** Remembered, because the list asks for every row again with each word of a reply. */
@@ -245,14 +333,19 @@ const Row = memo(function Row({
   isConnectionLost,
   session,
   getDrop,
+  onHeight,
 }: RowProps) {
-  const day = newDay(message.createdAt, previousDate);
-  // A chat that began today needs no mark at its start.
-  const isMarked = day !== null && !(isStart && day === 'Today');
+  const isMarked = previousDate ? isLater(message.createdAt, previousDate) : isStart;
 
   return (
-    <View className="gap-6">
-      {isMarked ? <Divider label={day} /> : null}
+    <View
+      className="gap-4"
+      onLayout={({ nativeEvent }) => onHeight(message.id, nativeEvent.layout.height)}>
+      {isMarked ? (
+        <Text variant="status" tone="soft" className="pb-0.5 pt-2 text-center font-normal">
+          {timeLabel(new Date(message.createdAt), new Date())}
+        </Text>
+      ) : null}
       {message.role === 'user' ? (
         <UserMessageView message={message} session={session} getDrop={getDrop} />
       ) : (
@@ -267,9 +360,8 @@ const Row = memo(function Row({
   );
 });
 
-/** The name of the day when it is not the day of the message before. One chat runs for months. */
-function newDay(date: string, previousDate: string | undefined): string | null {
-  const today = new Date();
-  const day = dayLabel(new Date(date), today);
-  return previousDate && dayLabel(new Date(previousDate), today) === day ? null : day;
+/** The time stands above a message that comes after a break, and above the first one of a day. */
+function isLater(date: string, previousDate: string): boolean {
+  const [now, before] = [new Date(date), new Date(previousDate)];
+  return Number(now) - Number(before) > BREAK_MS || now.getDate() !== before.getDate();
 }

@@ -7,4 +7,9 @@ export const RISE = { duration: 680, damping: 0.92 };
 export const FADE_MS = 200;
 
 export const BUBBLE = 'rounded-[20px] bg-accent';
-export const BUBBLE_PLACE = 'max-w-[85%] self-end';
+export const BUBBLE_PLACE = 'sent-place max-w-[82%] self-end';
+
+/** What Dolphin says stands on the other side. The `-place` classes are in `global.css`. */
+export const REPLY_BUBBLE = 'rounded-[20px] border border-border bg-card web:transition-[border-radius] web:duration-200';
+export const REPLY_PLACE = 'reply-place max-w-[88%] self-start';
+export const CARD_PLACE = 'reply-card reply-place max-w-full self-start';

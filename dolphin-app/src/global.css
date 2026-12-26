@@ -139,20 +139,59 @@
     }
   }
 
+  /* On a wide screen a bubble keeps to a length that is easy to read. */
+  .sent-place,
+  .reply-place {
+    max-width: min(35rem, 88%);
+  }
+
+  /* A table or code needs all the room there is. */
+  .reply-card {
+    max-width: min(38rem, 100%);
+  }
+
   /*
-   * With a mouse, the controls of older replies wait until the reply is pointed at. They show in the
-   * space before the next message, which must not cover them, so they take almost none of their own.
+   * With a mouse, what can be done with a reply waits beside its last bubble until the reply is pointed
+   * at. With a finger it stands under the newest reply, and under any other one that is tapped.
    */
   @media (hover: hover) and (pointer: fine) {
-    .quiet-controls {
-      margin-bottom: -24px;
-      opacity: 0;
-      transition: opacity 150ms;
+    .reply-place {
+      max-width: min(38rem, 100% - 7rem);
     }
 
-    .group:hover .quiet-controls,
-    .quiet-controls:focus-within {
+    .reply-tray {
+      position: absolute;
+      bottom: 2px;
+      left: 100%;
+      margin: 0 0 0 6px;
+      opacity: 0;
+      transition: opacity 180ms;
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
+
+    .group:hover .reply-tray,
+    .reply-tray:focus-within {
       opacity: 1;
+    }
+  }
+
+  @media not ((hover: hover) and (pointer: fine)) {
+    .reply-tray-waits {
+      display: none;
+    }
+  }
+
+  /* A word of a reply that has just been written. */
+  .fresh-word {
+    animation: fresh-word 260ms ease-out;
+  }
+
+  @keyframes fresh-word {
+    from {
+      opacity: 0;
     }
   }
 

@@ -10,6 +10,7 @@ const VARIANTS = {
   wordmark: 'text-[16px] leading-[24px] font-medium tracking-[-0.4px]',
   title: 'text-[15px] leading-[22px] font-medium',
   body: 'text-[16px] leading-[25px]',
+  message: 'text-[16px] leading-[22px]',
   label: 'text-[14px] leading-[20px] font-medium',
   small: 'text-[14px] leading-[20px]',
   status: 'text-[13px] leading-[20px] font-medium',

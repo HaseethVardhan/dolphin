@@ -39,16 +39,32 @@ the changes it has not confirmed on top. A change that fails is taken away again
 - `follow.ts` listens to a reply while it is written. It reconnects by itself, and asks once a second
   when a host holds streams back.
 - Every request can be sent twice without doing anything twice, because the app picks the ids.
+- A reply comes as messages do: in bubbles, one after another. `bubbles.ts` splits its text, with a list
+  or a quote in the bubble of the words before it, and tables and code on cards of their own.
+- Models are fast, and a whole reply is often there within a second. So `use-seated.ts` gives all bubbles
+  that are ready their places in one step, the chat is scrolled once, and `cascade.ts` only decides when
+  each may be seen. They fade in on the UI thread, in places that no longer move. **Do not animate the
+  size or place of a bubble, or of what stands next to it**: on a phone that is what looks broken.
+- A long bubble is shown before it is whole and flows on (`reveal.ts`), so nobody waits for it.
+- A reply that is longer than the screen stops at the question, to be read from its start (`settle` in
+  `thread.tsx`).
+- Under the last bubble a small Dolphin says what it is doing (`activity.tsx`). It fades out before a
+  bubble takes its place, and never travels. Give a new tool its words in `labels.ts`; what a call is
+  about, such as the place, comes from the server, and so does how much text came before it. What it did
+  can be looked up beside the reply.
+- `src/lib/markdown` reads a reply while it grows. It closes what is half written, so stars, brackets and
+  pipes never show, and reads finished blocks only once.
 - The round button in the message box is the only control of a reply: send, pause or resume. It stays
   away while there is nothing to do.
 - The message box floats over the chat (`components/ui/glass.tsx`: Liquid Glass from iOS 26, frosted on
-  the web, a card on Android and older iPhones). In the apps it and the chat move with the keyboard on the UI thread, in
-  `components/keyboard`. Do not use `KeyboardAvoidingView` there: the chat would trail behind.
+  the web, a card on Android and older iPhones). In the apps it and the chat move with the keyboard on
+  the UI thread, in `components/keyboard`. Do not use `KeyboardAvoidingView` there: the chat would trail behind.
 - A message that is sent rises from under the send button and grows to its size, in one soft movement
   with the chat that makes room for it (`take-off.tsx`, with its own version for the web). The marks in
   the menu and the settings flow like liquid (`LiquidPill`).
 
-`npm test` runs the tests of the chat, of how Dolphin moves and of the spring that sent messages rise on.
+`npm test` runs the tests of the chat, of growing Markdown, of how Dolphin moves and of the spring that
+sent messages rise on.
 
 ## Around every screen
 
@@ -61,8 +77,9 @@ one shows, so the chat keeps its position, its draft and the reply it is followi
   then, or when it is tapped. In the apps both run on the UI thread, so every function they call needs
   `'worklet'`.
 - **The menu** is only words in the margin from 1210px, where it can stay open without asking to be
-  looked at. Below that it lies on glass over the chat, and below 768px it is a whole screen that
-  follows a finger from the left.
+  looked at. Below that it lies on a card over the chat (frosted on the web), and below 768px it is a
+  whole screen that follows a finger from the left. What scrolls sideways itself, such as wide code, goes
+  first (`SideScroller`).
 - `src/lib/preferences.ts` keeps the choices from the settings on the device.
 
 To add a screen, put it in `src/app/(app)`, list it in its `_layout.tsx` and in `shell/sections.ts`.

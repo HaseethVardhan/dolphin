@@ -19,6 +19,7 @@ import { useChat } from '@/providers/chat-provider';
 
 const ROOMY = { width: 768, height: 600 };
 const KEYBOARD_GAP = 8;
+const IS_WEB = Platform.OS === 'web';
 const ANNOUNCEMENTS = {
   finished: 'Dolphin replied',
   failed: 'Dolphin could not reply',
@@ -38,7 +39,7 @@ export default function ChatScreen() {
 
   const isEmpty = isReady && messages.length === 0;
   const stageHeight = useStageHeight();
-  const bottomPadding = Math.max(insets.bottom, Platform.OS === 'web' ? 16 : 12);
+  const bottomPadding = Math.max(insets.bottom, IS_WEB ? 16 : 12);
   const threadRef = useRef<ThreadHandle>(null);
   const [isAwayFromEnd, setIsAwayFromEnd] = useState(false);
   const [dockHeight, setDockHeight] = useState(0);
@@ -109,7 +110,8 @@ export default function ChatScreen() {
             const { height: dockHeight } = nativeEvent.layout;
             sharedDockHeight.set(dockHeight);
             // It changes with every frame while the message box grows.
-            if (Platform.OS === 'web') setDockHeight(dockHeight);
+            // An empty chat is short, and needs its height from the start.
+            setDockHeight((known) => (IS_WEB || isEmpty || known === 0 ? dockHeight : known));
           }}
           pointerEvents="box-none"
           className="w-full max-w-3xl self-center px-4 pt-3 md:px-6"

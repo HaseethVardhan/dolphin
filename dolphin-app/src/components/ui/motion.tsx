@@ -7,6 +7,8 @@ import { cn } from '@/components/ui/styles';
 export const EASE_OUT = cubicBezier(0.22, 1, 0.36, 1);
 /** For something that slides or grows a long way. */
 export const EASE_DRAWER = cubicBezier(0.32, 0.72, 0, 1);
+/** For something that grows again and again. */
+const EASE_GENTLE = cubicBezier(0.4, 0.1, 0.3, 1);
 export const SPRING = linear(
   0, 0.052, 0.172, 0.32, 0.47, 0.607, 0.723, 0.817, 0.888, 0.939, 0.975, 0.998, 1.011, 1.018, 1.02,
   1.019, 1.017, 1.014, 1.011, 1.008, 1.006, 1.004, 1.002, 1,
@@ -72,8 +74,14 @@ export function Swap({ id, children }: { id: string; children: ReactNode }) {
   );
 }
 
+interface RevealProps {
+  children: ReactNode;
+  /** Starts slowly too, for something that grows again and again. */
+  isGentle?: boolean;
+}
+
 /** Makes room smoothly for something that appears or goes away. Render it even when empty. */
-export function Reveal({ children }: { children: ReactNode }) {
+export function Reveal({ children, isGentle = false }: RevealProps) {
   const isMotionReduced = useReducedMotion();
   const [height, setHeight] = useState<number>();
 
@@ -84,7 +92,7 @@ export function Reveal({ children }: { children: ReactNode }) {
         !isMotionReduced && {
           transitionProperty: 'height',
           transitionDuration: '320ms',
-          transitionTimingFunction: EASE_OUT,
+          transitionTimingFunction: isGentle ? EASE_GENTLE : EASE_OUT,
         },
       ]}>
       <View

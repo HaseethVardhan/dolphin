@@ -1,57 +1,49 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { ProgressTrail } from '@/components/chat/progress-trail';
-import { RichText } from '@/components/chat/rich-text';
+import { Reply } from '@/components/chat/reply';
+import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
 import { type Sample, SAMPLES } from '@/components/landing/samples';
 import { Appear } from '@/components/ui/motion';
 import { cn } from '@/components/ui/styles';
-import { THINKING, toAgentStep } from '@/lib/chat/labels';
+import { Text } from '@/components/ui/text';
+import type { AssistantMessage } from '@/lib/chat/types';
 
-const STEP_MS = 1100;
-const THINKING_MS = 800;
-const WORD_MS = 42;
+const STEP_MS = 1500;
+const THINKING_MS = 700;
 
-function clockStep(isDone: boolean) {
-  return toAgentStep({ id: 'clock', tool: 'getCurrentTime', status: isDone ? 'done' : 'running' });
+type Answer = Pick<AssistantMessage, 'status' | 'steps' | 'text' | 'isRetrying'>;
+
+function answerOf(sample: Sample, isWritten: boolean): Answer {
+  const status = isWritten ? 'done' : 'running';
+  return {
+    status: isWritten ? 'finished' : 'working',
+    steps: sample.usesClock
+      ? [{ id: 'clock', tool: 'getCurrentTime', status, subject: 'London', at: 0 }]
+      : [],
+    text: isWritten ? sample.answer() : '',
+    isRetrying: false,
+  };
 }
 
-/** Plays one sample the way the app shows a real reply: a step, then the words as they come. */
+/** Plays one sample the way the app shows a real reply. */
 function Conversation({ sample }: { sample: Sample }) {
-  const [words, setWords] = useState<string[] | null>(null);
-  const [shown, setShown] = useState(0);
-  const isAnswering = words !== null;
-  const isDone = isAnswering && shown >= words.length;
+  const [answer, setAnswer] = useState(() => answerOf(sample, false));
 
   useEffect(() => {
     const isCalm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timer = setTimeout(
-      () => {
-        const next = sample.answer().split(/(?<=\s)/);
-        setWords(next);
-        if (isCalm) setShown(next.length);
-      },
+      () => setAnswer(answerOf(sample, true)),
       isCalm ? 0 : sample.usesClock ? STEP_MS : THINKING_MS,
     );
     return () => clearTimeout(timer);
   }, [sample]);
 
-  useEffect(() => {
-    if (!isAnswering || isDone) return;
-    const timer = setTimeout(() => setShown((count) => count + 1), WORD_MS);
-    return () => clearTimeout(timer);
-  }, [isAnswering, isDone, shown]);
-
-  const steps = sample.usesClock ? [clockStep(isAnswering)] : isAnswering ? [] : [THINKING];
-
   return (
     <div className="flex flex-col gap-4">
-      <Appear className="max-w-[85%] self-end rounded-2xl bg-accent px-4 py-2.5">
-        <p>{sample.question}</p>
+      <Appear className={cn(BUBBLE_PLACE, BUBBLE, 'px-3.5 py-2')}>
+        <Text variant="message">{sample.question}</Text>
       </Appear>
-      <div className="flex flex-col gap-3">
-        {steps.length > 0 ? <ProgressTrail steps={steps} isWorking /> : null}
-        {isAnswering ? <RichText text={words.slice(0, shown).join('')} /> : null}
-      </div>
+      <Reply message={answer} surface="card" />
     </div>
   );
 }

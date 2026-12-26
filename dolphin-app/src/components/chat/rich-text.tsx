@@ -1,106 +1,159 @@
 import { type ExternalPathString, Link } from 'expo-router';
-import { lexer, type MarkedToken, type Token, type Tokens } from 'marked';
-import { memo } from 'react';
-import { ScrollView, type ScrollViewProps, Text as NativeText, View } from 'react-native';
+import type { MarkedToken, Token, Tokens } from 'marked';
+import { memo, useMemo, useState } from 'react';
+import { Text as NativeText, View } from 'react-native';
 import { withUniwind } from 'uniwind';
 
-import { cn, FOCUS_RING_INSET } from '@/components/ui/styles';
+import { CodeBlock } from '@/components/chat/code-block';
+import { DataTable } from '@/components/chat/data-table';
+import { FreshWord } from '@/components/chat/fresh-word';
+import { Icon } from '@/components/ui/icon';
+import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
+import { isLineBreak } from '@/lib/markdown/plain-text';
+import { MarkdownReader } from '@/lib/markdown/reader';
 
 const StyledLink = withUniwind(Link);
 const WEB_LINK = /^https?:\/\//i;
+/** Words before these have faded in, and go back to being one piece of text. */
+const FRESH_WORDS = 14;
 
-export function toPlainText(text: string): string {
-  return text.replace(/\*\*|`+|^#+\s+/gm, '');
+interface RichTextProps {
+  text: string;
+  /** More of it will come, so it may stop in the middle of anything. */
+  isGrowing?: boolean;
+  /** Its last words fade in. */
+  isFresh?: boolean;
 }
 
-export function RichText({ text }: { text: string }) {
-  return <Blocks tokens={lexer(text)} />;
+/** Shows Markdown, also while it is written. */
+export function RichText({ text, isGrowing = false, isFresh = false }: RichTextProps) {
+  const [reader] = useState(() => new MarkdownReader());
+  const blocks = useMemo(() => reader.read(text, !isGrowing), [reader, text, isGrowing]);
+
+  return <Blocks tokens={blocks} isFresh={isFresh} depth={0} />;
 }
 
-function Blocks({ tokens }: { tokens: Token[] }) {
+interface BlocksProps {
+  tokens: Token[];
+  isFresh: boolean;
+  /** How many lists it is in. */
+  depth: number;
+}
+
+function Blocks({ tokens, isFresh, depth }: BlocksProps) {
+  const blocks = tokens.filter(
+    ({ type }) => type !== 'space' && type !== 'checkbox' && type !== 'def',
+  );
   return (
-    <View className="gap-3">
-      {tokens
-        .filter((token) => token.type !== 'space')
-        .map((token, index) => (
-          <Block key={index} token={token as MarkedToken} />
-        ))}
+    <View className={depth > 0 ? 'gap-1' : 'gap-2.5'}>
+      {blocks.map((token, index) => (
+        <Block
+          key={index}
+          token={token as MarkedToken}
+          isFirst={index === 0}
+          // The last words of the one before may still be on their way in.
+          isFresh={isFresh && index >= blocks.length - 2}
+          depth={depth}
+        />
+      ))}
     </View>
   );
 }
 
+interface BlockProps {
+  token: MarkedToken;
+  isFirst: boolean;
+  isFresh: boolean;
+  depth: number;
+}
+
 const Block = memo(
-  function Block({ token }: { token: MarkedToken }) {
+  function Block({ token, isFirst, isFresh, depth }: BlockProps) {
     switch (token.type) {
       case 'heading':
         return (
           <Text
             accessibilityRole="header"
             selectable
-            variant={token.depth <= 2 ? 'heading' : 'subheading'}>
-            <Inline tokens={token.tokens} />
+            variant={token.depth <= 2 ? 'title' : 'message'}
+            className={cn(
+              'font-semibold',
+              token.depth <= 2 && 'text-[17px] leading-6',
+              !isFirst && 'mt-2',
+            )}>
+            <Inline tokens={token.tokens} isFresh={isFresh} />
           </Text>
         );
       case 'list':
-        return <List list={token} />;
+        return <List list={token} isFresh={isFresh} depth={depth} />;
       case 'code':
-        return (
-          <View className="rounded-xl border border-border bg-card">
-            <SideScroller label="Code" className="rounded-xl" contentContainerClassName="p-3.5">
-              <Text selectable variant="code">
-                {token.text}
-              </Text>
-            </SideScroller>
-          </View>
-        );
+        return <CodeBlock code={token.text} info={token.lang} />;
       case 'blockquote':
         return (
-          <View className="border-l-2 border-border pl-3.5">
-            <Blocks tokens={token.tokens} />
+          <View className="flex-row gap-3">
+            <View className="w-[3px] rounded-full bg-border-strong" />
+            <View className="shrink">
+              <Blocks tokens={token.tokens} isFresh={isFresh} depth={0} />
+            </View>
           </View>
         );
       case 'table':
-        return <Table table={token} />;
+        return (
+          <DataTable
+            table={token}
+            renderInline={(tokens) => <Inline tokens={tokens} isFresh={false} />}
+          />
+        );
       case 'hr':
-        return <View className="h-px bg-border" />;
-      case 'def':
-        return null;
+        return <View className="my-1.5 h-px bg-border" />;
       default:
         return (
-          <Text selectable className="tabular-nums web:wrap-anywhere">
-            <Inline tokens={[token]} />
+          <Text selectable variant="message" className="tabular-nums web:wrap-anywhere">
+            <Inline tokens={[token]} isFresh={isFresh} />
           </Text>
         );
     }
   },
-  (previous, next) => previous.token.raw === next.token.raw,
+  (previous, next) =>
+    previous.token.raw === next.token.raw &&
+    previous.isFresh === next.isFresh &&
+    previous.isFirst === next.isFirst,
 );
 
-/** Focusable, so a keyboard can scroll content that is wider than the screen. */
-function SideScroller({ label, className, ...props }: ScrollViewProps & { label: string }) {
-  return (
-    <ScrollView
-      horizontal
-      aria-label={label}
-      role="group"
-      tabIndex={0}
-      className={cn(FOCUS_RING_INSET, className)}
-      {...props}
-    />
-  );
-}
+function List({
+  list,
+  isFresh,
+  depth,
+}: Omit<BlockProps, 'token' | 'isFirst'> & { list: Tokens.List }) {
+  const start = Number(list.start);
+  const digits = list.ordered ? String(start + list.items.length - 1).length : 0;
 
-function List({ list }: { list: Tokens.List }) {
   return (
-    <View className="gap-1.5">
+    <View className="gap-1">
       {list.items.map((item, index) => (
         <View key={index} className="flex-row">
-          <Text tone="soft" className="min-w-5 pr-1.5 tabular-nums">
-            {list.ordered ? `${Number(list.start) + index}.` : '•'}
-          </Text>
-          <View className="flex-1">
-            <Blocks tokens={item.tokens} />
+          {item.task ? (
+            <Checkbox isChecked={item.checked ?? false} />
+          ) : list.ordered ? (
+            <Text tone="soft" className="pr-1.5 tabular-nums" style={{ minWidth: 13 + digits * 9 }}>
+              {start + index}.
+            </Text>
+          ) : (
+            <View
+              className={cn(
+                'ml-1 mr-3 mt-[9px] size-[5px] rounded-full',
+                depth === 0 ? 'bg-control' : 'border border-control',
+              )}
+            />
+          )}
+          {/* It must not grow, or a bubble would be as wide as it can be. */}
+          <View className="shrink">
+            <Blocks
+              tokens={item.tokens}
+              isFresh={isFresh && index >= list.items.length - 2}
+              depth={depth + 1}
+            />
           </View>
         </View>
       ))}
@@ -108,55 +161,55 @@ function List({ list }: { list: Tokens.List }) {
   );
 }
 
-function Table({ table }: { table: Tokens.Table }) {
+/** Shows what the list says. It is not there to be pressed. */
+function Checkbox({ isChecked }: { isChecked: boolean }) {
   return (
-    <SideScroller label="Table">
-      <View>
-        {[table.header, ...table.rows].map((row, rowIndex) => (
-          <View key={rowIndex} className="flex-row border-b border-border">
-            {row.map((cell, cellIndex) => (
-              <Text
-                key={cellIndex}
-                selectable
-                variant={rowIndex === 0 ? 'label' : 'small'}
-                className="w-[148px] py-2 pr-3 tabular-nums">
-                <Inline tokens={cell.tokens} />
-              </Text>
-            ))}
-          </View>
-        ))}
-      </View>
-    </SideScroller>
+    <View
+      accessibilityLabel={isChecked ? 'Done' : 'Not done'}
+      accessibilityRole="image"
+      className={cn(
+        'mr-2.5 mt-[3px] size-4 items-center justify-center rounded-[5px] border',
+        isChecked ? 'border-primary bg-primary' : 'border-control',
+      )}>
+      {isChecked ? <Icon name="check" size={11} className="text-primary-foreground" /> : null}
+    </View>
   );
 }
 
-function Inline({ tokens }: { tokens: Token[] }) {
-  return tokens.map((token, index) => <InlineToken key={index} token={token as MarkedToken} />);
+interface InlineProps {
+  tokens: Token[];
+  isFresh: boolean;
 }
 
-function InlineToken({ token }: { token: MarkedToken }) {
+function Inline({ tokens, isFresh }: InlineProps) {
+  return tokens.map((token, index) => (
+    <InlineToken key={index} token={token as MarkedToken} isFresh={isFresh} />
+  ));
+}
+
+function InlineToken({ token, isFresh }: { token: MarkedToken; isFresh: boolean }) {
   switch (token.type) {
     case 'strong':
       return (
         <NativeText className="font-semibold">
-          <Inline tokens={token.tokens} />
+          <Inline tokens={token.tokens} isFresh={isFresh} />
         </NativeText>
       );
     case 'em':
       return (
         <NativeText className="italic">
-          <Inline tokens={token.tokens} />
+          <Inline tokens={token.tokens} isFresh={isFresh} />
         </NativeText>
       );
     case 'del':
       return (
         <NativeText className="line-through">
-          <Inline tokens={token.tokens} />
+          <Inline tokens={token.tokens} isFresh={isFresh} />
         </NativeText>
       );
     case 'codespan':
       return (
-        <NativeText className="bg-accent font-mono text-[14px] web:rounded web:px-1 web:py-0.5">
+        <NativeText className="bg-accent font-mono text-[14px] web:rounded-md web:px-1.5 web:py-0.5">
           {token.text}
         </NativeText>
       );
@@ -165,21 +218,45 @@ function InlineToken({ token }: { token: MarkedToken }) {
         <StyledLink
           href={token.href as ExternalPathString}
           target="_blank"
-          className="font-medium underline decoration-control web:underline-offset-2">
-          <Inline tokens={token.tokens} />
+          className="font-medium underline decoration-control web:underline-offset-4 web:transition-colors web:duration-150 web:hover:decoration-foreground">
+          <Inline tokens={token.tokens} isFresh={isFresh} />
         </StyledLink>
       ) : (
-        <Inline tokens={token.tokens} />
+        <Inline tokens={token.tokens} isFresh={isFresh} />
       );
     case 'br':
       return '\n';
+    case 'html':
+      return isLineBreak(token) ? '\n' : token.raw;
     case 'checkbox':
-      return token.checked ? '☑ ' : '☐ ';
+      return null;
     case 'paragraph':
-      return <Inline tokens={token.tokens} />;
+      return <Inline tokens={token.tokens} isFresh={isFresh} />;
     case 'text':
-      return token.tokens ? <Inline tokens={token.tokens} /> : token.text;
+      return token.tokens ? (
+        <Inline tokens={token.tokens} isFresh={isFresh} />
+      ) : (
+        <Words text={token.text} isFresh={isFresh} />
+      );
     default:
       return 'text' in token ? token.text : token.raw;
   }
+}
+
+function Words({ text, isFresh }: { text: string; isFresh: boolean }) {
+  const words = text.match(/\s*\S+|\s+$/g) ?? [];
+  // Words that were there before a pause have been seen, and must not fade in again.
+  const [seen, setSeen] = useState(isFresh ? 0 : words.length);
+  if (!isFresh && seen !== words.length) setSeen(words.length);
+  if (!isFresh) return text;
+
+  const settled = Math.min(words.length, Math.max(seen, words.length - FRESH_WORDS));
+  return (
+    <>
+      {words.slice(0, settled).join('')}
+      {words.slice(settled).map((word, index) => (
+        <FreshWord key={settled + index}>{word}</FreshWord>
+      ))}
+    </>
+  );
 }

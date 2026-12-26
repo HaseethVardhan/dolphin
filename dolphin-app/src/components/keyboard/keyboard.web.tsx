@@ -19,6 +19,7 @@ export function KeyboardDock({ children }: { offset: number; children: ReactNode
 export function DockedScrollView({
   dock,
   endSpace,
+  isFilled: _isFilled,
   contentContainerStyle,
   ...props
 }: DockedScrollViewProps) {

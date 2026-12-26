@@ -1,39 +1,63 @@
+import type { Bubble } from '@/lib/chat/bubbles';
 import type { AgentStep, AssistantMessage, ToolStep } from '@/lib/chat/types';
 
-const TOOL_LABELS: Record<string, Record<ToolStep['status'], string>> = {
-  getCurrentTime: {
-    running: 'Checking the time',
-    done: 'Checked the time',
-    failed: 'Could not check the time',
+type StepLabels = Record<ToolStep['status'], string>;
+
+const TOOL_LABELS: Record<string, (subject: string | null) => StepLabels> = {
+  getCurrentTime: (place) => {
+    const time = place ? `the time in ${place}` : 'the time';
+    return {
+      running: `Checking ${time}`,
+      done: `Checked ${time}`,
+      failed: `Could not check ${time}`,
+    };
   },
 };
-const OTHER_TOOL: Record<ToolStep['status'], string> = {
+const OTHER_TOOL: StepLabels = {
   running: 'Using a tool',
   done: 'Used a tool',
   failed: 'A tool did not work',
 };
 
-export const THINKING: AgentStep = { id: 'activity', label: 'Thinking', status: 'running' };
+export const THINKING = 'Thinking';
+/** The words for it as time goes by, so that nobody wonders whether it is stuck. */
+export const STILL_THINKING: { afterMs: number; label: string }[] = [
+  { afterMs: 900, label: THINKING },
+  { afterMs: 10_000, label: 'Still thinking' },
+  { afterMs: 25_000, label: 'This one needs a little longer' },
+];
+const WRITING: Record<Bubble['kind'], string> = {
+  words: 'Typing…',
+  table: 'Making a table…',
+  code: 'Writing the code…',
+};
 
-export function toAgentStep({ id, tool, status }: ToolStep): AgentStep {
-  return { id, status, label: (TOOL_LABELS[tool] ?? OTHER_TOOL)[status] };
+export function toAgentStep({ id, tool, status, subject }: ToolStep): AgentStep {
+  return { id, status, label: (TOOL_LABELS[tool]?.(subject) ?? OTHER_TOOL)[status] };
 }
 
-/** What a reply is doing when neither its text nor a tool shows it. */
+/** What Dolphin is doing right now. `writing` is what it says next, if that has begun. */
 export function activityOf(
-  { status, steps, text, isRetrying }: AssistantMessage,
+  { status, steps, isRetrying }: Pick<AssistantMessage, 'status' | 'steps' | 'isRetrying'>,
+  writing: Bubble['kind'] | null,
   isConnectionLost: boolean,
-): AgentStep | null {
-  if (status !== 'working') return null;
+): string {
+  if (status === 'working' && isConnectionLost) return 'Connection lost. Reconnecting';
+  if (status === 'working' && isRetrying) return 'Taking longer than usual. Trying again';
+  // What it said before the tool still has to land.
+  if (writing) return WRITING[writing];
 
-  if (isConnectionLost) return { ...THINKING, label: 'Connection lost. Reconnecting' };
-  if (isRetrying) return { ...THINKING, label: 'Taking longer than usual. Trying again' };
-  if (text || steps.some((step) => step.status === 'running')) return null;
-  return THINKING;
+  const running = steps.findLast((step) => step.status === 'running');
+  return running ? toAgentStep(running).label : THINKING;
 }
 
-/** Names the day a message was written, the way people say it. */
-export function dayLabel(date: Date, today: Date): string {
+/** Names the time a message was written, with the day the way people say it. */
+export function timeLabel(date: Date, today: Date): string {
+  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return `${dayLabel(date, today)} ${time}`;
+}
+
+function dayLabel(date: Date, today: Date): string {
   const daysAgo = Math.round((startOfDay(today) - startOfDay(date)) / 86_400_000);
   if (daysAgo <= 0) return 'Today';
   if (daysAgo === 1) return 'Yesterday';
