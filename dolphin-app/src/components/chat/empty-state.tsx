@@ -8,10 +8,10 @@ import { cn, FOCUS_RING_INSET, HOVER } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 
 const SUGGESTIONS = [
-  { kind: 'Write', text: 'Write a note telling Rohan Friday works' },
-  { kind: 'Check', text: 'What time is it in London right now?' },
-  { kind: 'Translate', text: 'Say “see you tomorrow” in Marathi' },
-  { kind: 'Plan', text: 'Kal ke liye ek study plan banao' },
+  { kind: 'Compare', text: 'Compare health insurance for my parents, both over 60, and tell me what to ask' },
+  { kind: 'Plan', text: 'Mummy papa ke liye Jaipur ka 3 din ka plan banao, kam chalna pade' },
+  { kind: 'Sort out', text: 'My landlord won’t return my deposit. Find the rules and write him a firm message' },
+  { kind: 'Learn', text: 'Find free courses to learn Excel and turn them into a two-week plan' },
 ];
 
 function greeting(): string {
