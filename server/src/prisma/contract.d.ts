@@ -18,9 +18,9 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'f16b450a3eb9e7d027eb52168ca30376316fba3b52f6d9110b4a8a9959a72053'>;
+  StorageHashBase<'8083a1e3fb2d3c652fb79131e9ca6fe3bcc7c7f9af7a078c08e2994549626564'>;
 export type ExecutionHash =
-  ExecutionHashBase<'7e1ad49e82e71692e7f4bf7d4dae02f3cc965fda5775317627d15b1eb80836b1'>;
+  ExecutionHashBase<'56d8e611cf3e0088c6ca3b0a4c7d5aa03dcc84dfc41655eb74c980b253dff6c4'>;
 export type ProfileHash =
   ProfileHashBase<'920532fde7341fbe4f5288c999ab3fa01252b7c83634ff4234ad3e8c751e2cc7'>;
 
@@ -400,6 +400,14 @@ export namespace Models {
     userId: FieldOutputTypes['public']['ChatMessage']['userId'];
     readonly [RelationKeys]?: never;
   };
+  export type public_ChatSummary = {
+    createdAt: FieldOutputTypes['public']['ChatSummary']['createdAt'];
+    text: FieldOutputTypes['public']['ChatSummary']['text'];
+    upTo: FieldOutputTypes['public']['ChatSummary']['upTo'];
+    updatedAt: FieldOutputTypes['public']['ChatSummary']['updatedAt'];
+    userId: FieldOutputTypes['public']['ChatSummary']['userId'];
+    readonly [RelationKeys]?: never;
+  };
   export type public_Job = {
     createdAt: FieldOutputTypes['public']['Job']['createdAt'];
     id: FieldOutputTypes['public']['Job']['id'];
@@ -444,6 +452,7 @@ export namespace Models {
 export declare const models: {
   public: {
     ChatMessage: Models.public_ChatMessage;
+    ChatSummary: Models.public_ChatSummary;
     Job: Models.public_Job;
     Subtask: Models.public_Subtask;
     UserProfile: Models.public_UserProfile;
@@ -585,6 +594,47 @@ type ContractBase = Omit<
                   readonly unique: false;
                 },
               ];
+              foreignKeys: readonly [];
+            };
+            readonly chat_summaries: {
+              columns: {
+                readonly created_at: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly text: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly up_to: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly updated_at: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly user_id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['user_id'] };
+              uniques: readonly [];
+              indexes: readonly [];
               foreignKeys: readonly [];
             };
             readonly jobs: {
@@ -907,6 +957,10 @@ type ContractBase = Omit<
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'ChatMessage';
     };
+    readonly chat_summaries: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'ChatSummary';
+    };
     readonly jobs: { readonly namespace: 'public' & NamespaceId; readonly model: 'Job' };
     readonly subtasks: { readonly namespace: 'public' & NamespaceId; readonly model: 'Subtask' };
     readonly user_profiles: {
@@ -1001,6 +1055,50 @@ type ContractBase = Omit<
                 readonly status: { readonly column: 'status' };
                 readonly steps: { readonly column: 'steps' };
                 readonly text: { readonly column: 'text' };
+                readonly updatedAt: { readonly column: 'updated_at' };
+                readonly userId: { readonly column: 'user_id' };
+              };
+            };
+          };
+          readonly ChatSummary: {
+            readonly fields: {
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly text: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly upTo: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
+              };
+              readonly updatedAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly userId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+            };
+            readonly relations: Record<string, never>;
+            readonly storage: {
+              readonly table: 'chat_summaries';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly createdAt: { readonly column: 'created_at' };
+                readonly text: { readonly column: 'text' };
+                readonly upTo: { readonly column: 'up_to' };
                 readonly updatedAt: { readonly column: 'updated_at' };
                 readonly userId: { readonly column: 'user_id' };
               };
@@ -1353,6 +1451,23 @@ type ContractBase = Omit<
           };
           readonly ref: {
             readonly entry: 'chat_messages';
+            readonly field: 'updated_at';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: {
+            readonly id: 'timestampNow';
+            readonly kind: 'generator';
+            readonly params: { readonly precision: 3 };
+          };
+          readonly onUpdate: {
+            readonly id: 'timestampNow';
+            readonly kind: 'generator';
+            readonly params: { readonly precision: 3 };
+          };
+          readonly ref: {
+            readonly entry: 'chat_summaries';
             readonly field: 'updated_at';
             readonly namespace: 'public';
           };

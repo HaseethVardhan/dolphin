@@ -16,6 +16,7 @@
     "db:verify": "prisma db verify",
     "deploy": "npm run build && npm run composer:deploy",
     "eval:answers": "tsx evals/answers.eval.ts",
+    "eval:compaction": "tsx evals/compaction.eval.ts",
     "eval:routing": "tsx evals/routing.eval.ts",
     "eval:stress": "tsx evals/stress.eval.ts",
     "dev": "tsdown --watch --on-success \"node dist/server.mjs\"",

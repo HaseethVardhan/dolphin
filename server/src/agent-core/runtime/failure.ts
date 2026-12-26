@@ -12,6 +12,8 @@ import type { Failure, FailureReason } from "./types.ts";
 
 const TOO_MANY_REQUESTS = 429;
 const MAX_RETRY_AFTER_MS = 60_000;
+/** How providers say it. There is no status or code that they share. */
+const TOO_LONG = /context (?:window|length)|too many (?:input |prompt )?tokens|(?:prompt|input) is too long/i;
 
 /** An error with a known reason. Trying again may help unless `isRetryable` is false. */
 export class AgentError extends Error {
@@ -51,6 +53,13 @@ export function classifyFailure(error: unknown): ClassifiedFailure {
   if (isBrokenAnswer(cause)) return { reason: "unavailable", message: cause.name, isRetryable: true };
   if (isLostConnection(cause)) return { reason: "unavailable", message, isRetryable: true };
   return { reason: "internal", message, isRetryable: false };
+}
+
+/** The model was sent more than it can read. The same request again would fail again. */
+export function isTooLong(error: unknown): boolean {
+  const cause = RetryError.isInstance(error) ? error.lastError : error;
+  if (!APICallError.isInstance(cause) && !StreamProviderError.isInstance(cause)) return false;
+  return !cause.isRetryable && TOO_LONG.test(cause.message);
 }
 
 export function errorMessage(error: unknown): string {

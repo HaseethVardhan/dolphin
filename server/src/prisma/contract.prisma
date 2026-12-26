@@ -58,6 +58,18 @@ model ChatMessage {
   @@map("chat_messages")
 }
 
+/// What the model still knows of the old part of a chat, which it no longer reads. The user never sees it.
+model ChatSummary {
+  userId    Uuid                @id @map("user_id")
+  text      String
+  /// The position of the last message that is in it. The model reads everything after that itself.
+  upTo      BigInt(as: number)  @map("up_to")
+  createdAt DateTime            @default(now()) @map("created_at")
+  updatedAt DateTime            @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+  @@map("chat_summaries")
+}
+
 enum JobStatus {
   @@type("pg/text@1")
   /// Its subtasks are not all done, or its answer is not written yet.

@@ -285,7 +285,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
       { role: "assistant", content: [{ type: "tool-call", toolCallId: `${index}`, toolName: "searchWeb", input: { index } }] },
       { role: "tool", content: [{ type: "tool-result", toolCallId: `${index}`, toolName: "searchWeb", output: { type: "text", value } }] },
     ];
-    const page = "क".repeat(17_000);
+    const page = "7".repeat(17_000);
     replies = [replyWithText(["Done."])];
     const steps = Array.from({ length: 8 }, (_, index) => read(index, page)).flat();
 
@@ -295,6 +295,85 @@ describe("runAgent", { timeout: 10_000 }, () => {
     assert.equal(results.length, 8);
     assert.equal(results.at(-1)?.content.length, page.length);
     assert.ok(results.slice(0, -1).every(({ content }) => content.length < 2_100));
+  });
+
+  it("sends less when the provider says that it was too much, without a word to the user", async () => {
+    const tooLong = replyWithError(400, "Estimated prompt tokens (195000) + max_tokens (5) exceed the context window of 128000.");
+    replies = [tooLong, tooLong, replyWithText(["Yes."])];
+    const chat = Array.from({ length: 80 }, (_, index) => ({
+      role: index % 2 ? ("assistant" as const) : ("user" as const),
+      content: `${index} ${"word ".repeat(600)}`,
+    }));
+
+    const events = await collect(runAgent({ history: [...chat, ...question] }));
+
+    assert.deepEqual(events.map(({ type }) => type), ["text", "step", "finished"]);
+    const sent = requests.map(({ body }) => body.messages.length);
+    assert.ok(sent[2]! < sent[0]! / 2, String(sent));
+    assert.equal(requests[2]?.body.messages.at(-1)?.content, question[0]?.content);
+  });
+
+  describe("when the chat has filled the window", () => {
+    const long = Array.from({ length: 40 }, (_, index) => ({
+      role: index % 2 ? ("assistant" as const) : ("user" as const),
+      content: `${index} ${"word ".repeat(4_000)}`,
+    }));
+    const compactTo = (history: AgentInput["history"]) => {
+      const compact = mock.fn(async () => history);
+      return { compact, calls: () => compact.mock.callCount() };
+    };
+
+    it("goes on with a summary, before it asks the model", async () => {
+      replies = [replyWithText(["Yes."])];
+      const { compact, calls } = compactTo([{ role: "user", content: "The notes." }, ...question]);
+      const events = await collect(runAgent({ history: [...long, ...question], compact }));
+
+      assert.equal(calls(), 1);
+      assert.deepEqual(events.map(({ type }) => type), ["text", "step", "finished"]);
+      assert.deepEqual(requests[0]?.body.messages.slice(1).map(({ content }) => content), ["The notes.", question[0]?.content]);
+    });
+
+    it("does so in the middle of a reply too, and keeps what the reply has done", async () => {
+      replies = [replyWithText(["Yes."])];
+      const { compact, calls } = compactTo([{ role: "user", content: "The notes." }, ...question]);
+      const steps: AgentInput["history"] = [
+        { role: "assistant", content: [{ type: "tool-call", toolCallId: "1", toolName: "searchWeb", input: {} }] },
+        { role: "tool", content: [{ type: "tool-result", toolCallId: "1", toolName: "searchWeb", output: { type: "text", value: "7".repeat(40_000) } }] },
+      ];
+      await collect(runAgent({ history: [...long.slice(0, 20), ...question], progress: { steps, text: "" }, compact }));
+
+      assert.equal(calls(), 1);
+      assert.equal(requests[0]?.body.messages.at(-1)?.content.length, 40_000);
+    });
+
+    it("does so when only the provider sees that it is full", async () => {
+      replies = [replyWithError(400, "exceed the context window of 128000"), replyWithText(["Yes."])];
+      const { compact, calls } = compactTo(question);
+      const events = await collect(runAgent({ history: [...long.slice(0, 4), ...question], compact }));
+
+      assert.equal(calls(), 1);
+      assert.equal(events.at(-1)?.type, "finished");
+    });
+
+    it("leaves a chat that fits alone, and asks for a summary only once", async () => {
+      replies = [replyWithText(["Yes."]), replyWithText(["Yes."])];
+      const { compact, calls } = compactTo([...long, ...question]);
+      await collect(runAgent({ history: [...long.slice(0, 4), ...question], compact }));
+      assert.equal(calls(), 0);
+      const events = await collect(runAgent({ history: [...long, ...question], compact }));
+      assert.equal(calls(), 1);
+      assert.equal(events.at(-1)?.type, "finished");
+      assert.ok((requests[1]?.body.messages.length ?? 0) < long.length);
+    });
+  });
+
+  it("gives up when even a short chat is too much", async () => {
+    replies = Array.from({ length: 9 }, () => replyWithError(400, "This model's maximum context length is 100 tokens."));
+
+    const events = await collect(runAgent({ history: question }));
+
+    assert.equal(events.at(-1)?.type, "failed");
+    assert.ok(requests.length <= 5, String(requests.length));
   });
 
   it("lets replies go first when the background has used its share of the minute", async () => {

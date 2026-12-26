@@ -1,4 +1,4 @@
-import type { ModelMessage } from "ai";
+import { extractSummary, type ModelMessage } from "ai";
 
 import {
   type AgentInput,
@@ -56,7 +56,7 @@ export function reportsIn(steps: ModelMessage[]): ModelMessage[] {
 /**
  * What the writer needs to write the answer, or to go on with it. Null for a reply without reports,
  * which Dolphin writes. `history` is the chat up to the request. The writer gets it as words: with tool
- * calls in front of it, the model writes some of its own into the answer.
+ * calls in front of it, the model writes some of its own into the answer. It needs no notes of the old chat.
  */
 export function toWriterInput(
   history: ModelMessage[],
@@ -64,7 +64,7 @@ export function toWriterInput(
 ): Pick<AgentInput, "role" | "history" | "progress"> | null {
   const [reports] = reportsIn(steps);
   if (!reports) return null;
-  const chat = history.flatMap(({ role, content }) => {
+  const chat = extractSummary(history).messages.flatMap(({ role, content }) => {
     const said = role === "user" ? content : textOf({ role, content } as ModelMessage);
     const who = role === "user" ? "User" : "Dolphin";
     return typeof said === "string" && said ? [`${who}: ${said.slice(0, LONGEST_MESSAGE)}`] : [];

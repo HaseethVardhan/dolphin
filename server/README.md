@@ -48,6 +48,8 @@ What the runtime does about trouble:
 | The model asks for the same thing three times in a row, or uses tools in 60 steps | It has to answer with what it has. |
 | The model writes a tool call into its text | It is taken out. |
 | The provider cuts a long answer short | The model is asked to go on. |
+| The chat and what the tools found are too much for the model | The caller's `compact` gives a shorter chat, once. Without it, or when that is not enough, earlier results are shortened first, then the oldest messages left out, then the latest results shortened. The summary and the question always stay. |
+| The provider says it was too much all the same | The same, and then it is sent again with half, up to three times. Tokens are only estimated. |
 | A tool fails or takes over 60 seconds | The model is told, and can try something else. |
 | The setup is wrong or the provider refuses | The run fails at once. |
 
@@ -99,7 +101,32 @@ Pausing, stopping and taking over change the database first. The run that lost i
 
 A database connection that says nothing for 10 seconds is closed and replaced (`src/prisma/silent-connections.ts`).
 
-The model sees the newest part of the chat that fits in about 48,000 tokens. Everything older stays saved.
+### Long chats
+
+The model reads the whole chat, word for word, until its window is nearly full. Then everything but the last few messages becomes a short summary, and the chat goes on from there. The user sees none of this: the app still has every message, and no request returns the summary.
+
+```
+before   [ every message, word for word ..................................... ]  + the question
+after    [ your notes of the chat ]  [ the last few messages, word for word ]    + the question
+           chat_summaries: text, up_to    chat_messages after up_to
+```
+
+| How full the window is | What happens |
+| --- | --- |
+| Under 75% | Nothing. The chat only grows at its end, so the provider reads nearly all of it from its cache. |
+| 75% | The summary is written behind the replies. It takes 20 to 60 seconds, and nobody waits for it. |
+| 90%, before or in the middle of a reply, or the provider says it is too much | The reply waits for the summary, at most 90 seconds, and goes on with it. This happens when a lot is added at once, or in a chat from before there were summaries. |
+
+- `LLM_CONTEXT_WINDOW` says how much the model can read. All limits are shares of it (`runtime/context-window.ts`, `chat/summary.ts`), so another model needs only that setting.
+- Sarvam refuses a request by a count of its own, a token for every 4 bytes, before it counts the real ones. For Hindi that is about twice too high, so a chat in Hindi is full at about 50,000 real tokens. `estimateTokens` counts the same way, and the real count of the last reply is looked at too.
+- Why so late: Sarvam still found every fact in 105,000 tokens, and what it has in its cache costs a fortieth. A summary always loses something, so there should be few. Codex, Cursor, Grok Build and OpenCode do it at 85% or later too.
+- The last 1/16 of the window stays word for word, so that "make it shorter" still has something to refer to. The last question and its answer always stay.
+- Each summary is written from the one before and what came next, so `chat_summaries` has one row for each user. A chat longer than the window takes several rounds.
+- When the model does not take it, half of it is tried, and then a quarter. After that the chat is left alone for 5 minutes, and replies go without the oldest messages.
+- If the server stops, nothing is saved and a later reply starts it again. When two servers do the same, the first one to save wins.
+- The messages themselves are never changed or deleted. To have a summary written anew, delete its row.
+- Links that were not in the chat are taken out of it, as in answers. It is sent as a message and not as instructions, because web pages have had a say in it.
+- To check it: `npm run eval:compaction` fills the window twice with the real model and asks for facts and rules from the start. With `--print` it shows the summaries.
 
 ## Longer work
 

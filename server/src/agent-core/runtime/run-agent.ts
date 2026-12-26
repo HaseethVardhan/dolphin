@@ -16,10 +16,11 @@ import { agentTools, isHidden, READING_TOOLS, type ToolName } from "../tools/ind
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
 import { createWebAccess } from "../tools/web-access.ts";
 import type { WorkDesk } from "../tools/work.ts";
+import { contextRoom } from "./context-window.ts";
 import { CONTINUE_INSTRUCTION, withoutLastWord } from "./continuation.ts";
-import { AgentError, classifyFailure, errorMessage } from "./failure.ts";
+import { AgentError, classifyFailure, errorMessage, isTooLong } from "./failure.ts";
 import { instructionsFor, type PromptRole } from "./instructions.ts";
-import { fitToolResults, shortenToolResults, textOf, withoutToolSyntax } from "./messages.ts";
+import { estimateTokens, fitContext, shortenToolResults, textOf, withoutToolSyntax } from "./messages.ts";
 import { advance } from "./progress.ts";
 import type { AgentEvent, AgentInput, AgentLimits, ReplyProgress } from "./types.ts";
 
@@ -30,8 +31,12 @@ const DEFAULT_LIMITS: AgentLimits = {
   toolMs: 60_000,
 };
 const MAX_TOOL_OUTPUT = 20_000;
-/** The model reads at most 128,000 tokens, and needs some of that to think and to answer. */
-const FIT = { mostTokens: 96_000, length: 2_000 };
+/** When the provider still says it is too much after this many times, it is not the length that is wrong. */
+const MOST_HALVINGS = 3;
+/** These get all they need in their first message. */
+const ROLES_WITHOUT_TOOLS: PromptRole[] = ["writer", "starter", "summarizer"];
+/** Everything that these may link is in what they were given. */
+const ROLES_WITH_KNOWN_LINKS: PromptRole[] = ["writer", "summarizer"];
 /** No work needs this many. Without an end, a model that is stuck would ask for tools for good. */
 const MOST_TOOL_STEPS = 60;
 /** Steps with the same calls that show that it goes in circles. */
@@ -44,10 +49,11 @@ const ALL_TOOLS = Object.keys(agentTools) as ToolName[];
  * another run needs to go on from there.
  */
 export async function* runAgent({
-  history,
+  history: firstHistory,
   progress: startingPoint = { steps: [], text: "" },
   signal,
   limits,
+  compact,
   ...input
 }: AgentInput): AsyncGenerator<AgentEvent, void, undefined> {
   const { attempts, retryDelayMs, ...timeouts } = { ...DEFAULT_LIMITS, ...limits };
@@ -55,6 +61,10 @@ export async function* runAgent({
   const runSignal = signal ? AbortSignal.any([signal, run.signal]) : run.signal;
   let progress = startingPoint;
   let attempt = 1;
+  let history = firstHistory;
+  let canCompact = compact !== undefined;
+  let mostTokens = contextRoom();
+  let halvings = 0;
 
   try {
     while (true) {
@@ -67,12 +77,17 @@ export async function* runAgent({
         if (toolCallsIn(progress.steps).length >= MOST_TOOL_STEPS + SAME_STEPS) {
           throw new AgentError("empty", "The model asks for tools without end", { isRetryable: false });
         }
+        if (canCompact && compact && estimateTokens([...history, ...progress.steps]) > mostTokens) {
+          canCompact = false;
+          history = await compact();
+        }
         await takeTurn(input.isBackground ?? false, runSignal);
         const events = streamStep({
           ...input,
           mustAnswer: isStuck(progress.steps),
           history,
           progress,
+          mostTokens,
           ...(handover === "unsaid" && {
             role: "starter",
             desk: undefined,
@@ -103,6 +118,17 @@ export async function* runAgent({
         }
       } catch (error) {
         runSignal.throwIfAborted();
+        // Tokens can only be estimated, so the provider has the last word on what fits.
+        if (isTooLong(error) && canCompact && compact) {
+          canCompact = false;
+          history = await compact();
+          continue;
+        }
+        if (isTooLong(error) && halvings < MOST_HALVINGS) {
+          halvings += 1;
+          mostTokens = Math.min(mostTokens, estimateTokens([...history, ...progress.steps])) / 2;
+          continue;
+        }
         const { isRetryable, retryAfterMs, ...failure } = classifyFailure(error);
         if (!isRetryable || attempt >= attempts) {
           yield { type: "failed", failure };
@@ -191,6 +217,8 @@ interface StepInput
   /** It has done all that it may, and now has to say something. */
   mustAnswer: boolean;
   progress: ReplyProgress;
+  /** How much of the chat and of what the tools found is sent. */
+  mostTokens: number;
   signal: AbortSignal;
 }
 
@@ -210,6 +238,7 @@ async function* streamStep({
   desk: openDesk,
   mustAnswer,
   wrapUpAt,
+  mostTokens,
   signal,
   modelSilenceMs,
   toolMs,
@@ -220,20 +249,24 @@ async function* streamStep({
   const result = streamText({
     model: resolveModel(),
     instructions: instructionsFor(role, new Date(), await desk?.describe()),
-    messages: [
-      ...fitToolResults([...history, ...steps], FIT),
-      ...(textToContinue
-        ? [
-            { role: "assistant" as const, content: textToContinue },
-            { role: "user" as const, content: CONTINUE_INSTRUCTION },
-          ]
-        : []),
-    ],
+    messages: fitContext(
+      history,
+      [
+        ...steps,
+        ...(textToContinue
+          ? [
+              { role: "assistant" as const, content: textToContinue },
+              { role: "user" as const, content: CONTINUE_INSTRUCTION },
+            ]
+          : []),
+      ],
+      mostTokens,
+    ),
     tools: agentTools,
     // Sarvam goes on calling tools when it has used some before. Without any on offer, it writes the
     // calls into its answer, so it always keeps the one that does no harm.
     activeTools:
-      role === "writer" || role === "starter" ? [] : mustAnswer ? ["getCurrentTime"] : desk ? ALL_TOOLS : READING_TOOLS,
+      ROLES_WITHOUT_TOOLS.includes(role) ? [] : mustAnswer ? ["getCurrentTime"] : desk ? ALL_TOOLS : READING_TOOLS,
     toolsContext: {
       searchWeb: webAccess,
       readWebPages: webAccess,
@@ -314,8 +347,7 @@ async function* streamStep({
     throw new AgentError("unavailable", "The model was cut off while it asked for a tool");
   }
   const written = withoutToolSyntax(text);
-  // Everything the writer may link is in what it was given.
-  const isWhole = role === "writer" && finishReason !== "length";
+  const isWhole = ROLES_WITH_KNOWN_LINKS.includes(role) && finishReason !== "length";
   const clean = isWhole ? withoutUnknownLinks(written, history) : written;
   if (clean !== text) {
     text = clean;

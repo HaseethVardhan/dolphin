@@ -1,3 +1,4 @@
+export { contextWindow, isNearlyFull } from "./runtime/context-window.ts";
 export { estimateTokens, shortenToolResults, textOf } from "./runtime/messages.ts";
 export { advance } from "./runtime/progress.ts";
 export { runAgent } from "./runtime/run-agent.ts";

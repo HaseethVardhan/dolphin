@@ -5,9 +5,10 @@ import { PrismaService } from "../prisma.service.ts";
 import { ChatController } from "./chat.controller.ts";
 import { ChatService } from "./chat.service.ts";
 import { ChatStore } from "./chat.store.ts";
+import { CompactionService } from "./compaction.service.ts";
 
 @Module({
   controllers: [ChatController],
-  providers: [ChatService, ChatStore, JobService, JobStore, PrismaService],
+  providers: [ChatService, ChatStore, CompactionService, JobService, JobStore, PrismaService],
 })
 export class ChatModule {}
