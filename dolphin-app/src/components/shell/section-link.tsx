@@ -9,7 +9,7 @@ interface SectionLinkProps extends Omit<
   ComponentProps<typeof Press>,
   'accessibilityRole' | 'onPress'
 > {
-  href: Section['href'] | '/settings';
+  href: Section['href'];
   isCurrent: boolean;
   onNavigate?: () => void;
 }

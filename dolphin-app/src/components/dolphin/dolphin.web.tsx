@@ -1,17 +1,18 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useReducedMotion } from 'react-native-reanimated';
 
-import { COLUMNS, DOT_SIZES, drawDolphin, REST, ROWS } from '@/components/dolphin/body';
+import { DOT_SIZES, drawDolphin, gridOf, heightOf, REST } from '@/components/dolphin/body';
 import type { DolphinProps } from '@/components/dolphin/dolphin';
 import { createSwimmer, startTrick, swim } from '@/components/dolphin/swim';
 import { usePreference } from '@/lib/preferences';
 
-const STILL = drawDolphin(REST);
 const FRAME_MS = 1000 / 30;
 /** A longer gap means that the page was hidden, and Dolphin goes on from where it was. */
 const LONGEST_STEP_MS = 50;
 
-export function Dolphin({ width, mood, tricks }: DolphinProps) {
+export function Dolphin({ width, dot, mood, tricks }: DolphinProps) {
+  const { columns, rows } = gridOf(dot);
+  const still = useMemo(() => drawDolphin(REST, [], dot), [dot]);
   const pathsRef = useRef<(SVGPathElement | null)[]>([]);
   const swimmerRef = useRef(createSwimmer());
   const moodRef = useRef(mood);
@@ -30,7 +31,7 @@ export function Dolphin({ width, mood, tricks }: DolphinProps) {
   useEffect(() => {
     const show = (dots: string[]) =>
       dots.forEach((dots, index) => pathsRef.current[index]?.setAttribute('d', dots));
-    if (isStill) return show(STILL);
+    if (isStill) return show(still);
 
     let last = performance.now();
     let request = requestAnimationFrame(function move(now) {
@@ -40,18 +41,18 @@ export function Dolphin({ width, mood, tricks }: DolphinProps) {
       const swimmer = swimmerRef.current;
       const seconds = Math.min(now - last, LONGEST_STEP_MS) / 1000;
       last = now;
-      show(drawDolphin(swim(swimmer, seconds, moodRef.current), swimmer.drops));
+      show(drawDolphin(swim(swimmer, seconds, moodRef.current), swimmer.drops, dot));
     });
     return () => cancelAnimationFrame(request);
-  }, [isStill]);
+  }, [dot, isStill, still]);
 
   return (
     <svg
       aria-hidden="true"
       className="text-foreground"
       fill="none"
-      height={(width * ROWS) / COLUMNS}
-      viewBox={`0 0 ${COLUMNS} ${ROWS}`}
+      height={heightOf(width, dot)}
+      viewBox={`0 0 ${columns} ${rows}`}
       width={width}>
       {DOT_SIZES.map((size, index) => (
         <path
@@ -59,7 +60,7 @@ export function Dolphin({ width, mood, tricks }: DolphinProps) {
           ref={(path) => {
             pathsRef.current[index] = path;
           }}
-          d={STILL[index]}
+          d={still[index]}
           stroke="currentColor"
           strokeLinecap="round"
           strokeWidth={size}

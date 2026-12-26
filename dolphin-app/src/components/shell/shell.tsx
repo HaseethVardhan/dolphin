@@ -20,9 +20,10 @@ import { setPreference, usePreference } from '@/lib/preferences';
 
 /** Below this the menu takes the whole screen. */
 const COMPACT = 768;
-/** From here the card fits beside the chat. */
+/** From here the menu fits beside the chat, which is 768 wide, and never lies over it. */
 const ROOMY = 1210;
-const DRAG_START = 14;
+/** Less than the 10px after which iOS gives the finger to the list. */
+const DRAG_START = 8;
 /** A faster swipe opens or closes the menu wherever it is let go. */
 const FLICK = 500;
 const SLIDE = { duration: 440, easing: Easing.bezier(0.32, 0.72, 0, 1) };
@@ -30,6 +31,11 @@ const SLIDE = { duration: 440, easing: Easing.bezier(0.32, 0.72, 0, 1) };
 const HAS_TOUCH =
   Platform.OS !== 'web' ||
   (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
+
+/** `Keyboard` itself cannot go to the thread where a drag runs, but a function can be called back. */
+function dismissKeyboard() {
+  Keyboard.dismiss();
+}
 
 /** What stands around every screen: Dolphin at the top, and the menu on the left. */
 export function Shell({ children }: { children: ReactNode }) {
@@ -49,7 +55,7 @@ export function Shell({ children }: { children: ReactNode }) {
   function setIsOpen(next: boolean) {
     if (isRoomy) return setPreference('isMenuOpen', next);
     if (isCompact) {
-      if (next) Keyboard.dismiss();
+      if (next) dismissKeyboard();
       progress.set(withTiming(next ? 1 : 0, SLIDE));
     }
     setIsOpenForNow(next);
@@ -62,7 +68,7 @@ export function Shell({ children }: { children: ReactNode }) {
     failOffsetY: [-DRAG_START, DRAG_START],
     onActivate: () => {
       progressAtStart.set(progress.get());
-      scheduleOnRN(Keyboard.dismiss);
+      scheduleOnRN(dismissKeyboard);
     },
     onUpdate: ({ translationX }) => {
       const dragged = progressAtStart.get() + translationX / width;

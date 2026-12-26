@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Platform, useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCSSVariable } from 'uniwind';
 
-import { ROWS, COLUMNS } from '@/components/dolphin/body';
+import { heightOf } from '@/components/dolphin/body';
 import { Dolphin } from '@/components/dolphin/dolphin';
+import { Fade } from '@/components/ui/fade';
 import { Press } from '@/components/ui/motion';
 import { cn, FOCUS_RING } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
@@ -14,10 +14,14 @@ const LABEL_HEIGHT = 24;
 /** The name stands where the water would be, so Dolphin dives in behind it. */
 const OVERLAP = 12;
 
+/** A phone is held closer but shows everything smaller, so there Dolphin is bigger and bolder. */
+const ON_PHONE = { width: 120, dot: 1.3 };
+const ON_DESK = { width: 104, dot: 1 };
+
 function useDolphinSize() {
   const { width, height } = useWindowDimensions();
-  const dolphinWidth = width >= 768 && height >= 600 ? 104 : 92;
-  return { width: dolphinWidth, height: Math.round((dolphinWidth * ROWS) / COLUMNS) };
+  const size = Math.min(width, height) < 600 ? ON_PHONE : ON_DESK;
+  return { ...size, height: Math.round(heightOf(size.width, size.dot)) };
 }
 
 /** How much room to leave at the top of a screen, so that nothing starts behind Dolphin. */
@@ -36,7 +40,12 @@ export function DolphinStage() {
 
   return (
     <View className="absolute inset-x-0 top-0 z-20 items-center" pointerEvents="box-none">
-      <Fade height={stageHeight + 20} />
+      <Fade
+        to="top"
+        solid={58}
+        className="absolute inset-x-0 top-0"
+        style={{ height: stageHeight + 20 }}
+      />
       <View style={{ paddingTop: insets.top + 2 }}>
         <Press
           accessibilityHint="Does a trick"
@@ -46,7 +55,7 @@ export function DolphinStage() {
           pressedScale={0.96}
           className={cn('rounded-3xl', FOCUS_RING)}
           surfaceClassName="items-center">
-          <Dolphin width={size.width} mood={mood} tricks={tricks} />
+          <Dolphin width={size.width} dot={size.dot} mood={mood} tricks={tricks} />
           <View
             className="justify-center rounded-full border border-border bg-card px-3"
             style={{ height: LABEL_HEIGHT, marginTop: -OVERLAP }}>
@@ -55,21 +64,5 @@ export function DolphinStage() {
         </Press>
       </View>
     </View>
-  );
-}
-
-function Fade({ height }: { height: number }) {
-  const background = String(useCSSVariable('--color-background'));
-  const [from, to] =
-    Platform.OS === 'web'
-      ? ['var(--color-background)', 'transparent']
-      : [background, `${background}00`];
-
-  return (
-    <View
-      className="absolute inset-x-0 top-0"
-      pointerEvents="none"
-      style={{ height, backgroundImage: `linear-gradient(to bottom, ${from} 58%, ${to})` }}
-    />
   );
 }

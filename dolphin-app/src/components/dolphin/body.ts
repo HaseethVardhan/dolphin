@@ -1,11 +1,11 @@
-/** The grid of dots that Dolphin is drawn on. */
+/** The space that Dolphin moves in. Poses are measured in it, whatever the size of the dots. */
 export const COLUMNS = 44;
 export const ROWS = 34;
 /** Dots come in this many sizes, and each size is one path. */
 export const DOT_SIZES = [0.18, 0.34, 0.5, 0.64, 0.76, 0.86];
 
 export interface Pose {
-  /** The middle of the body, in dots. */
+  /** The middle of the body. */
   x: number;
   y: number;
   length: number;
@@ -57,6 +57,18 @@ const BELLY = [
 ];
 const EYE = { along: 0.205, up: 0.03 };
 
+/** How many dots fit in the space, across and down. */
+export function gridOf(dot: number): { columns: number; rows: number } {
+  'worklet';
+  return { columns: Math.round(COLUMNS / dot), rows: Math.round(ROWS / dot) };
+}
+
+/** How high Dolphin is when it is this wide. */
+export function heightOf(width: number, dot: number): number {
+  const { columns, rows } = gridOf(dot);
+  return (width * rows) / columns;
+}
+
 function thickness(profile: number[][], along: number): number {
   'worklet';
   for (let index = 1; index < profile.length; index++) {
@@ -72,13 +84,16 @@ function thickness(profile: number[][], along: number): number {
 
 /**
  * Draws a pose as one SVG path for each size of dot. The body is a bent spine with flesh around it:
- * points all over it fall on the grid, and the more of them a cell catches, the bigger its dot.
+ * points all over it fall on a grid, and the more of them a cell catches, the bigger its dot.
+ *
+ * `dot` is how much of the space one dot stands for. Larger dots make a coarser, bolder Dolphin.
  */
-export function drawDolphin(pose: Pose, drops: Drop[] = []): string[] {
+export function drawDolphin(pose: Pose, drops: Drop[] = [], dot = 1): string[] {
   'worklet';
   const { length } = pose;
-  const amount = new Array<number>(COLUMNS * ROWS).fill(0);
-  const light = new Array<number>(COLUMNS * ROWS).fill(0);
+  const { columns, rows } = gridOf(dot);
+  const amount = new Array<number>(columns * rows).fill(0);
+  const light = new Array<number>(columns * rows).fill(0);
   const spineX: number[] = [];
   const spineY: number[] = [];
   const cosines: number[] = [];
@@ -108,17 +123,17 @@ export function drawDolphin(pose: Pose, drops: Drop[] = []): string[] {
   function cellAt(index: number, up: number, back: number): number {
     const pointX = spineX[index] + sines[index] * up - cosines[index] * back;
     const pointY = spineY[index] - cosines[index] * up - sines[index] * back;
-    const column = Math.floor(pose.x + (pointX - middleX) * pose.facing);
-    const row = Math.floor(pose.y + pointY - middleY);
-    const isOnGrid = column >= 0 && row >= 0 && column < COLUMNS && row < ROWS;
-    return isOnGrid ? row * COLUMNS + column : -1;
+    const column = Math.floor((pose.x + (pointX - middleX) * pose.facing) / dot);
+    const row = Math.floor((pose.y + pointY - middleY) / dot);
+    const isOnGrid = column >= 0 && row >= 0 && column < columns && row < rows;
+    return isOnGrid ? row * columns + column : -1;
   }
 
   function put(index: number, up: number, back: number, weight: number, shade: number) {
     const cell = cellAt(index, up, back);
     if (cell >= 0) {
-      amount[cell] += weight;
-      light[cell] += weight * shade;
+      amount[cell] += weight / (dot * dot);
+      light[cell] += (weight * shade) / (dot * dot);
     }
   }
 
@@ -169,13 +184,13 @@ export function drawDolphin(pose: Pose, drops: Drop[] = []): string[] {
     const size = Math.sqrt(Math.min(1, amount[cell])) * (light[cell] / amount[cell]);
     const path = Math.min(DOT_SIZES.length - 1, Math.floor(size * DOT_SIZES.length));
     // A line without length has round ends only, which makes a dot.
-    paths[path] += `M${cell % COLUMNS}.5 ${Math.floor(cell / COLUMNS)}.5h.01`;
+    paths[path] += `M${cell % columns}.5 ${Math.floor(cell / columns)}.5h.01`;
   }
   for (const drop of drops) {
-    const column = Math.floor(drop.x);
-    const row = Math.floor(drop.y);
-    if (column < 0 || row < 0 || column >= COLUMNS || row >= ROWS) continue;
-    if (amount[row * COLUMNS + column] >= 0.12) continue;
+    const column = Math.floor(drop.x / dot);
+    const row = Math.floor(drop.y / dot);
+    if (column < 0 || row < 0 || column >= columns || row >= rows) continue;
+    if (amount[row * columns + column] >= 0.12) continue;
     const path = Math.min(DOT_SIZES.length - 1, Math.floor(drop.size * DOT_SIZES.length));
     paths[path] += `M${column}.5 ${row}.5h.01`;
   }

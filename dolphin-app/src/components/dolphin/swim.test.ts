@@ -3,17 +3,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { COLUMNS, DOT_SIZES, drawDolphin, REST, ROWS } from '@/components/dolphin/body';
+import { DOT_SIZES, drawDolphin, gridOf, REST } from '@/components/dolphin/body';
 import { createSwimmer, type Mood, startTrick, swim } from '@/components/dolphin/swim';
 
 const FRAME = 1 / 30;
 const DOT = /^M(\d+)\.5 (\d+)\.5h\.01$/;
 
-function countDots(paths: string[]): number {
+function countDots(paths: string[], dot = 1): number {
+  const { columns, rows } = gridOf(dot);
   const dots = paths.join('').match(/M[^M]+/g) ?? [];
-  for (const dot of dots) {
-    const [, column, row] = DOT.exec(dot) ?? assert.fail(`not a dot: ${dot}`);
-    assert.ok(Number(column) < COLUMNS && Number(row) < ROWS, `off the grid: ${dot}`);
+  for (const mark of dots) {
+    const [, column, row] = DOT.exec(mark) ?? assert.fail(`not a dot: ${mark}`);
+    assert.ok(Number(column) < columns && Number(row) < rows, `off the grid: ${mark}`);
   }
   return dots.length;
 }
@@ -28,7 +29,8 @@ describe('Dolphin', () => {
     it(`stays on the grid while ${mood}, and never piles up drops`, () => {
       const swimmer = createSwimmer();
       for (let frame = 0; frame < 1800; frame++) {
-        countDots(drawDolphin(swim(swimmer, FRAME, mood), swimmer.drops));
+        const pose = swim(swimmer, FRAME, mood);
+        for (const dot of [1, 1.3]) countDots(drawDolphin(pose, swimmer.drops, dot), dot);
         assert.ok(swimmer.drops.length < 60);
       }
     });

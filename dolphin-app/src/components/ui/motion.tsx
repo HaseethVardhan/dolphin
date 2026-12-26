@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { Pressable, type PressableProps, View } from 'react-native';
+import { Pressable, type PressableProps, View, type ViewStyle } from 'react-native';
 import Animated, { cubicBezier, linear, useReducedMotion } from 'react-native-reanimated';
 
 import { cn } from '@/components/ui/styles';
@@ -7,7 +7,7 @@ import { cn } from '@/components/ui/styles';
 export const EASE_OUT = cubicBezier(0.22, 1, 0.36, 1);
 /** For something that slides or grows a long way. */
 export const EASE_DRAWER = cubicBezier(0.32, 0.72, 0, 1);
-const SPRING = linear(
+export const SPRING = linear(
   0, 0.052, 0.172, 0.32, 0.47, 0.607, 0.723, 0.817, 0.888, 0.939, 0.975, 0.998, 1.011, 1.018, 1.02,
   1.019, 1.017, 1.014, 1.011, 1.008, 1.006, 1.004, 1.002, 1,
 );
@@ -25,31 +25,21 @@ interface AppearProps {
   className?: string;
   delay?: number;
   distance?: number;
-  /** Grows out of its top right corner, for something that opens from a button there. */
-  isPopover?: boolean;
 }
 
 /** Rises into place once, when it is first shown. */
-export function Appear({
-  children,
-  className,
-  delay = 0,
-  distance = 8,
-  isPopover = false,
-}: AppearProps) {
+export function Appear({ children, className, delay = 0, distance = 8 }: AppearProps) {
   const isMotionReduced = useReducedMotion();
-  const start = isPopover ? { scale: 0.96 } : { translateY: distance };
 
   return (
     <Animated.View
       style={
         !isMotionReduced && {
-          animationName: { from: { opacity: 0, transform: [start] } },
-          animationDuration: isPopover ? '180ms' : '420ms',
+          animationName: { from: { opacity: 0, transform: [{ translateY: distance }] } },
+          animationDuration: '420ms',
           animationDelay: `${delay}ms`,
           animationFillMode: 'backwards',
           animationTimingFunction: EASE_OUT,
-          transformOrigin: isPopover ? 'top right' : 'center',
         }
       }>
       <View className={className}>{children}</View>
@@ -106,12 +96,55 @@ export function Reveal({ children }: { children: ReactNode }) {
   );
 }
 
+interface LiquidPillProps {
+  /** Which of the places it stands at, to know which way it goes. */
+  index: number;
+  axis: 'x' | 'y';
+  /** How far it is from both ends of its track. */
+  start: number | `${number}%`;
+  end: number | `${number}%`;
+  children: ReactNode;
+}
+
+/**
+ * Marks one place in a row, and flows to the next: the edge in front goes first and the one behind
+ * catches up, so it stretches on the way.
+ */
+export function LiquidPill({ index, axis, start, end, children }: LiquidPillProps) {
+  const isMotionReduced = useReducedMotion();
+  const [lastIndex, setLastIndex] = useState(index);
+  const [isForward, setIsForward] = useState(true);
+  if (index !== lastIndex) {
+    setLastIndex(index);
+    setIsForward(index > lastIndex);
+  }
+  const across = axis === 'x' ? { top: 0, bottom: 0 } : { left: 0, right: 0 };
+  const along = axis === 'x' ? { left: start, right: end } : { top: start, bottom: end };
+
+  return (
+    <Animated.View
+      style={[
+        { position: 'absolute' },
+        across,
+        along,
+        !isMotionReduced && {
+          transitionProperty: axis === 'x' ? ['left', 'right'] : ['top', 'bottom'],
+          transitionDuration: isForward ? ['460ms', '240ms'] : ['240ms', '460ms'],
+          transitionTimingFunction: isForward ? [SPRING, EASE_OUT] : [EASE_OUT, SPRING],
+        },
+      ]}>
+      {children}
+    </Animated.View>
+  );
+}
+
 interface PressProps extends Omit<PressableProps, 'children' | 'className' | 'style'> {
   children: ReactNode;
   /** Layout, corners and the focus ring. */
   className?: string;
   /** What is seen, and what moves. */
   surfaceClassName?: string;
+  surfaceStyle?: ViewStyle;
   pressedScale?: number;
 }
 
@@ -120,6 +153,7 @@ export function Press({
   children,
   className,
   surfaceClassName,
+  surfaceStyle,
   pressedScale = 0.975,
   ...props
 }: PressProps) {
@@ -137,7 +171,9 @@ export function Press({
               transitionTimingFunction: pressed ? EASE_OUT : SPRING,
             }
           }>
-          <View className={cn(surfaceClassName, pressed && 'opacity-90')}>{children}</View>
+          <View className={cn(surfaceClassName, pressed && 'opacity-90')} style={surfaceStyle}>
+            {children}
+          </View>
         </Animated.View>
       )}
     </Pressable>
