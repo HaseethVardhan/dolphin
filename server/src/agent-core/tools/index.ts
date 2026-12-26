@@ -1,13 +1,21 @@
 import type { ToolSet } from "ai";
 
+import { forget, forgetSubjectOf } from "./forget.ts";
 import { getCurrentTime, placeOf } from "./get-current-time.ts";
 import { readWebPages, sitesOf } from "./read-web-pages.ts";
+import { remember, rememberSubjectOf } from "./remember.ts";
+import { searchMemory, searchMemorySubjectOf } from "./search-memory.ts";
 import { queryOf, searchWeb } from "./search-web.ts";
+import { updateReminder, updateReminderSubjectOf } from "./update-reminder.ts";
 
 export const agentTools = {
   getCurrentTime,
   searchWeb,
   readWebPages,
+  remember,
+  search_memory: searchMemory,
+  forget,
+  update_reminder: updateReminder,
 } satisfies ToolSet;
 
 /**
@@ -18,6 +26,10 @@ const SUBJECTS: Record<keyof typeof agentTools, (input: Record<string, unknown>)
   getCurrentTime: placeOf,
   searchWeb: queryOf,
   readWebPages: sitesOf,
+  remember: rememberSubjectOf,
+  search_memory: searchMemorySubjectOf,
+  forget: forgetSubjectOf,
+  update_reminder: updateReminderSubjectOf,
 };
 
 /** The input is what the model wrote, so it can be anything. */

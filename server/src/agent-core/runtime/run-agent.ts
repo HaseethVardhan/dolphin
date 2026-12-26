@@ -12,6 +12,7 @@ import {
 
 import { resolveModel } from "../providers/resolve-model.ts";
 import { agentTools } from "../tools/index.ts";
+import type { MemoryAccess } from "../tools/memory-access.ts";
 import { createWebAccess } from "../tools/web-access.ts";
 import { CONTINUE_INSTRUCTION, withoutLastWord } from "./continuation.ts";
 import { AgentError, classifyFailure, errorMessage } from "./failure.ts";
@@ -37,6 +38,9 @@ export async function* runAgent({
   history,
   progress: startingPoint = { steps: [], text: "" },
   userId,
+  timeZone,
+  memoryContext,
+  memoryAccess,
   signal,
   limits,
 }: AgentInput): AsyncGenerator<AgentEvent, void, undefined> {
@@ -49,7 +53,16 @@ export async function* runAgent({
   try {
     while (true) {
       try {
-        const events = streamStep({ history, progress, userId, signal: runSignal, ...timeouts });
+        const events = streamStep({
+          history,
+          progress,
+          userId,
+          timeZone,
+          memoryContext,
+          memoryAccess,
+          signal: runSignal,
+          ...timeouts,
+        });
         let next = await events.next();
         while (!next.done) {
           progress = advance(progress, next.value);
@@ -94,6 +107,9 @@ interface StepInput extends Pick<AgentLimits, "modelSilenceMs" | "toolMs"> {
   history: ModelMessage[];
   progress: ReplyProgress;
   userId: string | undefined;
+  timeZone: string | undefined;
+  memoryContext: string | undefined;
+  memoryAccess: MemoryAccess | undefined;
   signal: AbortSignal;
 }
 
@@ -109,15 +125,19 @@ async function* streamStep({
   history,
   progress: { steps, text: textBefore },
   userId,
+  timeZone,
+  memoryContext,
+  memoryAccess,
   signal,
   modelSilenceMs,
   toolMs,
 }: StepInput): AsyncGenerator<AgentEvent, StepResult, undefined> {
   const textToContinue = withoutLastWord(textBefore);
   const webAccess = createWebAccess(userId, steps);
+  const resolvedMemoryAccess: MemoryAccess = memoryAccess ?? unavailableMemoryAccess(userId, timeZone);
   const result = streamText({
     model: resolveModel(),
-    instructions: instructionsOn(new Date()),
+    instructions: instructionsOn(new Date(), { timeZone, memoryContext }),
     messages: [
       ...history,
       ...steps,
@@ -129,7 +149,14 @@ async function* streamStep({
         : []),
     ],
     tools: agentTools,
-    toolsContext: { searchWeb: webAccess, readWebPages: webAccess },
+    toolsContext: {
+      searchWeb: webAccess,
+      readWebPages: webAccess,
+      remember: resolvedMemoryAccess,
+      search_memory: resolvedMemoryAccess,
+      forget: resolvedMemoryAccess,
+      update_reminder: resolvedMemoryAccess,
+    },
     abortSignal: signal,
     // Tries are counted in `runAgent`, which can also go on from a half-written answer.
     maxRetries: 0,
@@ -229,4 +256,16 @@ function toStepMessages(messages: ModelMessage[], text: string): ModelMessage[] 
 /** Doubles each time, with up to half taken off at random so that runs do not all retry at once. */
 function backoff(firstDelayMs: number, attempt: number): number {
   return firstDelayMs * 2 ** (attempt - 1) * (1 - Math.random() / 2);
+}
+
+function unavailableMemoryAccess(userId: string | undefined, timeZone: string | undefined): MemoryAccess {
+  const unavailable = async () => ({ error: "Memory is not available in this session." });
+  return {
+    userId: userId ?? "",
+    timezone: timeZone ?? "Asia/Kolkata",
+    remember: unavailable,
+    searchMemory: unavailable,
+    forget: unavailable,
+    updateReminder: unavailable,
+  };
 }

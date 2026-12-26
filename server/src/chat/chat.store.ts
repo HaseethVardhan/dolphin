@@ -46,7 +46,17 @@ export class ChatStore {
   }
 
   async history({ userId, position }: MessageRow): Promise<MessageRow[]> {
-    return (await this.page(userId, { before: position, limit: MAX_HISTORY_ROWS })).rows;
+    const summary = await this.prisma.db.orm.public.ChatSummary.first({ userId });
+    const coveredUntil = summary?.coveredUntilPosition ?? null;
+
+    const rows = await visibleMessages(this.prisma.db, userId)
+      .where({ hiddenFromAi: false })
+      .where((m) => m.position.lt(position))
+      .with((messages) => coveredUntil !== null && messages.where((m) => m.position.gt(coveredUntil)))
+      .orderBy((m) => m.position.desc())
+      .limit(MAX_HISTORY_ROWS)
+      .all();
+    return rows.reverse();
   }
 
   find(userId: string, id: string): Promise<MessageRow | null> {

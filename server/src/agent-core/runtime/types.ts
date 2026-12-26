@@ -1,4 +1,5 @@
 import type { LanguageModelUsage, ModelMessage } from "ai";
+import type { MemoryAccess } from "../tools/memory-access.ts";
 
 /** How far a reply has got. Pass it back to `runAgent` to go on from there. */
 export interface ReplyProgress {
@@ -14,6 +15,12 @@ export interface AgentInput {
   progress?: ReplyProgress;
   /** Who the reply is for. */
   userId?: string;
+  /** User's IANA timezone (e.g. Asia/Kolkata). */
+  timeZone?: string;
+  /** Always-loaded memory text (pinned facts, rules, upcoming reminders, chat summary). */
+  memoryContext?: string;
+  /** Per-reply memory tool handlers. */
+  memoryAccess?: MemoryAccess;
   signal?: AbortSignal;
   limits?: Partial<AgentLimits>;
 }

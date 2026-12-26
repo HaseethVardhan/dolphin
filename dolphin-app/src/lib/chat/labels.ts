@@ -28,6 +28,38 @@ const TOOL_LABELS: Record<string, (subject: string | null) => StepLabels> = {
       failed: `Could not read ${pages}`,
     };
   },
+  remember: (subject) => {
+    const item = subject ? `“${subject}”` : 'that';
+    return {
+      running: `Saving ${item}`,
+      done: `Saved ${item}`,
+      failed: `Could not save ${item}`,
+    };
+  },
+  search_memory: (query) => {
+    const what = query ? `memory for “${query}”` : 'memory';
+    return {
+      running: `Checking ${what}`,
+      done: `Checked ${what}`,
+      failed: `Could not check ${what}`,
+    };
+  },
+  forget: (subject) => {
+    const what = subject ? `“${subject}”` : 'memory';
+    return {
+      running: `Forgetting ${what}`,
+      done: `Forgot ${what}`,
+      failed: `Could not forget ${what}`,
+    };
+  },
+  update_reminder: (action) => {
+    const what = action ? `reminder (${action})` : 'reminder';
+    return {
+      running: `Updating ${what}`,
+      done: `Updated ${what}`,
+      failed: `Could not update ${what}`,
+    };
+  },
 };
 const OTHER_TOOL: StepLabels = {
   running: 'Using a tool',

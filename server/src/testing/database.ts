@@ -11,6 +11,9 @@ export async function startTestDatabase(): Promise<{ stop: () => Promise<void> }
   const url = process.env.TEST_DATABASE_URL;
   const server = url ? null : await startPrismaDevServer({ name: `dolphin-test-${process.pid}` });
   process.env.DATABASE_URL = url ?? server?.database.prismaORMConnectionString;
-  await promisify(execFile)("npx", ["prisma", "db", "init"], { env: process.env });
+  await promisify(execFile)(process.platform === "win32" ? "npx.cmd" : "npx", ["prisma", "db", "init"], {
+    env: process.env,
+    shell: process.platform === "win32",
+  });
   return { stop: async () => server?.close() };
 }

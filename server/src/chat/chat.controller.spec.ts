@@ -141,7 +141,28 @@ describe("chat", { timeout: 60_000 }, () => {
     const model = await listen(async (incoming, response) => {
       let body = "";
       for await (const chunk of incoming) body += chunk;
-      modelRequests.push(JSON.parse(body));
+      const parsed = JSON.parse(body);
+      if (parsed.reasoning_effort === null) {
+        response.setHeader("content-type", "application/json");
+        response.end(
+          JSON.stringify({
+            id: "bg-1",
+            object: "chat.completion",
+            created: Math.floor(Date.now() / 1000),
+            model: parsed.model ?? "test-model",
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: '{"semantic":[],"procedural":[]}' },
+                finish_reason: "stop",
+              },
+            ],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          }),
+        );
+        return;
+      }
+      modelRequests.push(parsed);
       responses.shift()?.(response);
     });
     process.env.LLM_BASE_URL = model.url;

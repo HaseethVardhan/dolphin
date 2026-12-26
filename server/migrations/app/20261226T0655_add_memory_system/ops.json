@@ -1,0 +1,631 @@
+[
+  {
+    "id": "table.chat_summaries",
+    "label": "Create table \"chat_summaries\"",
+    "summary": "Creates table \"chat_summaries\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "chat_summaries"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"chat_summaries\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"chat_summaries\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"chat_summaries\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"chat_summaries\"",
+        "sql": "CREATE TABLE \"public\".\"chat_summaries\" (\n  \"covered_until_message_id\" uuid,\n  \"covered_until_position\" int8,\n  \"summary\" text DEFAULT '' NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"user_id\" uuid NOT NULL,\n  PRIMARY KEY (\"user_id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"chat_summaries\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"chat_summaries\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"chat_summaries\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.memories",
+    "label": "Create table \"memories\"",
+    "summary": "Creates table \"memories\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "memories"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"memories\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"memories\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"memories\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"memories\"",
+        "sql": "CREATE TABLE \"public\".\"memories\" (\n  \"content\" text NOT NULL,\n  \"created_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"data\" jsonb NOT NULL,\n  \"expires_at\" timestamptz(3),\n  \"id\" uuid NOT NULL,\n  \"importance\" int4 DEFAULT 3 NOT NULL,\n  \"pinned\" bool DEFAULT false NOT NULL,\n  \"replaces_id\" uuid,\n  \"source_message_ids\" text[] NOT NULL,\n  \"status\" text DEFAULT 'active' NOT NULL,\n  \"type\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"user_id\" uuid NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"memories_source_message_ids_elem_not_null_77d43e44\" CHECK (array_position(\"source_message_ids\", NULL) IS NULL),\n  CONSTRAINT \"memories_status_check_862c95be\" CHECK (\"status\" IN ('active', 'replaced')),\n  CONSTRAINT \"memories_type_check_be708955\" CHECK (\"type\" IN ('semantic', 'episodic', 'procedural', 'prospective'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"memories\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"memories\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"memories\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.push_tokens",
+    "label": "Create table \"push_tokens\"",
+    "summary": "Creates table \"push_tokens\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "push_tokens"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"push_tokens\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"push_tokens\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"push_tokens\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"push_tokens\"",
+        "sql": "CREATE TABLE \"public\".\"push_tokens\" (\n  \"created_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"platform\" text NOT NULL,\n  \"token\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"user_id\" uuid NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"push_tokens\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"push_tokens\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"push_tokens\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.reminders",
+    "label": "Create table \"reminders\"",
+    "summary": "Creates table \"reminders\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "reminders"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"reminders\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"reminders\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"reminders\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"reminders\"",
+        "sql": "CREATE TABLE \"public\".\"reminders\" (\n  \"created_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"due_at\" timestamptz(3),\n  \"kind\" text NOT NULL,\n  \"last_run_at\" timestamptz(3),\n  \"memory_id\" uuid NOT NULL,\n  \"needs_approval\" bool DEFAULT false NOT NULL,\n  \"repeat_rule\" text,\n  \"status\" text DEFAULT 'pending' NOT NULL,\n  \"trigger_type\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"user_id\" uuid NOT NULL,\n  PRIMARY KEY (\"memory_id\"),\n  CONSTRAINT \"reminders_kind_check_f1a03220\" CHECK (\"kind\" IN ('remind', 'task')),\n  CONSTRAINT \"reminders_status_check_f31b3888\" CHECK (\"status\" IN ('pending', 'waiting_approval', 'done', 'cancelled')),\n  CONSTRAINT \"reminders_trigger_type_check_8e3cb5a8\" CHECK (\"trigger_type\" IN ('time', 'topic'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"reminders\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"reminders\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"reminders\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.chat_messages.hidden_from_ai",
+    "label": "Add column \"hidden_from_ai\" to \"chat_messages\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "hidden_from_ai",
+        "table": "chat_messages"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"hidden_from_ai\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages",
+          "hidden_from_ai"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"hidden_from_ai\" on \"chat_messages\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"hidden_from_ai\"",
+        "sql": "ALTER TABLE \"public\".\"chat_messages\" ADD COLUMN \"hidden_from_ai\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"hidden_from_ai\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages",
+          "hidden_from_ai"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"hidden_from_ai\" on \"chat_messages\""
+        }
+      },
+      {
+        "description": "verify column \"hidden_from_ai\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages",
+          "hidden_from_ai",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"hidden_from_ai\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages",
+          "hidden_from_ai",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.user_profiles.timezone",
+    "label": "Add column \"timezone\" to \"user_profiles\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "timezone",
+        "table": "user_profiles"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"timezone\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "timezone"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"timezone\" on \"user_profiles\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"timezone\"",
+        "sql": "ALTER TABLE \"public\".\"user_profiles\" ADD COLUMN \"timezone\" text DEFAULT 'Asia/Kolkata' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"timezone\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "timezone"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"timezone\" on \"user_profiles\""
+        }
+      },
+      {
+        "description": "verify column \"timezone\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "timezone",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"timezone\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "timezone",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.push_tokens.push_tokens_token_key",
+    "label": "Add unique constraint on \"push_tokens\" (token)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "push_tokens_token_key",
+        "table": "push_tokens"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"push_tokens_token_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "push_tokens_token_key",
+          "public",
+          "\"public\".\"push_tokens\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"push_tokens_token_key\" on \"push_tokens\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"push_tokens_token_key\"",
+        "sql": "ALTER TABLE \"public\".\"push_tokens\" ADD CONSTRAINT \"push_tokens_token_key\" UNIQUE (\"token\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"push_tokens_token_key\" exists on (token)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "push_tokens_token_key",
+          "public",
+          "\"public\".\"push_tokens\"",
+          "u",
+          "[\"token\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.memories.memories_user_id_pinned_status_idx_ea24cf5f",
+    "label": "Create index \"memories_user_id_pinned_status_idx_ea24cf5f\" on \"memories\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "memories_user_id_pinned_status_idx_ea24cf5f",
+        "table": "memories"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"memories_user_id_pinned_status_idx_ea24cf5f\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"memories_user_id_pinned_status_idx_ea24cf5f\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"memories_user_id_pinned_status_idx_ea24cf5f\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"memories_user_id_pinned_status_idx_ea24cf5f\"",
+        "sql": "CREATE INDEX \"memories_user_id_pinned_status_idx_ea24cf5f\" ON \"public\".\"memories\" (\"user_id\", \"pinned\", \"status\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"memories_user_id_pinned_status_idx_ea24cf5f\" exists on \"memories\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"memories_user_id_pinned_status_idx_ea24cf5f\"",
+          "i",
+          "I",
+          "\"public\".\"memories\"",
+          "btree",
+          "[\"user_id\",\"pinned\",\"status\"]",
+          "[0,0,0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.memories.memories_user_id_type_status_idx_0e36263c",
+    "label": "Create index \"memories_user_id_type_status_idx_0e36263c\" on \"memories\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "memories_user_id_type_status_idx_0e36263c",
+        "table": "memories"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"memories_user_id_type_status_idx_0e36263c\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"memories_user_id_type_status_idx_0e36263c\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"memories_user_id_type_status_idx_0e36263c\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"memories_user_id_type_status_idx_0e36263c\"",
+        "sql": "CREATE INDEX \"memories_user_id_type_status_idx_0e36263c\" ON \"public\".\"memories\" (\"user_id\", \"type\", \"status\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"memories_user_id_type_status_idx_0e36263c\" exists on \"memories\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"memories_user_id_type_status_idx_0e36263c\"",
+          "i",
+          "I",
+          "\"public\".\"memories\"",
+          "btree",
+          "[\"user_id\",\"type\",\"status\"]",
+          "[0,0,0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.push_tokens.push_tokens_user_id_idx_6c952402",
+    "label": "Create index \"push_tokens_user_id_idx_6c952402\" on \"push_tokens\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "push_tokens_user_id_idx_6c952402",
+        "table": "push_tokens"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"push_tokens_user_id_idx_6c952402\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"push_tokens_user_id_idx_6c952402\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"push_tokens_user_id_idx_6c952402\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"push_tokens_user_id_idx_6c952402\"",
+        "sql": "CREATE INDEX \"push_tokens_user_id_idx_6c952402\" ON \"public\".\"push_tokens\" (\"user_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"push_tokens_user_id_idx_6c952402\" exists on \"push_tokens\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"push_tokens_user_id_idx_6c952402\"",
+          "i",
+          "I",
+          "\"public\".\"push_tokens\"",
+          "btree",
+          "[\"user_id\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.reminders.reminders_status_due_at_idx_4934f71d",
+    "label": "Create index \"reminders_status_due_at_idx_4934f71d\" on \"reminders\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "reminders_status_due_at_idx_4934f71d",
+        "table": "reminders"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"reminders_status_due_at_idx_4934f71d\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"reminders_status_due_at_idx_4934f71d\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"reminders_status_due_at_idx_4934f71d\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"reminders_status_due_at_idx_4934f71d\"",
+        "sql": "CREATE INDEX \"reminders_status_due_at_idx_4934f71d\" ON \"public\".\"reminders\" (\"status\", \"due_at\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"reminders_status_due_at_idx_4934f71d\" exists on \"reminders\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"reminders_status_due_at_idx_4934f71d\"",
+          "i",
+          "I",
+          "\"public\".\"reminders\"",
+          "btree",
+          "[\"status\",\"due_at\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.reminders.reminders_user_id_status_idx_ad5e5afd",
+    "label": "Create index \"reminders_user_id_status_idx_ad5e5afd\" on \"reminders\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "reminders_user_id_status_idx_ad5e5afd",
+        "table": "reminders"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"reminders_user_id_status_idx_ad5e5afd\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"reminders_user_id_status_idx_ad5e5afd\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"reminders_user_id_status_idx_ad5e5afd\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"reminders_user_id_status_idx_ad5e5afd\"",
+        "sql": "CREATE INDEX \"reminders_user_id_status_idx_ad5e5afd\" ON \"public\".\"reminders\" (\"user_id\", \"status\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"reminders_user_id_status_idx_ad5e5afd\" exists on \"reminders\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"reminders_user_id_status_idx_ad5e5afd\"",
+          "i",
+          "I",
+          "\"public\".\"reminders\"",
+          "btree",
+          "[\"user_id\",\"status\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  }
+]

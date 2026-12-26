@@ -8,6 +8,7 @@ capabilities {
 model UserProfile {
   id        Uuid      @id
   email     String?
+  timezone  String    @default("Asia/Kolkata")
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @onCreate(now()) @onUpdate(now()) @map("updated_at")
 
@@ -45,6 +46,8 @@ model ChatMessage {
   steps          Json(storage: jsonb)?
   status         ReplyStatus?
   failure        String?
+  /// Set when a memory from this message is forgotten. Stays visible in the chat, skipped by the LLM.
+  hiddenFromAi   Boolean             @default(false) @map("hidden_from_ai")
   /// The run that may write to this reply. A paused or stopped reply keeps it, for the last words.
   runId          Uuid?               @map("run_id")
   /// Past this time the run is gone, and another server may take over.
@@ -56,4 +59,101 @@ model ChatMessage {
   @@index([userId, sort(position, Desc)])
   @@index([leaseExpiresAt], where: sql`(lease_expires_at IS NOT NULL)`, name: "chat_messages_lease")
   @@map("chat_messages")
+}
+
+enum MemoryType {
+  @@type("pg/text@1")
+  semantic    = "semantic"
+  episodic    = "episodic"
+  procedural  = "procedural"
+  prospective = "prospective"
+}
+
+enum MemoryStatus {
+  @@type("pg/text@1")
+  active   = "active"
+  replaced = "replaced"
+}
+
+model Memory {
+  id               Uuid               @id
+  userId           Uuid               @map("user_id")
+  type             MemoryType
+  /// What the LLM reads, in the user's own words and language.
+  content          String
+  /// Type-specific structured metadata (category/key/value, episode title/dates/outcome, trigger, etc.).
+  data             Json(storage: jsonb)
+  /// 1 (minor) to 5 (critical).
+  importance       Int                @default(3)
+  pinned           Boolean            @default(false)
+  status           MemoryStatus       @default(active)
+  replacesId       Uuid?              @map("replaces_id")
+  sourceMessageIds String[]           @map("source_message_ids")
+  expiresAt        DateTime?          @map("expires_at")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+  @@index([userId, type, status])
+  @@index([userId, pinned, status])
+  @@map("memories")
+}
+
+enum ReminderKind {
+  @@type("pg/text@1")
+  remind = "remind"
+  task   = "task"
+}
+
+enum ReminderTriggerType {
+  @@type("pg/text@1")
+  time  = "time"
+  topic = "topic"
+}
+
+enum ReminderStatus {
+  @@type("pg/text@1")
+  pending          = "pending"
+  waiting_approval = "waiting_approval"
+  done             = "done"
+  cancelled        = "cancelled"
+}
+
+model Reminder {
+  memoryId      Uuid                @id @map("memory_id")
+  userId        Uuid                @map("user_id")
+  kind          ReminderKind
+  triggerType   ReminderTriggerType @map("trigger_type")
+  dueAt         DateTime?           @map("due_at")
+  repeatRule    String?             @map("repeat_rule")
+  needsApproval Boolean             @default(false) @map("needs_approval")
+  status        ReminderStatus      @default(pending)
+  lastRunAt     DateTime?           @map("last_run_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+  @@index([status, dueAt])
+  @@index([userId, status])
+  @@map("reminders")
+}
+
+model ChatSummary {
+  userId                Uuid                @id @map("user_id")
+  summary               String              @default("")
+  coveredUntilMessageId Uuid?               @map("covered_until_message_id")
+  coveredUntilPosition  BigInt(as: number)? @map("covered_until_position")
+  updatedAt             DateTime            @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+  @@map("chat_summaries")
+}
+
+model PushToken {
+  id        Uuid     @id
+  userId    Uuid     @map("user_id")
+  token     String   @unique
+  platform  String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+  @@index([userId])
+  @@map("push_tokens")
 }

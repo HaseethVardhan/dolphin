@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 
 import { runAgent } from "../agent-core/index.ts";
+import { MemoryService } from "../memory/memory.service.ts";
 import {
   type AssistantMessage,
   type ChatMessage,
@@ -41,7 +42,10 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   private recoveryTimer: NodeJS.Timeout | undefined;
   private isStopping = false;
 
-  constructor(@Inject(ChatStore) private readonly store: ChatStore) {}
+  constructor(
+    @Inject(ChatStore) private readonly store: ChatStore,
+    @Inject(MemoryService) private readonly memory: MemoryService,
+  ) {}
 
   onApplicationBootstrap(): void {
     void this.recover();
@@ -155,9 +159,28 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     const stopSaving = this.keepSaving(run);
 
     try {
-      const history = toHistory(await this.store.history(run.row));
+      const historyRows = await this.store.history(run.row);
+      const history = toHistory(historyRows);
+      const userRows = historyRows.filter((row) => row.role === "user");
+      const currentUserRow = userRows.at(-1);
+      const previousUserRow = userRows.length >= 2 ? userRows.at(-2) : undefined;
+      const { timeZone, memoryContext, memoryAccess } = await this.memory.prepareReplyContext(
+        run.userId,
+        {
+          currentUserMessageId: currentUserRow?.id,
+          previousUserMessage: previousUserRow?.text,
+        },
+      );
       const { progress, userId, controller } = run;
-      const events = runAgent({ history, progress, userId, signal: controller.signal });
+      const events = runAgent({
+        history,
+        progress,
+        userId,
+        timeZone,
+        memoryContext,
+        memoryAccess,
+        signal: controller.signal,
+      });
       for await (const event of events) {
         run.apply(event);
         switch (event.type) {
@@ -186,6 +209,9 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
 
     await stopSaving();
     await this.saveLast(run, outcome);
+    if (outcome?.status === "finished") {
+      this.memory.onReplyFinished(run.userId, run.id);
+    }
     this.logger.log(
       `Reply ${run.id} ${outcome?.status ?? "suspended"} after ${Date.now() - startedAt} ms, ${tokens.input} tokens in, ${tokens.output} out`,
     );
