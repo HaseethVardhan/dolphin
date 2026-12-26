@@ -18,9 +18,11 @@ import {
 import {
   type AgentEvent,
   type AgentInput,
+  type MemoryAccess,
   type NewJob,
   runAgent,
   textOf,
+  visibleTextOf,
   type WorkDesk,
   withoutUnknownLinks,
 } from "../index.ts";
@@ -749,6 +751,66 @@ describe("runAgent", { timeout: 10_000 }, () => {
 
       assert.match(requests[1]?.body.messages.at(-1)?.content ?? "", /Too much/);
       assert.equal(requests[1]?.body.tools?.length, 5);
+    });
+
+    it("speaks when all it said before was a draft that the user does not see", async () => {
+      replies = [
+        callTools("Let me look.", "getCurrentTime"),
+        callTools("", "startWork"),
+        replyWithText(["I am looking into internships."]),
+      ];
+
+      const events = await collect(runAgent({ history: question, desk: () => desk }));
+
+      assert.equal(requests.length, 3);
+      assert.equal(stepsOf(events).map(visibleTextOf).join(""), "I am looking into internships.");
+    });
+  });
+
+  describe("with a memory", () => {
+    const saved: string[] = [];
+    const memoryAccess: MemoryAccess = {
+      userId: "user-1",
+      timezone: "Europe/London",
+      remember: async ({ content }) => {
+        saved.push(content);
+        return { saved: true };
+      },
+      searchMemory: async () => ({}),
+      forget: async () => ({}),
+      updateReminder: async () => ({}),
+    };
+    const toolsOf = (index: number) =>
+      (requests[index]?.body.tools as { function: { name: string } }[] | undefined)?.map((tool) => tool.function.name);
+    const memory = { memoryAccess, memoryContext: "- Never call me sir", timeZone: "Europe/London" };
+
+    it("knows what it always knows, and can save more", async () => {
+      replies = [
+        replyWithToolCall("remember", JSON.stringify({ type: "semantic", content: "Likes tea" })),
+        replyWithText(["Saved."]),
+      ];
+
+      const events = await collect(runAgent({ history: question, ...memory }));
+
+      assert.deepEqual(events.at(-1), { type: "finished" });
+      assert.deepEqual(saved, ["Likes tea"]);
+      const instructions = requests[0]?.body.messages[0]?.content ?? "";
+      assert.match(instructions, /Never call me sir/);
+      assert.match(instructions, /Europe\/London/);
+      assert.deepEqual(toolsOf(0)?.slice(3), ["remember", "search_memory", "forget", "update_reminder"]);
+    });
+
+    it("keeps it from helpers and writers, and is not offered without one", async () => {
+      replies = [1, 2, 3].map(() => replyWithText(["Done."]));
+
+      await collect(runAgent({ history: question, ...memory, role: "helper" }));
+      await collect(runAgent({ history: question, ...memory, role: "writer" }));
+      await collect(runAgent({ history: question }));
+
+      assert.equal(toolsOf(0)?.length, 3);
+      assert.equal(toolsOf(1), undefined);
+      assert.equal(toolsOf(2)?.length, 3);
+      for (const { body } of requests) assert.doesNotMatch(JSON.stringify(body), /Never call me sir|search_memory/);
     });
   });
 });

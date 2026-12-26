@@ -58,6 +58,7 @@ export class ChatStore {
     // In this order: a summary that is saved in between would otherwise leave a gap.
     const summary = await this.summary(userId);
     const rows = await visibleMessages(this.prisma.db, userId)
+      .where({ hiddenFromAi: false })
       .where((m) => m.position.gt(summary?.upTo ?? 0))
       .where((m) => m.position.lt(position))
       .orderBy((m) => m.position.desc())
@@ -70,6 +71,7 @@ export class ChatStore {
   async unsummarized(userId: string): Promise<Conversation> {
     const summary = await this.summary(userId);
     const rows = await visibleMessages(this.prisma.db, userId)
+      .where({ hiddenFromAi: false })
       .where((m) => m.position.gt(summary?.upTo ?? 0))
       .orderBy((m) => m.position.asc())
       .limit(MAX_HISTORY_ROWS)
@@ -77,12 +79,26 @@ export class ChatStore {
     return { summary, rows };
   }
 
-  /** False when another server has replaced `before`, the summary that this one was made from. */
-  saveSummary(userId: string, before: ChatSummary | null, next: ChatSummary): Promise<boolean> {
+  /**
+   * False when `before`, the summary that this one was made from, is no longer the latest: another server
+   * has replaced it, or something was taken out of it that the user wants forgotten. The same when that
+   * happened to one of the messages it was made from.
+   */
+  saveSummary(
+    userId: string,
+    before: ChatSummary | null,
+    next: ChatSummary,
+    messageIds: string[],
+  ): Promise<boolean> {
     return this.change(userId, async (tx) => {
+      const forgotten = await tx.orm.public.ChatMessage.where({ userId, hiddenFromAi: true })
+        .where((m) => m.id.in(messageIds))
+        .select("id")
+        .first();
+      if (forgotten) return false;
       const values = { text: toStorable(next.text), upTo: next.upTo };
       const current = await tx.orm.public.ChatSummary.first({ userId });
-      if (current?.upTo !== before?.upTo) return false;
+      if (current?.upTo !== before?.upTo || current?.text !== before?.text) return false;
       if (current) await tx.orm.public.ChatSummary.where({ userId }).updateAndCount(values);
       else await tx.orm.public.ChatSummary.create({ userId, ...values });
       return true;
@@ -93,9 +109,15 @@ export class ChatStore {
     return this.prisma.db.orm.public.ChatSummary.first({ userId });
   }
 
-  /** The last few messages up to this one, with it. */
+  /** The last few messages up to this one, with it, for the model. */
   async endOfChat({ userId, position }: MessageRow): Promise<MessageRow[]> {
-    return (await this.page(userId, { before: position + 1, limit: END_ROWS })).rows;
+    const rows = await visibleMessages(this.prisma.db, userId)
+      .where({ hiddenFromAi: false })
+      .where((m) => m.position.lte(position))
+      .orderBy((m) => m.position.desc())
+      .limit(END_ROWS)
+      .all();
+    return rows.reverse();
   }
 
   latest(userId: string): Promise<LatestMessage | null> {

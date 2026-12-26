@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { Tabs } from 'expo-router/js-tabs';
 
 import { Shell } from '@/components/shell/shell';
 import { TabNews } from '@/components/shell/tab-news';
+import { syncPushNotifications } from '@/lib/notifications';
 import { useAuth } from '@/providers/auth-provider';
 import { CallProvider } from '@/providers/call-provider';
 import { ChatProvider } from '@/providers/chat-provider';
@@ -9,6 +11,13 @@ import { ChatProvider } from '@/providers/chat-provider';
 /** The screens stay in place while another one shows, so the chat keeps its position and draft. */
 export default function AppLayout() {
   const { user } = useAuth();
+  const userId = user?.id;
+
+  useEffect(() => {
+    if (!userId) return;
+    void syncPushNotifications(userId);
+  }, [userId]);
+
   if (!user) return null;
 
   // Another user gets another chat, with nothing left over from the last one.

@@ -61,8 +61,13 @@ export class CompactionService implements BeforeApplicationShutdown {
         return;
       }
       tries = 0;
-      const isSaved = await this.store.saveSummary(userId, summary, { text, upTo: last.position });
-      // Another server was faster, and goes on with it.
+      const isSaved = await this.store.saveSummary(
+        userId,
+        summary,
+        { text, upTo: last.position },
+        old.map(({ id }) => id),
+      );
+      // Another server was faster and goes on with it, or the user has had something in it forgotten.
       if (!isSaved) return;
       this.logger.log(
         `Summarized ${old.length} messages in ${Date.now() - startedAt} ms, now ${text.length} characters`,

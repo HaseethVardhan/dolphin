@@ -3,11 +3,14 @@ import type { ServerResponse } from "node:http";
 import { NestFactory } from "@nestjs/core";
 
 import { startTestDatabase } from "./database.ts";
-import { listen } from "./model-server.ts";
+import { listen, replyWithJson } from "./model-server.ts";
 import { startSignIn } from "./sign-in.ts";
 
 /**
  * Everything around the chat server: a database, a sign-in, and a model that answers as the test says.
+ * After each reply the memory jobs ask the model too. They are told that there is nothing to remember,
+ * and the test never hears of them.
+ *
  * Call `startServer` for each server that the test needs.
  */
 export async function startChatApp(answer: (body: string, response: ServerResponse) => void) {
@@ -16,7 +19,8 @@ export async function startChatApp(answer: (body: string, response: ServerRespon
   const model = await listen(async (incoming, response) => {
     let body = "";
     for await (const chunk of incoming) body += chunk;
-    answer(body, response);
+    if (JSON.parse(body).reasoning_effort === null) replyWithJson(response, { semantic: [], procedural: [], episodes: [] });
+    else answer(body, response);
   });
   process.env.LLM_BASE_URL = model.url;
   process.env.LLM_API_KEY = "test-key";

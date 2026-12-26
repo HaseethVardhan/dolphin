@@ -164,6 +164,19 @@ describe("Voice calls", { timeout: 60_000 }, () => {
     assert.ok(asked.messages.some(({ content }) => content.includes("voice call") && content.includes("You talked about tea.")));
   });
 
+  it("knows the chat, but not what the user wants forgotten", async () => {
+    const { ChatMessage } = chat.db.orm.public;
+    await ChatMessage.create({ id: randomUUID(), userId, role: "user", text: "My cat is Momo." });
+    await ChatMessage.create({ id: randomUUID(), userId, role: "user", text: "My code is 4417.", hiddenFromAi: true });
+    const line = await phone();
+    await line.listens();
+    speech.hear("What do you know?");
+    const [asked] = await eventually(() => (inTheCall().length > 0 ? inTheCall() : null), "the answer");
+    assert.match(JSON.stringify(asked), /Momo/);
+    assert.doesNotMatch(JSON.stringify(asked), /4417/);
+    await line.end();
+  });
+
   it("leaves nothing behind when the user said nothing", async () => {
     const line = await phone();
     await line.listens();

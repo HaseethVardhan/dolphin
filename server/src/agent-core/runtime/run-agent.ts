@@ -12,7 +12,17 @@ import {
 
 import { takeTurn } from "../providers/pace.ts";
 import { resolveModel } from "../providers/resolve-model.ts";
-import { agentTools, CALL_TOOLS, CHAT_TOOLS, isHidden, READING_TOOLS } from "../tools/index.ts";
+import {
+  agentTools,
+  isHidden,
+  LINE_TOOLS,
+  MEMORY_TOOLS,
+  READING_TOOLS,
+  type ToolName,
+  visibleTextOf,
+  WORK_TOOLS,
+} from "../tools/index.ts";
+import type { MemoryAccess } from "../tools/memory-access.ts";
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
 import { createWebAccess } from "../tools/web-access.ts";
 import type { CallLine } from "../tools/call.ts";
@@ -76,7 +86,7 @@ export async function* runAgent({
   try {
     while (true) {
       try {
-        const handover = handoverOf(progress.steps);
+        const handover = handoverOf(progress.steps, input.line ? textOf : visibleTextOf);
         if (handover === "done") {
           yield { type: "finished" };
           return;
@@ -164,9 +174,10 @@ export async function* runAgent({
 
 /**
  * Once work is started, the reply is over: left to itself, the model goes on to do that work here.
- * `unsaid` when it still has to tell the user, or to say what else it found out in that step.
+ * `unsaid` when it still has to tell the user, or to say what else it found out in that step. On a call the
+ * user hears everything, and in the chat no drafts (`spokenIn`).
  */
-function handoverOf(steps: ModelMessage[]): "done" | "unsaid" | null {
+function handoverOf(steps: ModelMessage[], spokenIn: typeof textOf): "done" | "unsaid" | null {
   const last = steps.at(-1);
   if (last?.role !== "tool") return null;
   const results = last.content.filter((part) => part.type === "tool-result");
@@ -174,7 +185,7 @@ function handoverOf(steps: ModelMessage[]): "done" | "unsaid" | null {
     ({ toolName, output }) => toolName === "startWork" && !output.type.startsWith("error"),
   );
   if (!hasStarted) return null;
-  const hasSpoken = steps.some((message) => textOf(message) !== "");
+  const hasSpoken = steps.some((message) => spokenIn(message) !== "");
   return hasSpoken && results.every(({ toolName }) => isHidden(toolName)) ? "done" : "unsaid";
 }
 
@@ -223,9 +234,29 @@ function toolCallsIn(steps: ModelMessage[]): string[] {
   });
 }
 
+/** Only Dolphin itself may change anything. A helper reads web pages, so it must not get to the user's memory. */
+function toolsFor(
+  role: PromptRole,
+  {
+    mustAnswer,
+    hasDesk,
+    hasLine,
+    hasMemory,
+  }: { mustAnswer: boolean; hasDesk: boolean; hasLine: boolean; hasMemory: boolean },
+): ToolName[] {
+  if (ROLES_WITHOUT_TOOLS.includes(role)) return [];
+  if (mustAnswer) return ["getCurrentTime"];
+  if (role === "caller") return [...READING_TOOLS, ...(hasDesk ? WORK_TOOLS : []), ...(hasLine ? LINE_TOOLS : [])];
+  if (role !== "dolphin") return READING_TOOLS;
+  return [...READING_TOOLS, ...(hasDesk ? WORK_TOOLS : []), ...(hasMemory ? MEMORY_TOOLS : [])];
+}
+
 interface StepInput
   extends Pick<AgentLimits, "modelSilenceMs" | "toolMs">,
-    Pick<AgentInput, "history" | "userId" | "desk" | "line" | "style" | "wrapUpAt"> {
+    Pick<
+      AgentInput,
+      "history" | "userId" | "desk" | "line" | "style" | "wrapUpAt" | "timeZone" | "memoryContext" | "memoryAccess"
+    > {
   /** The starter only says that work has begun. */
   role?: PromptRole;
   /** It has done all that it may, and now has to say something. */
@@ -254,6 +285,9 @@ async function* streamStep({
   line,
   style,
   isFirstTry,
+  timeZone,
+  memoryContext,
+  memoryAccess,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -266,7 +300,12 @@ async function* streamStep({
   const webAccess = createWebAccess(userId, steps, { wrapUpAt, hasDesk: desk !== undefined });
   const result = streamText({
     model: resolveModel(),
-    instructions: instructionsFor(role, new Date(), await desk?.describe(), style),
+    instructions: instructionsFor(role, new Date(), {
+      underWay: await desk?.describe(),
+      memory: memoryAccess && (memoryContext ?? ""),
+      timeZone,
+      style,
+    }),
     messages: fitContext(
       style?.language === "English" && isFirstTry ? askForEnglish(history) : history,
       [
@@ -283,16 +322,12 @@ async function* streamStep({
     tools: agentTools,
     // Sarvam goes on calling tools when it has used some before. Without any on offer, it writes the
     // calls into its answer, so it always keeps the one that does no harm.
-    activeTools:
-      ROLES_WITHOUT_TOOLS.includes(role)
-        ? []
-        : mustAnswer
-          ? ["getCurrentTime"]
-          : line
-            ? CALL_TOOLS
-            : desk
-              ? CHAT_TOOLS
-              : READING_TOOLS,
+    activeTools: toolsFor(role, {
+      mustAnswer,
+      hasDesk: desk !== undefined,
+      hasLine: line !== undefined,
+      hasMemory: memoryAccess !== undefined,
+    }),
     toolsContext: {
       searchWeb: webAccess,
       readWebPages: webAccess,
@@ -302,6 +337,11 @@ async function* streamStep({
       // Nor these without a call.
       sendToChat: line as CallLine,
       endCall: line as CallLine,
+      // Without memory these four are not offered either.
+      remember: memoryAccess as MemoryAccess,
+      search_memory: memoryAccess as MemoryAccess,
+      forget: memoryAccess as MemoryAccess,
+      update_reminder: memoryAccess as MemoryAccess,
     },
     repairToolCall,
     ...(ROLES_IN_A_HURRY.includes(role) && { providerOptions: WITHOUT_THINKING }),

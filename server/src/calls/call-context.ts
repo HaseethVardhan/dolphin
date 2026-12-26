@@ -1,7 +1,7 @@
 import type { ModelMessage } from "ai";
 
 import { type ChatSummary, type MessageRow, progressOf, toHistory } from "../chat/chat-message.ts";
-import { textOf } from "../agent-core/index.ts";
+import { visibleTextOf } from "../agent-core/index.ts";
 
 /** The more the model reads, the longer the user waits for each answer. */
 export const EARLIER_MESSAGES = 24;
@@ -12,7 +12,7 @@ export function toCallContext(summary: ChatSummary | null, rows: MessageRow[]): 
   const said = rows.map((row): MessageRow => {
     if (row.callSeconds !== null) return row;
     const { steps, text } = progressOf(row);
-    const words = [...steps.filter(({ role }) => role === "assistant").map(textOf), text].filter(Boolean).join("\n\n");
+    const words = [...steps.filter(({ role }) => role === "assistant").map(visibleTextOf), text].filter(Boolean).join("\n\n");
     return { ...row, steps: null, text: shorten(words) };
   });
   return toHistory(said, summary);
@@ -27,7 +27,7 @@ export function toChatNote(rows: MessageRow[], known: Set<string>): ModelMessage
     .filter(({ id }) => !known.has(id))
     .flatMap((row) => {
       const { steps, text } = progressOf(row);
-      const words = row.role === "user" ? text : [...steps.filter(({ role }) => role === "assistant").map(textOf), text].filter(Boolean).join("\n");
+      const words = row.role === "user" ? text : [...steps.filter(({ role }) => role === "assistant").map(visibleTextOf), text].filter(Boolean).join("\n");
       return words ? [`${row.role === "user" ? "User" : "You"}: ${shorten(words)}`] : [];
     });
   if (lines.length === 0) return null;

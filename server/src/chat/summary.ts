@@ -9,7 +9,7 @@ const KEPT_SHARE = 1 / 16;
 const TAKEN_SHARE = 0.85;
 const LONGEST_MESSAGE = 20_000;
 /** More than the model is asked for. A summary that only grows would push out the chat. */
-const LONGEST_SUMMARY = 12_000;
+export const LONGEST_SUMMARY = 12_000;
 
 /**
  * The messages for the next summary: all but the last few, or as many of them as the model can read at

@@ -61,7 +61,7 @@ export class CallStore {
   async chatBefore(userId: string, limit: number): Promise<{ summary: ChatSummary | null; rows: MessageRow[] }> {
     const { ChatMessage, ChatSummary } = this.prisma.db.orm.public;
     const summary = await ChatSummary.first({ userId });
-    const rows = await ChatMessage.where({ userId })
+    const rows = await ChatMessage.where({ userId, hiddenFromAi: false })
       .where((m) => m.position.gt(summary?.upTo ?? 0))
       .orderBy((m) => m.position.desc())
       .limit(limit)
@@ -90,7 +90,7 @@ export class CallStore {
 
   /** What was written in the chat since `since`, besides the call itself. */
   async chatSince(userId: string, callId: string, since: Date): Promise<MessageRow[]> {
-    const rows = await this.prisma.db.orm.public.ChatMessage.where({ userId })
+    const rows = await this.prisma.db.orm.public.ChatMessage.where({ userId, hiddenFromAi: false })
       .where((m) => m.createdAt.gt(since))
       .where((m) => m.id.neq(callId))
       .orderBy((m) => m.position.desc())

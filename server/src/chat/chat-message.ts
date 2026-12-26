@@ -6,10 +6,10 @@ import {
   type ReplyProgress,
   shortenToolResults,
   subjectOf,
-  textOf,
+  visibleTextOf,
 } from "../agent-core/index.ts";
 import { transcriptOf } from "../calls/transcript.ts";
-import { reportsIn } from "../jobs/reports.ts";
+import { lastTextOf, reportsIn } from "../jobs/reports.ts";
 import type { Models } from "../prisma/contract.d.ts";
 
 export type MessageRow = Models.public_ChatMessage;
@@ -69,12 +69,15 @@ export function toReply(
   { id, status, failure, createdAt }: MessageRow,
   progress: ReplyProgress,
 ): AssistantMessage {
+  const { steps, text } = describeProgress(progress);
   return {
     id,
     role: "assistant",
     // A replaced reply is only ever read by a device that has not heard of its replacement.
     status: status === null || status === "replaced" ? "stopped" : status,
-    ...describeProgress(progress),
+    steps,
+    // Some models write their whole answer before they use a tool, and nothing after it.
+    text: text || (status === "finished" ? lastTextOf(progress) : ""),
     failure: failure as ReplyFailure | null,
     isRetrying: false,
     createdAt: createdAt.toISOString(),
@@ -103,8 +106,7 @@ function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage
     if (more) written += written ? `\n\n${more}` : more;
   };
   for (const message of steps) {
-    // The text of a step always comes before its tool calls.
-    write(textOf(message));
+    write(visibleTextOf(message));
     if (message.role !== "assistant" || typeof message.content === "string") continue;
     for (const part of message.content) {
       if (part.type !== "tool-call" || isHidden(part.toolName)) continue;
