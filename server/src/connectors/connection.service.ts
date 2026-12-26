@@ -8,6 +8,7 @@ import type { Models } from "../prisma/contract.d.ts";
 import { CONNECTOR_IDS, type ConnectorId, CONNECTORS } from "./catalog.ts";
 import { ComposioService } from "./composio.service.ts";
 import { ConnectorError } from "./connector-error.ts";
+import { CalendarClient } from "./calendar/calendar-client.ts";
 import { GmailClient } from "./gmail/gmail-client.ts";
 import { isDevelopment, withQuery } from "./return-url.ts";
 
@@ -39,6 +40,7 @@ export class ConnectionService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ComposioService) private readonly composio: ComposioService,
     @Inject(GmailClient) private readonly gmail: GmailClient,
+    @Inject(CalendarClient) private readonly calendar: CalendarClient,
   ) {}
 
   async list(userId: string): Promise<Connector[]> {
@@ -96,7 +98,7 @@ export class ConnectionService {
       throw new ConnectorError("not_finished", `${name} was not connected. Try again, and allow what Google asks.`);
     }
 
-    const account = await this.gmail.accountOf({ userId: user.id, accountId });
+    const account = await this.accountOf(id, user.id, accountId);
     if (!("sessionUri" in from) && !isDevelopment() && !isSame(account, user.email)) {
       // Whoever opened the page agreed, and that can be someone who was sent the link. Only `sessionUri`
       // proves that it was this user. An address that is already theirs proves it as well.
@@ -116,6 +118,7 @@ export class ConnectionService {
   }
 
   async setNewMailAlerts(userId: string, id: ConnectorId, newMailAlerts: boolean): Promise<Connector> {
+    if (id !== "gmail") throw new ConnectorError("not_allowed", `${CONNECTORS[id].name} does not support new mail alerts.`);
     const isFound = await this.prisma.db.orm.public.ConnectorConnection.where({ userId, connectorId: id }).updateAndCount({
       newMailAlerts,
       // What came before they were turned on is not news.
@@ -195,6 +198,15 @@ export class ConnectionService {
         if (attempt && attempt.expiresAt > new Date()) return attempt;
       }
       throw error;
+    }
+  }
+
+  private accountOf(id: ConnectorId, userId: string, accountId: string): Promise<string> {
+    switch (id) {
+      case "gmail":
+        return this.gmail.accountOf({ userId, accountId });
+      case "google_calendar":
+        return this.calendar.accountOf({ userId, accountId });
     }
   }
 

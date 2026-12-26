@@ -11,6 +11,7 @@ import {
 import { waitUntil } from "@prisma/compute";
 
 import { classifyFailure, estimateTokens, isNearlyFull, runAgent } from "../agent-core/index.ts";
+import { CalendarService } from "../connectors/calendar/calendar.service.ts";
 import { GmailService } from "../connectors/gmail/gmail.service.ts";
 import { AttachmentService } from "../files/attachment.service.ts";
 import { JobService } from "../jobs/job.service.ts";
@@ -59,6 +60,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(AttachmentService) private readonly attachments: AttachmentService,
     @Inject(GmailService) private readonly gmail: GmailService,
+    @Inject(CalendarService) private readonly calendar: CalendarService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -198,7 +200,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       isFull = rows.length >= MANY_MESSAGES || isNearlyFull(estimateTokens(history));
       const userRows = rows.filter((row) => row.role === "user");
       const { progress, userId, controller } = run;
-      const [{ timeZone, memoryContext, memoryAccess }, gmail] = await Promise.all([
+      const [{ timeZone, memoryContext, memoryAccess }, gmail, googleCalendar] = await Promise.all([
         this.memory.prepareReplyContext(userId, {
           currentUserMessageId: userRows.at(-1)?.id,
           saidAt: userRows.at(-1)?.createdAt,
@@ -206,6 +208,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
           replyId: run.id,
         }),
         this.gmail.connectionOf(userId),
+        this.calendar.connectionOf(userId),
       ]);
       const before = rows[rows.map(({ role }) => role).lastIndexOf("user") - 1];
       const mail =
@@ -218,6 +221,14 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
           signal: controller.signal,
           onUse: (connectionId) => this.store.tagSourceConnection(run.id, userId, connectionId),
         });
+      const calendar =
+        googleCalendar &&
+        this.calendar.open(googleCalendar, {
+          requestId: userRows.at(-1)?.id ?? run.id,
+          timeZone,
+          signal: controller.signal,
+          onUse: (connectionId) => this.store.tagSourceConnection(run.id, userId, connectionId),
+        });
       const events = runAgent({
         history,
         progress,
@@ -226,6 +237,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
         memoryContext,
         memoryAccess,
         mail,
+        calendar,
         signal: controller.signal,
         compact: async () => {
           await this.waitForSummary(run);

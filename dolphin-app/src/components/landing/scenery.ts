@@ -85,6 +85,7 @@ export class Scenery {
 
   draw(time: number): void {
     const { pen, fine, dot, width } = this;
+    if (fine.width <= 0 || fine.height <= 0) return;
     pen.setTransform(1, 0, 0, 1, 0, 0);
     pen.clearRect(0, 0, fine.width, fine.height);
     pen.setTransform(FINE / dot, 0, 0, FINE / dot, 0, 0);

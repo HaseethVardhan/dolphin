@@ -40,6 +40,53 @@ const TOOL_LABELS: Record<string, (subject: string | null) => StepLabels> = {
   send_draft: () => sending('the draft', 'The draft', null),
   organize_mail: (change) =>
     MAIL_CHANGES[change ?? ''] ?? labels('Tidying up your mail', 'Tidied up your mail', 'change the mail'),
+  list_events: (query) => {
+    const what = query ? `events matching “${query}”` : 'calendar events';
+    return labels(`Checking ${what}`, `Checked ${what}`, `check ${what}`);
+  },
+  list_all_calendar_events: (query) => {
+    const what = query ? `calendars for “${query}”` : 'all calendars';
+    return labels(`Checking ${what}`, `Checked ${what}`, `check ${what}`);
+  },
+  find_events: (query) => {
+    const what = query ? `calendar for “${query}”` : 'calendar events';
+    return labels(`Searching ${what}`, `Searched ${what}`, `search ${what}`);
+  },
+  get_event: () => labels('Reading event details', 'Read event details', 'read event details'),
+  create_event: (title) => {
+    const what = title ? `“${title}”` : 'an event';
+    return labels(`Creating ${what}`, `Created ${what}`, `create ${what}`);
+  },
+  quick_add_event: (title) => {
+    const what = title ? `“${title}”` : 'an event';
+    return labels(`Adding ${what}`, `Added ${what}`, `add ${what}`);
+  },
+  update_event: (title) => {
+    const what = title ? `“${title}”` : 'the event';
+    return labels(`Updating ${what}`, `Updated ${what}`, `update ${what}`);
+  },
+  patch_event: (title) => {
+    const what = title ? `“${title}”` : 'the event';
+    return labels(`Updating ${what}`, `Updated ${what}`, `update ${what}`);
+  },
+  delete_event: () => labels('Deleting event', 'Deleted event', 'delete the event'),
+  list_event_instances: () =>
+    labels('Checking recurring event dates', 'Checked recurring event dates', 'check recurring event dates'),
+  move_event: () => labels('Moving event', 'Moved event', 'move the event'),
+  remove_event_attendee: () => labels('Removing attendee', 'Removed attendee', 'remove the attendee'),
+  check_availability: () => labels('Checking availability', 'Checked availability', 'check availability'),
+  find_free_slots: () => labels('Finding free time slots', 'Found free time slots', 'find free time slots'),
+  list_calendars: () => labels('Listing calendars', 'Listed calendars', 'list calendars'),
+  get_calendar: () => labels('Checking calendar details', 'Checked calendar details', 'check calendar details'),
+  create_calendar: (title) => {
+    const what = title ? `calendar “${title}”` : 'a calendar';
+    return labels(`Creating ${what}`, `Created ${what}`, `create ${what}`);
+  },
+  update_calendar: (title) => {
+    const what = title ? `calendar “${title}”` : 'the calendar';
+    return labels(`Updating ${what}`, `Updated ${what}`, `update ${what}`);
+  },
+  delete_calendar: () => labels('Deleting calendar', 'Deleted calendar', 'delete the calendar'),
   update_reminder: (action) => {
     const what = action ? `reminder (${action})` : 'reminder';
     return labels(`Updating ${what}`, `Updated ${what}`, `update ${what}`);

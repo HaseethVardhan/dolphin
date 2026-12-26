@@ -223,13 +223,16 @@ export class Sea {
 
   draw(time: number, pointer: Pointer): void {
     const { context, width, height } = this;
+    if (width <= 0 || height <= 0) return;
     context.clearRect(0, 0, width, height);
     if (this.skyDrawnAt < 0 || Math.abs(time - this.skyDrawnAt) >= SKY_EVERY) {
       this.scenery.draw(time);
       this.skyDrawnAt = time;
     }
     const { canvas } = this.scenery;
-    context.drawImage(canvas, 0, 0, width, (canvas.height / canvas.width) * width);
+    if (canvas.width > 0 && canvas.height > 0) {
+      context.drawImage(canvas, 0, 0, width, (canvas.height / canvas.width) * width);
+    }
     let isDolphinShown = false;
     for (const row of this.rows) {
       if (!isDolphinShown && row.near > 1) {

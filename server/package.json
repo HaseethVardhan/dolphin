@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "tsdown",
+    "check:calendar": "tsx scripts/check-calendar.ts",
     "check:gmail": "tsx scripts/check-gmail.ts",
     "composer:deploy": "prisma deploy",
     "composer:dev": "prisma dev",

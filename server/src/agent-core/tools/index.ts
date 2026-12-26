@@ -1,6 +1,7 @@
 import type { ModelMessage, ToolSet } from "ai";
 
 import { textOf } from "../runtime/messages.ts";
+import { calendarQueryOf, calendarTitleOf, calendarTools } from "./calendar.ts";
 import { forget, forgetSubjectOf } from "./forget.ts";
 import { getCurrentTime, placeOf } from "./get-current-time.ts";
 import { readWebPages, sitesOf } from "./read-web-pages.ts";
@@ -25,6 +26,7 @@ export const agentTools = {
   forget,
   update_reminder: updateReminder,
   ...mailTools,
+  ...calendarTools,
 } satisfies ToolSet;
 
 export type ToolName = keyof typeof agentTools;
@@ -36,6 +38,8 @@ export const WORK_TOOLS: ToolName[] = ["startWork", "stopWork"];
 export const MEMORY_TOOLS: ToolName[] = ["remember", "search_memory", "forget", "update_reminder"];
 /** Only while the user has their Gmail connected. */
 export const MAIL_TOOLS = Object.keys(mailTools) as (keyof typeof mailTools)[];
+/** Only while the user has their Google Calendar connected. */
+export const CALENDAR_TOOLS = Object.keys(calendarTools) as (keyof typeof calendarTools)[];
 /** Only while the user is on a voice call. */
 export const LINE_TOOLS: ToolName[] = ["sendToChat", "endCall"];
 
@@ -60,6 +64,25 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   draft_mail: () => null,
   send_draft: () => null,
   organize_mail: mailChangeOf,
+  list_events: calendarQueryOf,
+  list_all_calendar_events: calendarQueryOf,
+  find_events: calendarQueryOf,
+  get_event: () => null,
+  create_event: calendarTitleOf,
+  quick_add_event: calendarTitleOf,
+  update_event: calendarTitleOf,
+  patch_event: calendarTitleOf,
+  delete_event: () => null,
+  list_event_instances: () => null,
+  move_event: () => null,
+  remove_event_attendee: () => null,
+  check_availability: () => null,
+  find_free_slots: () => null,
+  list_calendars: () => null,
+  get_calendar: () => null,
+  create_calendar: calendarTitleOf,
+  update_calendar: calendarTitleOf,
+  delete_calendar: () => null,
 };
 
 /** The input is what the model wrote, so it can be anything. */
