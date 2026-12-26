@@ -8,8 +8,11 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from "@nestjs/common";
+import { waitUntil } from "@prisma/compute";
 
 import { runAgent } from "../agent-core/index.ts";
+import { JobService } from "../jobs/job.service.ts";
+import { toWriterInput } from "../jobs/reports.ts";
 import {
   type AssistantMessage,
   type ChatMessage,
@@ -19,15 +22,14 @@ import {
   toHistory,
   toReply,
 } from "./chat-message.ts";
-import { ChatStore, type ReplyOutcome } from "./chat.store.ts";
+import { ChatStore } from "./chat.store.ts";
 import { type ReplyEvent, ReplyRun } from "./reply-run.ts";
+import { keepSaving, type RunOutcome, saveEnd } from "./run-lease.ts";
 
-const SAVE_EVERY_MS = 500;
-/** Renewing also tells a run that another server has paused or stopped its reply. */
-const RENEW_EVERY_MS = 3_000;
 const LOOK_FOR_ABANDONED_EVERY_MS = 5_000;
 const CHECK_OTHER_SERVER_EVERY_MS = 1_000;
-const FINISH_TRIES = 5;
+/** The host sleeps when nobody is connected, unless we keep it awake. No reply takes this long. */
+const LONGEST_AWAKE_MS = 15 * 60_000;
 
 /**
  * Writes replies in the background, so a reply does not depend on the app staying connected.
@@ -41,7 +43,10 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   private recoveryTimer: NodeJS.Timeout | undefined;
   private isStopping = false;
 
-  constructor(@Inject(ChatStore) private readonly store: ChatStore) {}
+  constructor(
+    @Inject(ChatStore) private readonly store: ChatStore,
+    @Inject(JobService) private readonly jobs: JobService,
+  ) {}
 
   onApplicationBootstrap(): void {
     void this.recover();
@@ -104,6 +109,20 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     });
   }
 
+  /** The longer work that is under way, and the newest message, so the app can tell that one came by itself. */
+  async work(userId: string) {
+    // In this order: a job that is delivered in between then shows as a message, or still as work.
+    const work = await this.jobs.list(userId);
+    const latest = await this.store.latest(userId);
+    return { work, latestId: latest?.id ?? null };
+  }
+
+  /** To the user it is one Dolphin that works, so all of it stops. */
+  async stopWork(userId: string) {
+    await this.jobs.stop(userId);
+    return this.work(userId);
+  }
+
   /** Everything that happens to a reply until it is no longer being written, on any server. */
   async *follow(userId: string, id: string, signal: AbortSignal): AsyncGenerator<ReplyEvent> {
     let last: AssistantMessage | null = null;
@@ -145,19 +164,33 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     run.done = this.write(run).finally(() => {
       this.runs.delete(run.id);
       run.end();
+      // An answer may have waited for this reply to end.
+      waitUntil(this.jobs.look());
     });
+    waitUntil(run.done, { signal: AbortSignal.timeout(LONGEST_AWAKE_MS) });
   }
 
   private async write(run: ReplyRun): Promise<void> {
     const startedAt = Date.now();
     const tokens = { input: 0, output: 0 };
-    let outcome: ReplyOutcome | null = null;
-    const stopSaving = this.keepSaving(run);
+    let outcome: RunOutcome | null = null;
+    const stopSaving = keepSaving(
+      run,
+      (changed) => this.store.save(run, changed),
+      (error) => this.logger.warn(`Could not save reply ${run.id} yet: ${String(error)}`),
+    );
 
     try {
       const history = toHistory(await this.store.history(run.row));
       const { progress, userId, controller } = run;
-      const events = runAgent({ history, progress, userId, signal: controller.signal });
+      const events = runAgent({
+        history,
+        progress,
+        userId,
+        signal: controller.signal,
+        // An answer to longer work is written again from the same reports.
+        ...(toWriterInput(history, progress) ?? { desk: () => this.jobs.deskFor(run) }),
+      });
       for await (const event of events) {
         run.apply(event);
         switch (event.type) {
@@ -191,59 +224,18 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     );
   }
 
-  /** Saves while the reply is written, until the returned function is called. */
-  private keepSaving(run: ReplyRun): () => Promise<void> {
-    let saved = run.progress;
-    let savedAt = Date.now();
-    let saving: Promise<void> | null = null;
-
-    const save = async () => {
-      const { progress } = run;
-      if (progress === saved && Date.now() - savedAt < RENEW_EVERY_MS) return;
-      const { steps, text } = progress;
-      try {
-        const isOurs = await this.store.save(run, {
-          text,
-          ...(steps !== saved.steps && { steps }),
-        });
-        saved = progress;
-        savedAt = Date.now();
-        if (!isOurs) run.controller.abort();
-      } catch (error) {
-        this.logger.warn(`Could not save reply ${run.id} yet: ${String(error)}`);
-      }
-    };
-
-    const timer = setInterval(() => {
-      saving ??= save().finally(() => {
-        saving = null;
-      });
-    }, SAVE_EVERY_MS);
-
-    return async () => {
-      clearInterval(timer);
-      await saving;
-    };
-  }
-
-  /** The last save matters most, so it is tried again while the database is away. */
-  private async saveLast(run: ReplyRun, outcome: ReplyOutcome | null): Promise<void> {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
+  private saveLast(run: ReplyRun, outcome: RunOutcome | null): Promise<void> {
+    return saveEnd(
+      async () => {
         const { progress } = run;
         const isSaved = outcome
           ? await this.store.finish(run, progress, outcome)
           : this.isStopping && (await this.store.release(run, progress));
         if (!isSaved) await this.store.saveLastWords(run, progress);
-        return;
-      } catch (error) {
-        if (attempt >= FINISH_TRIES || this.isStopping) {
-          this.logger.error(`Could not save the end of reply ${run.id}`, stackOf(error));
-          return;
-        }
-        await delay(SAVE_EVERY_MS * 2 ** attempt);
-      }
-    }
+      },
+      () => this.isStopping,
+      (error) => this.logger.error(`Could not save the end of reply ${run.id}`, stackOf(error)),
+    );
   }
 
   private async recover(): Promise<void> {

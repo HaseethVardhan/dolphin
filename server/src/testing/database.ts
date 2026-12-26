@@ -10,7 +10,14 @@ import { startPrismaDevServer } from "@prisma/dev";
 export async function startTestDatabase(): Promise<{ stop: () => Promise<void> }> {
   const url = process.env.TEST_DATABASE_URL;
   const server = url ? null : await startPrismaDevServer({ name: `dolphin-test-${process.pid}` });
-  process.env.DATABASE_URL = url ?? server?.database.prismaORMConnectionString;
+  process.env.DATABASE_URL = url ?? withOneConnection(server?.database.prismaORMConnectionString);
   await promisify(execFile)("npx", ["prisma", "db", "init"], { env: process.env });
   return { stop: async () => server?.close() };
+}
+
+/** The database that we start mixes up queries that several connections send at the same time. */
+function withOneConnection(url = ""): string {
+  const address = new URL(url);
+  address.searchParams.set("connection_limit", "1");
+  return address.href;
 }

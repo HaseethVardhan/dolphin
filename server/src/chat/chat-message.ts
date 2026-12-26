@@ -1,12 +1,15 @@
 import { type ModelMessage, pruneMessages, splitMessages } from "ai";
 
 import {
+  estimateTokens,
   type FailureReason,
+  isHidden,
   type ReplyProgress,
   shortenToolResults,
   subjectOf,
   textOf,
 } from "../agent-core/index.ts";
+import { reportsIn } from "../jobs/reports.ts";
 import type { Models } from "../prisma/contract.d.ts";
 
 export type MessageRow = Models.public_ChatMessage;
@@ -94,7 +97,7 @@ function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage
     write(textOf(message));
     if (message.role !== "assistant" || typeof message.content === "string") continue;
     for (const part of message.content) {
-      if (part.type !== "tool-call") continue;
+      if (part.type !== "tool-call" || isHidden(part.toolName)) continue;
       tools.push({
         id: String(tools.length),
         tool: part.toolName,
@@ -115,7 +118,7 @@ export function toHistory(rows: MessageRow[]): ModelMessage[] {
     if (row.role === "user") return [{ role: "user", content: row.text }];
     const { steps, text } = progressOf(row);
     return [
-      ...shortenToolResults(steps, EARLIER_TOOL_RESULT),
+      ...shortenToolResults(steps.slice(reportsIn(steps).length), EARLIER_TOOL_RESULT),
       ...(text ? [{ role: "assistant" as const, content: text }] : []),
     ];
   });
@@ -131,11 +134,6 @@ export function toHistory(rows: MessageRow[]): ModelMessage[] {
 /** The model needs its reasoning only while it works on a reply. */
 export function withoutReasoning(messages: ModelMessage[]): ModelMessage[] {
   return pruneMessages({ messages, reasoning: "all" });
-}
-
-/** Three bytes a token is high for English and about right for Indian scripts, so we stay under. */
-function estimateTokens(messages: readonly ModelMessage[]): number {
-  return Math.ceil(Buffer.byteLength(JSON.stringify(messages)) / 3);
 }
 
 /** Postgres refuses NUL characters, and half of an emoji in JSON. Neither can be read anyway. */

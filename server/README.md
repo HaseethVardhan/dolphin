@@ -35,7 +35,7 @@ for await (const event of runAgent({ history, progress, signal })) {
 }
 ```
 
-The model runs until it is done, with no limit on steps, output or time. Every run ends with one `finished`, `cancelled` or `failed` event. Aborting `signal` or leaving the loop stops the model request.
+The model runs until it is done, with no limit on output or time. Only one that goes in circles is stopped. Every run ends with one `finished`, `cancelled` or `failed` event. Aborting `signal` or leaving the loop stops the model request.
 
 A run can go on from where another one ended. Pass every event to `advance(progress, event)`, keep what it returns, and give it to the next run as `progress`. A cut-off text loses its last word first (`rewind`), because nobody can tell a whole word from half of one.
 
@@ -45,6 +45,8 @@ What the runtime does about trouble:
 | --- | --- |
 | The provider is overloaded, limits us, or drops the connection | Up to 5 tries for each step, waiting longer each time or as long as the provider asks. Finished steps and text are kept. |
 | The model is silent for 90 seconds | Counts as a dropped connection. |
+| The model asks for the same thing three times in a row, or uses tools in 60 steps | It has to answer with what it has. |
+| The model writes a tool call into its text | It is taken out. |
 | The provider cuts a long answer short | The model is asked to go on. |
 | A tool fails or takes over 60 seconds | The model is told, and can try something else. |
 | The setup is wrong or the provider refuses | The run fails at once. |
@@ -62,7 +64,7 @@ Dolphin searches and reads the web with [Exa](https://exa.ai/docs/llms.txt). Set
 | `searchWeb` | Finds 10 pages, with the parts of each that answer the question | $0.007 a search |
 | `readWebPages` | Reads up to 5 pages or PDFs, live when the answer is a value that changes | $0.001 a page |
 
-- One reply can use the web 8 times. The model reads up to about 17,000 characters each time, and its window has room for 128,000 tokens.
+- A helper can use the web 8 times, and a reply 3 times: what takes more is longer work. The model reads up to about 17,000 characters each time, and its window has room for 128,000 tokens.
 - Results favour India, because we do not know where the user is (`COUNTRY` in `search-web.ts`).
 - `readWebPages` only opens addresses that the user, a tool or an earlier reply gave. Otherwise a web page could tell the model to put the user's words into an address, and so send them to a stranger.
 - Overload and lost connections are tried 3 times. A search may take 15 seconds and a page 25.
@@ -84,6 +86,8 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 | `POST /chat/replies/:id/pause` | Pauses it |
 | `POST /chat/replies/:id/resume` | Goes on with a paused or failed reply |
 | `POST /chat/replies/:id/replace` | Writes another reply, `{ id }`. The old one stays in the database. |
+| `GET /chat/work` | The longer work that is under way, `{ work: [{ id, title }], latestId }` |
+| `POST /chat/work/stop` | Stops all of it |
 
 Each step of a reply says which tool it was, what it was about, and how much of the text came before it (`at`), so the app can show it where it happened.
 
@@ -96,3 +100,36 @@ Pausing, stopping and taking over change the database first. The run that lost i
 A database connection that says nothing for 10 seconds is closed and replaced (`src/prisma/silent-connections.ts`).
 
 The model sees the newest part of the chat that fits in about 48,000 tokens. Everything older stays saved.
+
+## Longer work
+
+When a request needs real research, Dolphin says one line, such as "I am looking into internships", and the reply is over. The work goes on in the background, in several parts at once, while the user chats. The answer comes by itself as a message, one for each thing the user asked for. Meanwhile one line says what Dolphin is doing, however much it is, with Stop for all of it. The parts are never shown.
+
+```
+reply ── startWork ──> job ──> up to 4 research subtasks, at the same time
+                                  └─ the last one to end adds the answer subtask
+                                        └─ the writer ──> message in the chat, once no reply is open
+```
+
+`src/jobs` does this, with two tables and no queue service. A subtask that no run has, or whose lease ran out, is taken by the next server that looks: at once on the server that started it, and within 5 seconds on any other. Leases, saving and takeover work as they do for replies.
+
+| What could go wrong | What happens |
+| --- | --- |
+| A reply is written again after a crash, and starts its work again | It finds its own job by `reply_id` and `number`. |
+| The last parts end at the same moment | Everything that changes a job waits for one lock for each user, so one of them is the last. |
+| The answer is delivered twice | It cannot be: the message has the id of its job. |
+| The user is in the middle of a reply | The answer waits until that is done. It waits 2 minutes for a paused one, which then counts as stopped. |
+| The user stops the work, or has the reply that started it written again | The subtasks are deleted, so their runs can save nothing more and end within 3 seconds. |
+| A part fails | The answer is written from the others, and says what is missing. |
+| The model is overloaded or away | The subtask is tried again every 30 seconds, 5 times. When even the answer cannot be written, the chat shows a failed reply that the user can try again. |
+| A part takes too long | After 5 minutes the web tools tell it to finish. After 8 it is ended. |
+
+- The model has two tools for this, `startWork` and `stopWork`. To change work, it stops it and starts it again. What is under way is part of its instructions in every step, so it needs no tool to ask, and does not have to trust what was said earlier.
+- A reply ends as soon as it has started work. Otherwise Sarvam goes on to do that same work in the chat.
+- Helpers get their brief and nothing else of the chat, and can only read. Links that no tool gave them are taken out of their briefs and reports.
+- The writer gets the chat and the reports as plain text, and no tools. With the reports as a tool result, Sarvam called for more of them and wrote that call into the answer. Links that are in no report are taken out before the user sees them.
+- One user can have 5 jobs at a time and 40 a day, and one server works on 6 subtasks at a time, taking users in turn (`MOST_JOBS`, `MOST_JOBS_A_DAY`, `RUNS_PER_SERVER`).
+- `LLM_REQUESTS_PER_MINUTE` is what the plan of the model allows, for each server. Longer work uses 70% of it, so that replies always get through.
+- To check it: `npm run eval:routing` (is the right work handed over), `eval:answers` (are the answers good), `eval:stress` (does every job answer once). `.agents/skills/verify-dolphin` drives all of it in a browser.
+- Prisma Compute puts a server to sleep when no request is open. `waitUntil` keeps it awake while a reply or a subtask is worked on, so the user can close the app. It does nothing on other hosts.
+- The app asks `GET /chat/work` every 3 seconds while something is under way. When `latestId` is a message it does not have, it loads the chat.

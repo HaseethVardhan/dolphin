@@ -7,10 +7,8 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { INestApplication } from "@nestjs/common";
-import { NestFactory } from "@nestjs/core";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
-import { startTestDatabase } from "../testing/database.ts";
+import { startChatApp } from "../testing/chat-app.ts";
 import {
   listen,
   replyWithError,
@@ -22,9 +20,9 @@ import {
 import type { AssistantMessage, ChatMessage } from "./chat-message.ts";
 import type { ReplyEvent } from "./reply-run.ts";
 
-let database: Awaited<ReturnType<typeof startTestDatabase>>;
-let db: typeof import("../prisma/db.ts").db;
-let startApp: () => Promise<{ app: INestApplication; url: string }>;
+let chat: Awaited<ReturnType<typeof startChatApp>>;
+let db: typeof chat.db;
+let startApp: typeof chat.startServer;
 let app: INestApplication;
 let url: string;
 let signToken: (userId: string) => Promise<string>;
@@ -119,52 +117,18 @@ const texts = (messages: ChatMessage[]) => messages.map(({ text }) => text);
 describe("chat", { timeout: 60_000 }, () => {
   before(async () => {
     servers = [];
-    database = await startTestDatabase();
-    const { publicKey, privateKey } = await generateKeyPair("ES256");
-    const jwk = { ...(await exportJWK(publicKey)), kid: "test-key", alg: "ES256" };
-    const supabase = await listen((_request, response) => {
-      response.setHeader("content-type", "application/json");
-      response.end(JSON.stringify({ keys: [jwk] }));
-    });
-    signToken = (userId) =>
-      new SignJWT({})
-        .setProtectedHeader({ alg: "ES256", kid: "test-key" })
-        .setSubject(userId)
-        .setIssuer(`${supabase.url}/auth/v1`)
-        .setAudience("authenticated")
-        .setExpirationTime("5m")
-        .sign(privateKey);
-
-    process.env.SUPABASE_URL = supabase.url;
-    process.env.LLM_API_KEY = "test-key";
-    process.env.LLM_MODEL = "test-model";
-    const model = await listen(async (incoming, response) => {
-      let body = "";
-      for await (const chunk of incoming) body += chunk;
+    chat = await startChatApp((body, response) => {
       modelRequests.push(JSON.parse(body));
       responses.shift()?.(response);
     });
-    process.env.LLM_BASE_URL = model.url;
-    servers.push(supabase, model);
-
-    ({ db } = await import("../prisma/db.ts"));
-    const { ChatModule } = await import("./chat.module.ts");
-    startApp = async () => {
-      const started = await NestFactory.create(ChatModule, {
-        logger: false,
-        forceCloseConnections: true,
-      });
-      await started.listen(0, "127.0.0.1");
-      return { app: started, url: await started.getUrl() };
-    };
+    ({ db, signToken, startServer: startApp } = chat);
     ({ app, url } = await startApp());
   });
 
   after(async () => {
     await app.close();
     for (const server of servers) server.stop();
-    await db.close();
-    await database.stop();
+    await chat.stop();
   });
 
   beforeEach(async () => {

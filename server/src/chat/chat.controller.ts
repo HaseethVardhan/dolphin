@@ -95,6 +95,17 @@ export class ChatController {
     return { reply: await this.chat.replace(userId, id, body.id) };
   }
 
+  @Get("work")
+  work(@CurrentUser() { id: userId }: AuthenticatedUser) {
+    return this.chat.work(userId);
+  }
+
+  @Post("work/stop")
+  @HttpCode(200)
+  stopWork(@CurrentUser() { id: userId }: AuthenticatedUser) {
+    return this.chat.stopWork(userId);
+  }
+
   /** One JSON event a line. Blank lines keep the connection open while the model thinks. */
   @Get("replies/:id/events")
   async follow(

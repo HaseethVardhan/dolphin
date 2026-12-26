@@ -34,8 +34,10 @@ function createDb() {
 
 /** Set up like the pool that Prisma Composer makes. */
 function createPool(url: string): Pool {
+  const limit = Number(new URL(url).searchParams.get("connection_limit"));
   const pool = new Pool({
     connectionString: url,
+    ...(limit > 0 && { max: limit }),
     connectionTimeoutMillis: 20_000,
     idleTimeoutMillis: 5_000,
     allowExitOnIdle: true,

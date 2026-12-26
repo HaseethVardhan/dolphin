@@ -4,25 +4,19 @@ import { ConflictException, Inject, Injectable, NotFoundException } from "@nestj
 import { or } from "@prisma/orm-postgres/orm-client";
 
 import type { ReplyProgress } from "../agent-core/index.ts";
+import { type JobRow, stopJobsOf, takeAnswers } from "../jobs/job.store.ts";
+import { reportsIn } from "../jobs/reports.ts";
 import { PrismaService } from "../prisma.service.ts";
-import { type MessageRow, type ReplyFailure, toStorable, withoutReasoning } from "./chat-message.ts";
+import { changeForUser, type Orm, type Transaction } from "../prisma/user-lock.ts";
+import { type MessageRow, progressOf, type ReplyFailure, withoutReasoning } from "./chat-message.ts";
+import { leaseEnd, type RunKey, type RunOutcome, toColumns } from "./run-lease.ts";
 
-type Transaction = Parameters<Parameters<PrismaService["db"]["transaction"]>[0]>[0];
-type Orm = Pick<Transaction, "orm">;
-
-/** Names a run and the reply it writes. */
-export interface RunKey {
-  id: string;
-  runId: string;
-}
-
-export type ReplyOutcome = { status: "finished" } | { status: "failed"; failure: ReplyFailure };
-
-/** A run that says nothing for this long is gone. */
-const LEASE_MS = 15_000;
 const MAX_RECOVERIES = 5;
 const MAX_HISTORY_ROWS = 200;
+const END_ROWS = 16;
 const RECOVERY_BATCH = 10;
+/** An answer waits this long for a reply that the user has paused, and may come back to. */
+const PAUSE_MS = 2 * 60_000;
 const NOT_RUNNING = { runId: null, leaseExpiresAt: null };
 
 /**
@@ -49,6 +43,15 @@ export class ChatStore {
     return (await this.page(userId, { before: position, limit: MAX_HISTORY_ROWS })).rows;
   }
 
+  /** The last few messages up to this one, with it. */
+  async endOfChat({ userId, position }: MessageRow): Promise<MessageRow[]> {
+    return (await this.page(userId, { before: position + 1, limit: END_ROWS })).rows;
+  }
+
+  latest(userId: string): Promise<LatestMessage | null> {
+    return latestMessage(this.prisma.db, userId);
+  }
+
   find(userId: string, id: string): Promise<MessageRow | null> {
     return this.prisma.db.orm.public.ChatMessage.first({ id, userId });
   }
@@ -69,10 +72,7 @@ export class ChatStore {
       // Only the latest reply can still be open.
       const latest = await latestMessage(tx, userId);
       if (latest?.status === "working" || latest?.status === "paused") {
-        await tx.orm.public.ChatMessage.where({ id: latest.id }).updateAndCount({
-          status: "stopped",
-          leaseExpiresAt: null,
-        });
+        await stopReply(tx, latest);
       }
       const message = await tx.orm.public.ChatMessage.create({ id, userId, role: "user", text });
       return [message, await createReply(tx, userId, replyId, runId)];
@@ -110,12 +110,43 @@ export class ChatStore {
       const replacement = await tx.orm.public.ChatMessage.first({ id: newId, userId });
       if (replacement) return replacement;
 
-      await requireLatestReply(tx, userId, id);
+      const replaced = await requireLatestReply(tx, userId, id);
       await tx.orm.public.ChatMessage.where({ id }).updateAndCount({
         status: "replaced",
         ...NOT_RUNNING,
       });
-      return createReply(tx, userId, newId, runId);
+      // The new reply decides again whether to start any.
+      await stopJobsOf(tx, userId, id);
+      // Another answer to longer work is written from the same reports.
+      return createReply(tx, userId, newId, runId, reportsIn(progressOf(replaced).steps));
+    });
+  }
+
+  /**
+   * Puts the answers of finished jobs at the end of the chat, unless a reply is open there: only the
+   * latest message can be an open reply. The message has the id of its job, so it cannot come twice.
+   */
+  deliver(userId: string): Promise<JobRow[]> {
+    return this.change(userId, async (tx) => {
+      const latest = await latestMessage(tx, userId);
+      const isPaused = latest?.status === "paused";
+      if (latest?.status === "working") return [];
+      if (isPaused && Date.now() - latest.updatedAt.getTime() < PAUSE_MS) return [];
+
+      const answers = await takeAnswers(tx, userId);
+      if (isPaused && answers.length > 0) await stopReply(tx, latest);
+      for (const { job, steps, text, failure } of answers) {
+        await tx.orm.public.ChatMessage.create({
+          id: job.id,
+          userId,
+          role: "assistant",
+          status: failure === null ? "finished" : "failed",
+          failure,
+          steps,
+          text,
+        });
+      }
+      return answers.map(({ job }) => job);
     });
   }
 
@@ -134,7 +165,7 @@ export class ChatStore {
   finish(
     { id, runId }: RunKey,
     { steps, text }: ReplyProgress,
-    outcome: ReplyOutcome,
+    outcome: RunOutcome,
   ): Promise<boolean> {
     const isFinished = outcome.status === "finished";
     return this.write(isFinished ? { id, runId } : { id, runId, status: "working" }, {
@@ -193,13 +224,8 @@ export class ChatStore {
     return (await this.prisma.db.orm.public.ChatMessage.where({ ...reply }).updateAndCount(values)) > 0;
   }
 
-  /** Runs changes to one user's chat one at a time, across every server. */
   private change<T>(userId: string, apply: (tx: Transaction) => Promise<T>): Promise<T> {
-    return this.prisma.db.transaction(async (tx) => {
-      const lock = tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 0))`;
-      await tx.execute(lock.affectedCount().build());
-      return apply(tx);
-    });
+    return changeForUser(this.prisma, userId, apply);
   }
 }
 
@@ -209,10 +235,22 @@ function visibleMessages({ orm }: Orm, userId: string) {
   );
 }
 
-function latestMessage(tx: Orm, userId: string): Promise<MessageRow | null> {
+type LatestMessage = Pick<MessageRow, "id" | "status" | "updatedAt">;
+
+/** Without its steps, because it is asked for every few seconds and they can be long. */
+function latestMessage(tx: Orm, userId: string): Promise<LatestMessage | null> {
   return visibleMessages(tx, userId)
+    .select("id", "status", "updatedAt")
     .orderBy((m) => m.position.desc())
     .first();
+}
+
+/** One that has finished in the meantime stays finished. */
+function stopReply({ orm }: Orm, { id, status }: LatestMessage): Promise<number> {
+  return orm.public.ChatMessage.where({ id, status }).updateAndCount({
+    status: "stopped",
+    leaseExpiresAt: null,
+  });
 }
 
 function createReply(
@@ -220,13 +258,14 @@ function createReply(
   userId: string,
   id: string,
   runId: string,
+  steps: ReplyProgress["steps"] = [],
 ): Promise<MessageRow> {
   return orm.public.ChatMessage.create({
     id,
     userId,
     role: "assistant",
     status: "working",
-    steps: [],
+    ...toColumns({ steps }),
     runId,
     leaseExpiresAt: leaseEnd(),
   });
@@ -243,21 +282,4 @@ async function requireLatestReply(tx: Orm, userId: string, id: string): Promise<
   const latest = await latestMessage(tx, userId);
   if (latest?.id !== id) throw new ConflictException("The chat has moved on from this reply.");
   return reply;
-}
-
-function toColumns({ steps, text }: Partial<ReplyProgress>) {
-  return {
-    ...(text !== undefined && { text: toStorable(text) }),
-    ...(steps && {
-      steps: JSON.parse(
-        JSON.stringify(steps, (_key, value) =>
-          typeof value === "string" ? toStorable(value) : value,
-        ),
-      ),
-    }),
-  };
-}
-
-function leaseEnd(): Date {
-  return new Date(Date.now() + LEASE_MS);
 }

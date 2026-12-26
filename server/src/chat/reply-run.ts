@@ -1,6 +1,12 @@
 import { EventEmitter, on } from "node:events";
 
-import { advance, type AgentEvent, type ReplyProgress, subjectOf } from "../agent-core/index.ts";
+import {
+  advance,
+  type AgentEvent,
+  isHidden,
+  type ReplyProgress,
+  subjectOf,
+} from "../agent-core/index.ts";
 import {
   type AssistantMessage,
   type MessageRow,
@@ -46,6 +52,7 @@ export class ReplyRun {
         if (canAppend) return this.emit(event);
         break;
       case "tool-call":
+        if (isHidden(event.tool)) break;
         this.calls.push({
           callId: event.callId,
           tool: event.tool,

@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { JobService } from "../jobs/job.service.ts";
+import { JobStore } from "../jobs/job.store.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { ChatController } from "./chat.controller.ts";
 import { ChatService } from "./chat.service.ts";
@@ -6,6 +8,6 @@ import { ChatStore } from "./chat.store.ts";
 
 @Module({
   controllers: [ChatController],
-  providers: [ChatService, ChatStore, PrismaService],
+  providers: [ChatService, ChatStore, JobService, JobStore, PrismaService],
 })
 export class ChatModule {}
