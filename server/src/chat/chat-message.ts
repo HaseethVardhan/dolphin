@@ -8,7 +8,7 @@ import {
   subjectOf,
   visibleTextOf,
 } from "../agent-core/index.ts";
-import { reportsIn } from "../jobs/reports.ts";
+import { lastTextOf, reportsIn } from "../jobs/reports.ts";
 import type { Models } from "../prisma/contract.d.ts";
 
 export type MessageRow = Models.public_ChatMessage;
@@ -59,12 +59,15 @@ export function toReply(
   { id, status, failure, createdAt }: MessageRow,
   progress: ReplyProgress,
 ): AssistantMessage {
+  const { steps, text } = describeProgress(progress);
   return {
     id,
     role: "assistant",
     // A replaced reply is only ever read by a device that has not heard of its replacement.
     status: status === null || status === "replaced" ? "stopped" : status,
-    ...describeProgress(progress),
+    steps,
+    // Some models write their whole answer before they use a tool, and nothing after it.
+    text: text || (status === "finished" ? lastTextOf(progress) : ""),
     failure: failure as ReplyFailure | null,
     isRetrying: false,
     createdAt: createdAt.toISOString(),

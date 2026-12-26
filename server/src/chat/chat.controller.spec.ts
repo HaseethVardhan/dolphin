@@ -14,6 +14,7 @@ import {
   replyWithError,
   replyWithText,
   replyWithToolCall,
+  replyWithToolCalls,
   type Respond,
   sendChunk,
 } from "../testing/model-server.ts";
@@ -178,6 +179,17 @@ describe("chat", { timeout: 60_000 }, () => {
     assert.deepEqual(new Set(used.map(({ subject }) => subject)), new Set(["New York"]));
     assert.equal(replies.at(-1)?.text, "It is 5.");
     assert.deepEqual((await list()).messages[1], replies.at(-1));
+  });
+
+  it("shows what was written before a tool when nothing comes after it", TEST, async () => {
+    responses = [replyWithToolCalls([["getCurrentTime", {}]], { words: "It is late." }), say("")];
+
+    const reply = await outcome(await send("What time is it?"));
+
+    assert.equal(reply.status, "finished");
+    assert.equal(reply.text, "It is late.");
+    assert.equal(modelRequests.length, 2);
+    assert.deepEqual((await list()).messages[1], reply);
   });
 
   it("shows what it searched for, and searches for this user without naming them", TEST, async () => {

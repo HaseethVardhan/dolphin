@@ -91,7 +91,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 | `GET /chat/work` | The longer work that is under way, `{ work: [{ id, title }], latestId }` |
 | `POST /chat/work/stop` | Stops all of it |
 
-Each step of a reply says which tool it was, what it was about, and how much of the text came before it (`at`), so the app can show it where it happened. What the model writes before it uses a tool is a draft of the answer that follows, so it is left out (`visibleTextOf`). Only the line before `startWork` stays.
+Each step of a reply says which tool it was, what it was about, and how much of the text came before it (`at`), so the app can show it where it happened. What the model writes before it uses a tool is a draft of the answer that follows, so it is left out (`visibleTextOf`). It stays before `startWork`, and when nothing follows it.
 
 All of them need a Supabase access token, and all can be repeated safely. Prisma Compute holds streamed responses back, so the app falls back to `GET /chat/replies/:id`.
 

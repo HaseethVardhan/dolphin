@@ -29,7 +29,7 @@ import { contextRoom } from "./context-window.ts";
 import { CONTINUE_INSTRUCTION, withoutLastWord } from "./continuation.ts";
 import { AgentError, classifyFailure, errorMessage, isTooLong } from "./failure.ts";
 import { instructionsFor, type PromptRole } from "./instructions.ts";
-import { estimateTokens, fitContext, shortenToolResults, withoutToolSyntax } from "./messages.ts";
+import { estimateTokens, fitContext, shortenToolResults, textOf, withoutToolSyntax } from "./messages.ts";
 import { advance } from "./progress.ts";
 import type { AgentEvent, AgentInput, AgentLimits, ReplyProgress } from "./types.ts";
 
@@ -390,7 +390,7 @@ async function* streamStep({
     text = clean;
     yield { type: "rewind", text };
   }
-  const hasSpoken = text !== "" || steps.some((message) => visibleTextOf(message) !== "");
+  const hasSpoken = text !== "" || steps.some((message) => textOf(message) !== "");
   const hasStalled = finishReason === "length" && !hasStarted;
   if (toolCalls.length === 0 && (!hasSpoken || hasStalled)) {
     throw new AgentError("empty", `The model wrote nothing (${finishReason})`);
