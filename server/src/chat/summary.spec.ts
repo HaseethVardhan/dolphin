@@ -5,7 +5,7 @@ import { type MessageRow, toHistory } from "./chat-message.ts";
 import { toFold, toSummarizerInput, trimSummary } from "./summary.ts";
 
 const row = (role: "user" | "assistant", text: string, position = 0) =>
-  ({ role, text, position, steps: role === "user" ? null : [], createdAt: new Date("2026-12-25T20:00:00Z") }) as unknown as MessageRow;
+  ({ role, text, position, steps: role === "user" ? null : [], callSeconds: null, createdAt: new Date("2026-12-25T20:00:00Z") }) as unknown as MessageRow;
 /** `turns` times a question and its answer, each of about `tokens`. */
 const chatOf = (turns: number, tokens: number) =>
   Array.from({ length: turns * 2 }, (_, index) => row(index % 2 ? "assistant" : "user", "word ".repeat(tokens * 0.8), index + 1));

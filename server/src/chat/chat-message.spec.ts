@@ -5,7 +5,7 @@ import type { ModelMessage } from "ai";
 
 import { type MessageRow, toHistory } from "./chat-message.ts";
 
-const user = (text: string) => ({ role: "user", text }) as MessageRow;
+const user = (text: string) => ({ role: "user", text, callSeconds: null }) as MessageRow;
 
 describe("toHistory", () => {
   it("keeps the chat when an earlier reply read a lot of the web", () => {
@@ -26,12 +26,28 @@ describe("toHistory", () => {
         ],
       },
     ]).flat();
-    const reply = { role: "assistant", text: "Pune is lovely.", steps: pages } as unknown as MessageRow;
+    const reply = { role: "assistant", text: "Pune is lovely.", steps: pages, callSeconds: null } as unknown as MessageRow;
 
     const history = toHistory([user("I live in Pune."), reply, user("And in winter?")]);
 
     assert.equal(history[0]?.content, "I live in Pune.");
     assert.equal(history.at(-2)?.content, "Pune is lovely.");
     assert.equal(history.length, 1 + pages.length + 2);
+  });
+
+  it("gives a call that has no notes yet as one message, without what nobody said", () => {
+    const steps: ModelMessage[] = [
+      { role: "user", content: "[The call has just connected, and you say hello.]" },
+      { role: "assistant", content: "Hey!" },
+      { role: "user", content: "Send me a recipe." },
+      { role: "assistant", content: "Done." },
+    ];
+    const call = { role: "user", text: "", steps, callSeconds: 39, runId: null } as unknown as MessageRow;
+
+    const [about, question, ...others] = toHistory([call, user("What did we talk about?")]);
+
+    assert.match(String(about?.content), /voice call of about 1 min.*\nDolphin: Hey!\nUser: Send me a recipe\.\nDolphin: Done\.\]$/);
+    assert.equal(question?.content, "What did we talk about?");
+    assert.equal(others.length, 0);
   });
 });

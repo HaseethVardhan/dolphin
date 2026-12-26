@@ -285,10 +285,10 @@ function visibleMessages({ orm }: Orm, userId: string) {
   );
 }
 
-type LatestMessage = Pick<MessageRow, "id" | "status" | "updatedAt">;
+export type LatestMessage = Pick<MessageRow, "id" | "status" | "updatedAt">;
 
 /** Without its steps, because it is asked for every few seconds and they can be long. */
-function latestMessage(tx: Orm, userId: string): Promise<LatestMessage | null> {
+export function latestMessage(tx: Orm, userId: string): Promise<LatestMessage | null> {
   return visibleMessages(tx, userId)
     .select("id", "status", "updatedAt")
     .orderBy((m) => m.position.desc())
@@ -296,7 +296,7 @@ function latestMessage(tx: Orm, userId: string): Promise<LatestMessage | null> {
 }
 
 /** One that has finished in the meantime stays finished. */
-function stopReply({ orm }: Orm, { id, status }: LatestMessage): Promise<number> {
+export function stopReply({ orm }: Orm, { id, status }: LatestMessage): Promise<number> {
   return orm.public.ChatMessage.where({ id, status }).updateAndCount({
     status: "stopped",
     leaseExpiresAt: null,

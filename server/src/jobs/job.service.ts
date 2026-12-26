@@ -78,17 +78,22 @@ export class JobService implements OnApplicationBootstrap, BeforeApplicationShut
     return (await this.store.open(userId)).map(({ id, title }) => ({ id, title }));
   }
 
+  deliveredSince(userId: string, since: Date): Promise<JobRow[]> {
+    return this.store.deliveredSince(userId, since);
+  }
+
   async stop(userId: string): Promise<void> {
     await this.store.stop(userId);
   }
 
   /**
    * Lets one step of a reply start and stop jobs. A step that is tried again after its connection was
-   * lost has a desk of its own, which counts from 0 again and so finds the jobs that were started.
+   * lost has a desk of its own, which counts from `first` again and so finds the jobs that were started.
+   * A call goes on starting them, so there `first` is how many it has started by then.
    */
-  deskFor({ userId, id, runId }: RunKey & { userId: string }): WorkDesk {
+  deskFor({ userId, id, runId }: RunKey & { userId: string }, first = 0): WorkDesk {
     const run = { id, runId };
-    let started = 0;
+    let started = first;
     return {
       describe: () => this.describe(userId),
       start: async (jobs) => {

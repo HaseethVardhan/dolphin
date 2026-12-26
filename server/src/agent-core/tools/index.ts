@@ -3,6 +3,7 @@ import type { ToolSet } from "ai";
 import { getCurrentTime, placeOf } from "./get-current-time.ts";
 import { readWebPages, sitesOf } from "./read-web-pages.ts";
 import { queryOf, searchWeb } from "./search-web.ts";
+import { endCall, sendToChat } from "./call.ts";
 import { startWork, stopWork } from "./work.ts";
 
 export const agentTools = {
@@ -11,12 +12,18 @@ export const agentTools = {
   readWebPages,
   startWork,
   stopWork,
+  sendToChat,
+  endCall,
 } satisfies ToolSet;
 
 export type ToolName = keyof typeof agentTools;
 
 /** All that a helper may use. None of these changes anything. */
 export const READING_TOOLS: ToolName[] = ["getCurrentTime", "searchWeb", "readWebPages"];
+/** For replies in the chat. */
+export const CHAT_TOOLS: ToolName[] = [...READING_TOOLS, "startWork", "stopWork"];
+/** For a voice call. */
+export const CALL_TOOLS: ToolName[] = [...CHAT_TOOLS, "sendToChat", "endCall"];
 
 /**
  * What each tool call is about, in a few words that the user may see. Leave out anything private: the

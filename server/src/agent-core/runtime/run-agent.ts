@@ -12,12 +12,15 @@ import {
 
 import { takeTurn } from "../providers/pace.ts";
 import { resolveModel } from "../providers/resolve-model.ts";
-import { agentTools, isHidden, READING_TOOLS, type ToolName } from "../tools/index.ts";
+import { agentTools, CALL_TOOLS, CHAT_TOOLS, isHidden, READING_TOOLS } from "../tools/index.ts";
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
 import { createWebAccess } from "../tools/web-access.ts";
+import type { CallLine } from "../tools/call.ts";
 import type { WorkDesk } from "../tools/work.ts";
 import { contextRoom } from "./context-window.ts";
 import { CONTINUE_INSTRUCTION, withoutLastWord } from "./continuation.ts";
+import { DO_IT_NOW, isOnlyPromised } from "./promise.ts";
+import { repairToolCall } from "./repair.ts";
 import { AgentError, classifyFailure, errorMessage, isTooLong } from "./failure.ts";
 import { instructionsFor, type PromptRole } from "./instructions.ts";
 import { estimateTokens, fitContext, shortenToolResults, textOf, withoutToolSyntax } from "./messages.ts";
@@ -34,14 +37,17 @@ const MAX_TOOL_OUTPUT = 20_000;
 /** When the provider still says it is too much after this many times, it is not the length that is wrong. */
 const MOST_HALVINGS = 3;
 /** These get all they need in their first message. */
-const ROLES_WITHOUT_TOOLS: PromptRole[] = ["writer", "starter", "summarizer"];
+const ROLES_WITHOUT_TOOLS: PromptRole[] = ["writer", "starter", "callStarter", "summarizer", "callSummarizer"];
 /** Everything that these may link is in what they were given. */
 const ROLES_WITH_KNOWN_LINKS: PromptRole[] = ["writer", "summarizer"];
 /** No work needs this many. Without an end, a model that is stuck would ask for tools for good. */
 const MOST_TOOL_STEPS = 60;
 /** Steps with the same calls that show that it goes in circles. */
 const SAME_STEPS = 3;
-const ALL_TOOLS = Object.keys(agentTools) as ToolName[];
+/** Someone is waiting for these, and thinking first takes Sarvam several seconds. */
+const ROLES_IN_A_HURRY: PromptRole[] = ["caller", "callStarter", "callSummarizer"];
+const OTHER_LETTERS = /(?!\p{Script=Latin})\p{L}/u;
+const WITHOUT_THINKING = { llm: { reasoningEffort: "none" } };
 
 /**
  * Answers the last message of `history`, and runs until the model is done. Every run ends with one
@@ -61,6 +67,7 @@ export async function* runAgent({
   const runSignal = signal ? AbortSignal.any([signal, run.signal]) : run.signal;
   let progress = startingPoint;
   let attempt = 1;
+  let isReminded = false;
   let history = firstHistory;
   let canCompact = compact !== undefined;
   let mostTokens = contextRoom();
@@ -85,11 +92,12 @@ export async function* runAgent({
         const events = streamStep({
           ...input,
           mustAnswer: isStuck(progress.steps),
+          isFirstTry: attempt === 1,
           history,
           progress,
           mostTokens,
           ...(handover === "unsaid" && {
-            role: "starter",
+            role: input.role === "caller" ? "callStarter" : "starter",
             desk: undefined,
             history: [whatHasStarted(history, progress.steps)],
             progress: { steps: [], text: progress.text },
@@ -113,6 +121,12 @@ export async function* runAgent({
         yield finished;
 
         if (step.toolCalls.length === 0) {
+          // Without thinking, Sarvam now and then says that it does something and leaves it at that.
+          if (input.line && !isReminded && isOnlyPromised(progress.steps)) {
+            isReminded = true;
+            progress = { ...progress, steps: [...progress.steps, { role: "user", content: DO_IT_NOW }] };
+            continue;
+          }
           yield { type: "finished" };
           return;
         }
@@ -211,11 +225,12 @@ function toolCallsIn(steps: ModelMessage[]): string[] {
 
 interface StepInput
   extends Pick<AgentLimits, "modelSilenceMs" | "toolMs">,
-    Pick<AgentInput, "history" | "userId" | "desk" | "wrapUpAt"> {
+    Pick<AgentInput, "history" | "userId" | "desk" | "line" | "style" | "wrapUpAt"> {
   /** The starter only says that work has begun. */
   role?: PromptRole;
   /** It has done all that it may, and now has to say something. */
   mustAnswer: boolean;
+  isFirstTry: boolean;
   progress: ReplyProgress;
   /** How much of the chat and of what the tools found is sent. */
   mostTokens: number;
@@ -236,6 +251,9 @@ async function* streamStep({
   userId,
   role = "dolphin",
   desk: openDesk,
+  line,
+  style,
+  isFirstTry,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -248,9 +266,9 @@ async function* streamStep({
   const webAccess = createWebAccess(userId, steps, { wrapUpAt, hasDesk: desk !== undefined });
   const result = streamText({
     model: resolveModel(),
-    instructions: instructionsFor(role, new Date(), await desk?.describe()),
+    instructions: instructionsFor(role, new Date(), await desk?.describe(), style),
     messages: fitContext(
-      history,
+      style?.language === "English" && isFirstTry ? askForEnglish(history) : history,
       [
         ...steps,
         ...(textToContinue
@@ -266,14 +284,27 @@ async function* streamStep({
     // Sarvam goes on calling tools when it has used some before. Without any on offer, it writes the
     // calls into its answer, so it always keeps the one that does no harm.
     activeTools:
-      ROLES_WITHOUT_TOOLS.includes(role) ? [] : mustAnswer ? ["getCurrentTime"] : desk ? ALL_TOOLS : READING_TOOLS,
+      ROLES_WITHOUT_TOOLS.includes(role)
+        ? []
+        : mustAnswer
+          ? ["getCurrentTime"]
+          : line
+            ? CALL_TOOLS
+            : desk
+              ? CHAT_TOOLS
+              : READING_TOOLS,
     toolsContext: {
       searchWeb: webAccess,
       readWebPages: webAccess,
       // Without a desk these two are not offered.
       startWork: desk as WorkDesk,
       stopWork: desk as WorkDesk,
+      // Nor these without a call.
+      sendToChat: line as CallLine,
+      endCall: line as CallLine,
     },
+    repairToolCall,
+    ...(ROLES_IN_A_HURRY.includes(role) && { providerOptions: WITHOUT_THINKING }),
     abortSignal: signal,
     // Tries are counted in `runAgent`, which can also go on from a half-written answer.
     maxRetries: 0,
@@ -360,6 +391,20 @@ async function* streamStep({
   }
 
   return { finishReason, toolCalls, messages: toStepMessages(messages, text), usage };
+}
+
+/**
+ * Says next to the last words of the user that they speak English now. In the instructions alone that loses
+ * against what was said before: after some Hindi, Sarvam answered English in Hindi every time. It is only there
+ * when the language changes, because with it the model has more trouble calling its tools.
+ */
+function askForEnglish(history: ModelMessage[]): ModelMessage[] {
+  const last = history.at(-1);
+  const answer = history.filter(({ role }) => role === "assistant").at(-1);
+  if (last?.role !== "user" || typeof last.content !== "string") return history;
+  if (!OTHER_LETTERS.test(last.content + (answer ? textOf(answer) : ""))) return history;
+  const content = `${last.content}\n\n[I speak English now, so answer only in English.]`;
+  return [...history.slice(0, -1), { ...last, content }];
 }
 
 /** The messages of a step, with the text exactly as it was sent, and no oversized tool output. */
