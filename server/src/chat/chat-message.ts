@@ -8,6 +8,7 @@ import {
   subjectOf,
   visibleTextOf,
 } from "../agent-core/index.ts";
+import { transcriptOf } from "../calls/transcript.ts";
 import { lastTextOf, reportsIn } from "../jobs/reports.ts";
 import type { Models } from "../prisma/contract.d.ts";
 
@@ -41,18 +42,27 @@ export interface AssistantMessage {
   createdAt: string;
 }
 
-export type ChatMessage =
-  | { id: string; role: "user"; text: string; createdAt: string }
-  | AssistantMessage;
+export interface UserMessage {
+  id: string;
+  role: "user";
+  text: string;
+  createdAt: string;
+  /** Only for a voice call, which has no text. What was said in it is for Dolphin, and stays here. */
+  call?: { seconds: number; isLive: boolean };
+}
+
+export type ChatMessage = UserMessage | AssistantMessage;
 
 /** Web pages from earlier replies would otherwise push the chat itself out. */
 const EARLIER_TOOL_RESULT = 2_000;
 
 export function toChatMessage(row: MessageRow): ChatMessage {
-  const { id, role, text, createdAt } = row;
-  return role === "user"
-    ? { id, role, text, createdAt: createdAt.toISOString() }
-    : toReply(row, progressOf(row));
+  const { id, role, text, createdAt, callSeconds, runId } = row;
+  if (role === "assistant") return toReply(row, progressOf(row));
+  const message = { id, role, createdAt: createdAt.toISOString() };
+  return callSeconds === null
+    ? { ...message, text }
+    : { ...message, text: "", call: { seconds: callSeconds, isLive: runId !== null } };
 }
 
 export function toReply(
@@ -134,8 +144,21 @@ function toSummaryMessage({ text }: ChatSummary): ModelMessage {
 
 /** One message of the chat, as the model reads it in later replies. */
 export function toModelMessages(row: MessageRow): ModelMessage[] {
-  if (row.role === "user") return [{ role: "user", content: row.text }];
   const { steps, text } = progressOf(row);
+  if (row.callSeconds !== null) {
+    const minutes = Math.max(1, Math.round(row.callSeconds / 60));
+    const about =
+      row.runId === null
+        ? `[You and the user had a voice call of about ${minutes} min here.`
+        : "[You and the user are on a voice call right now, and they also type here.";
+    if (text) return [{ role: "user", content: `${about} In short: ${text}]` }];
+    // Until the summary is written, all that was said stands in for it. As messages of its own, the model
+    // cannot tell where the call ends, and says that they talked about its hello.
+    return row.runId === null
+      ? [{ role: "user", content: `${about} This is what was said:\n${transcriptOf(steps)}]` }]
+      : [{ role: "user", content: `${about} This is what was said:]` }, ...shortenToolResults(steps, EARLIER_TOOL_RESULT)];
+  }
+  if (row.role === "user") return [{ role: "user", content: text }];
   return withoutReasoning([
     ...shortenToolResults(steps.slice(reportsIn(steps).length), EARLIER_TOOL_RESULT),
     ...(text ? [{ role: "assistant" as const, content: text }] : []),

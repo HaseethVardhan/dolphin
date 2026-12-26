@@ -1,7 +1,9 @@
 import type { LanguageModelUsage, ModelMessage } from "ai";
 
+import type { CallLine } from "../tools/call.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
 import type { WorkDesk } from "../tools/work.ts";
+import type { SpeakingStyle } from "./instructions.ts";
 
 /** How far a reply has got. Pass it back to `runAgent` to go on from there. */
 export interface ReplyProgress {
@@ -11,7 +13,7 @@ export interface ReplyProgress {
   text: string;
 }
 
-type AgentRole = "dolphin" | "helper" | "writer" | "summarizer";
+type AgentRole = "dolphin" | "caller" | "helper" | "writer" | "summarizer" | "callSummarizer";
 
 export interface AgentInput {
   /** The conversation up to and including the message to answer. */
@@ -27,7 +29,8 @@ export interface AgentInput {
   memoryAccess?: MemoryAccess;
   /**
    * A helper does one part of longer work for Dolphin. It only reads, and reports. The writer turns the
-   * reports into an answer, and uses no tools. The summarizer keeps the notes of a long chat.
+   * reports into an answer, and uses no tools. The summarizer keeps the notes of a long chat. The caller
+   * is Dolphin on a voice call, and the call summarizer writes what was said in one.
    */
   role?: AgentRole;
   /**
@@ -35,6 +38,9 @@ export interface AgentInput {
    * everything itself.
    */
   desk?: () => WorkDesk;
+  /** The voice call that a caller is on, and how to speak on it. */
+  line?: CallLine;
+  style?: SpeakingStyle;
   /**
    * Called at most once, when the history no longer fits in what the model can read. Returns the history
    * to go on with, which is shorter. Without it, the oldest messages are left out.

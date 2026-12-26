@@ -574,6 +574,46 @@ describe("runAgent", { timeout: 10_000 }, () => {
     assert.equal(requests.length, 0);
   });
 
+  it("says next to the last words on a call to answer in English, when there was Hindi just before", async () => {
+    replies = Array.from({ length: 4 }, () => replyWithText(["Eggs."]));
+    const line = { sendToChat: async () => {}, endCall: () => {} };
+    const style = { language: "English", isWoman: false };
+    const after = (answer: string): AgentInput["history"] => [
+      { role: "user", content: "यार, थक गया हूँ" },
+      { role: "assistant", content: answer },
+      { role: "user", content: "What can I cook?" },
+    ];
+    await collect(runAgent({ role: "caller", history: after("अरे यार!"), line, style }));
+    await collect(runAgent({ role: "caller", history: after("Oh no!"), line, style }));
+    await collect(runAgent({ history: after("अरे यार!") }));
+
+    const asked = [{ role: "user" as const, content: "मुझे English में बात करनी है" }];
+    await collect(runAgent({ role: "caller", history: asked, line, style }));
+
+    const [changed, same, chat, asksForIt] = requests.map(({ body }) => body.messages.at(-1)?.content);
+    assert.match(String(changed), /^What can I cook\?\n\n\[.*only in English.*\]$/);
+    assert.equal(same, "What can I cook?");
+    assert.equal(chat, "What can I cook?");
+    assert.match(String(asksForIt), /only in English/);
+  });
+
+  for (const [how, name, args] of [
+    ["in the name", "sendToChat\nMy name is Dolphin.\n<tool_call>endCall", "{}"],
+    ["in the name with a tag", "sendToChat\n<arg_value>My name is Dolphin.", "{}"],
+    ["in the name with its field", "sendToChat\n<arg_key>text</arg_key>\n<arg_value>My name is Dolphin.</arg_value>", ""],
+    ["in both places", "sendToChat\nMy name", '{"text":"My name is Dolphin."}'],
+  ] as const) {
+    it(`carries out a call that comes ${how}`, async () => {
+      replies = [replyWithToolCall(name, args), replyWithText(["Done."])];
+      const sent: string[] = [];
+      const line = { sendToChat: async (text: string) => void sent.push(text), endCall: () => assert.fail("It hung up") };
+      const events = await collect(runAgent({ role: "caller", history: question, line, limits: FAST }));
+
+      assert.deepEqual(sent, ["My name is Dolphin."]);
+      assert.deepEqual(events.flatMap((event) => (event.type === "tool-call" ? [event.tool] : [])), ["sendToChat"]);
+    });
+  }
+
   it("stops waiting to try again when the caller cancels", async () => {
     replies = [
       (response) => {

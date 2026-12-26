@@ -204,6 +204,14 @@ export class JobStore {
     });
   }
 
+  /** The jobs whose answers came into the chat after `since`. */
+  async deliveredSince(userId: string, since: Date): Promise<JobRow[]> {
+    return await this.prisma.db.orm.public.Job.where({ userId, status: "delivered" })
+      .where((job) => job.updatedAt.gt(since))
+      .orderBy((job) => job.updatedAt.asc())
+      .all();
+  }
+
   /** Users whose answers are written, but not in the chat yet. */
   async usersWithAnswers(): Promise<string[]> {
     const jobs = await this.prisma.db.orm.public.Job.where({ status: "ready" })
@@ -289,13 +297,14 @@ async function close({ orm }: Orm, jobs: JobRow[], status: "delivered" | "stoppe
   await orm.public.Subtask.where((subtask) => subtask.jobId.in(ids)).deleteAndCount();
 }
 
-/** A reply that the user has stopped or replaced changes nothing any more. */
+/** A reply that the user has stopped or replaced changes nothing any more, nor does a call that is over. */
 async function requireOpenReply({ orm }: Orm, userId: string, reply: RunKey): Promise<void> {
   const { id, runId } = reply;
-  const open = await orm.public.ChatMessage.where({ id, runId, userId, status: "working" })
-    .select("id")
+  const row = await orm.public.ChatMessage.where({ id, runId, userId })
+    .select("status", "callSeconds")
     .first();
-  if (!open) throw new Error("This reply was stopped, so nothing was changed.");
+  // A call has its run for as long as it goes on.
+  if (!row || (row.callSeconds === null && row.status !== "working")) throw new Error("This reply was stopped, so nothing was changed.");
 }
 
 async function openJobs({ orm }: Orm, userId: string): Promise<JobRow[]> {

@@ -7,6 +7,7 @@ import { readWebPages, sitesOf } from "./read-web-pages.ts";
 import { remember, rememberSubjectOf } from "./remember.ts";
 import { searchMemory, searchMemorySubjectOf } from "./search-memory.ts";
 import { queryOf, searchWeb } from "./search-web.ts";
+import { endCall, sendToChat } from "./call.ts";
 import { updateReminder, updateReminderSubjectOf } from "./update-reminder.ts";
 import { startWork, stopWork } from "./work.ts";
 
@@ -16,6 +17,8 @@ export const agentTools = {
   readWebPages,
   startWork,
   stopWork,
+  sendToChat,
+  endCall,
   remember,
   search_memory: searchMemory,
   forget,
@@ -29,6 +32,8 @@ export const READING_TOOLS: ToolName[] = ["getCurrentTime", "searchWeb", "readWe
 /** For handing over longer work. */
 export const WORK_TOOLS: ToolName[] = ["startWork", "stopWork"];
 export const MEMORY_TOOLS: ToolName[] = ["remember", "search_memory", "forget", "update_reminder"];
+/** Only while the user is on a voice call. */
+export const LINE_TOOLS: ToolName[] = ["sendToChat", "endCall"];
 
 /**
  * What each tool call is about, in a few words that the user may see. Leave out anything private: the

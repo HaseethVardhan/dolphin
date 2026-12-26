@@ -1,0 +1,62 @@
+[
+  {
+    "id": "column.public.chat_messages.call_seconds",
+    "label": "Add column \"call_seconds\" to \"chat_messages\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "call_seconds",
+        "table": "chat_messages"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"call_seconds\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages",
+          "call_seconds"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"call_seconds\" on \"chat_messages\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"call_seconds\"",
+        "sql": "ALTER TABLE \"public\".\"chat_messages\" ADD COLUMN \"call_seconds\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"call_seconds\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages",
+          "call_seconds"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"call_seconds\" on \"chat_messages\""
+        }
+      },
+      {
+        "description": "verify column \"call_seconds\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages",
+          "call_seconds",
+          "integer"
+        ]
+      }
+    ]
+  }
+]

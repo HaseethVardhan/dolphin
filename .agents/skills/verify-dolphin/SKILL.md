@@ -19,6 +19,7 @@ All paths below are from the root of the repository.
 | Instructions, or the descriptions of tools | `cd server && npm run eval:routing -- 3` | 90 s | model only |
 | `src/chat/summary.ts`, or the instructions of the summarizer | `cd server && npm run eval:compaction -- 3` | 2 min | model only |
 | Instructions of helpers or of answers, the web tools | `cd server && npm run eval:answers -- /tmp/answers.md`, then **read the file** | 3 min | about $0.40 |
+| `src/calls`, the instructions of the caller | launch, then `cd server && npm run eval:call`, and read what was said | 1 min a flow | about 3 rupees a flow |
 | What the user sees | launch, then `drive.mjs`, below | 1 to 5 min a flow | about $0.10 a flow |
 
 `eval:stress` needs a real Postgres, because the one that `npm test` starts has a single connection:
@@ -55,7 +56,7 @@ It only reads. Run it first whenever something looks off.
 node .agents/skills/verify-dolphin/scripts/drive.mjs work
 ```
 
-Each run is a new user with an empty chat, and ends with `good` or `BROKEN` and that exit code. Flows: `work`, `several`, `stop`, `change`, `away`. [features/](features/README.md) says what each proves. Run them one after another.
+Each run is a new user with an empty chat, and ends with `good` or `BROKEN` and that exit code. Flows: `work`, `several`, `stop`, `change`, `away`, `call`. [features/](features/README.md) says what each proves. Run them one after another.
 
 To drive it by hand, use these handles:
 

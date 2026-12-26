@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
+import { VoiceList } from '@/components/call/voice-picker';
 import { Avatar } from '@/components/shell/avatar';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
@@ -30,8 +31,17 @@ export default function SettingsScreen() {
   const isMotionReduced = useReducedMotion();
 
   return (
-    <SectionScreen title="Settings" intro="Your account, and how Dolphin looks on this device.">
+    <SectionScreen title="Settings" intro="Your account, and how Dolphin sounds and looks on this device.">
       <Account />
+      <Card>
+        <View>
+          <Text variant="title">Voice on calls</Text>
+          <Text variant="small" tone="soft">
+            Tap one to hear it. You can change it during a call too.
+          </Text>
+        </View>
+        <VoiceList />
+      </Card>
       <Card>
         <View className="gap-3">
           <Text variant="title">Appearance</Text>

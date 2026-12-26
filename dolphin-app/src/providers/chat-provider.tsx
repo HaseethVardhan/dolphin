@@ -26,6 +26,11 @@ export function useChat(): ChatState & { session: ChatSession } {
   return { ...state, session };
 }
 
+/** Asks the server for the newest messages. */
+export function useRefreshChat(): () => void {
+  return useSession().open;
+}
+
 /** Changes far less often than the chat, which changes with every few words. */
 export function useMood(): Mood {
   const session = useSession();

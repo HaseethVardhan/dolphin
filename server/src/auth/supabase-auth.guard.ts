@@ -154,14 +154,14 @@ export class SupabaseAuthGuard implements CanActivate {
       throw new UnauthorizedException("Missing Bearer authentication token.");
     }
 
-    const supabaseUrl = normalizeSupabaseUrl(process.env.SUPABASE_URL);
-    const jwks = this.getJwks(supabaseUrl);
-
-    request.user = await verifySupabaseAccessToken(token, {
-      supabaseUrl,
-      jwks,
-    });
+    request.user = await this.verify(token);
 
     return true;
+  }
+
+  /** For what does not come with a header, such as the first message of a voice call. */
+  async verify(token: string): Promise<AuthenticatedUser> {
+    const supabaseUrl = normalizeSupabaseUrl(process.env.SUPABASE_URL);
+    return verifySupabaseAccessToken(token, { supabaseUrl, jwks: this.getJwks(supabaseUrl) });
   }
 }

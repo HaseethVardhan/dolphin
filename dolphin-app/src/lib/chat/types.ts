@@ -49,6 +49,8 @@ export interface UserMessage {
   createdAt: string;
   /** Set until the server has the message. */
   delivery?: 'sending' | 'failed';
+  /** Only for a voice call, which has no text. */
+  call?: { seconds: number; isLive: boolean };
 }
 
 export interface AssistantMessage {

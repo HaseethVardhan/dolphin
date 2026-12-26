@@ -47,6 +47,7 @@ What the runtime does about trouble:
 | The model is silent for 90 seconds | Counts as a dropped connection. |
 | The model asks for the same thing three times in a row, or uses tools in 60 steps | It has to answer with what it has. |
 | The model writes a tool call into its text | It is taken out. |
+| All of a tool call ends up in the name of the tool, which Sarvam does without thinking | `repair.ts` takes it apart, and it is carried out. |
 | The provider cuts a long answer short | The model is asked to go on. |
 | The chat and what the tools found are too much for the model | The caller's `compact` gives a shorter chat, once. Without it, or when that is not enough, earlier results are shortened first, then the oldest messages left out, then the latest results shortened. The summary and the question always stay. |
 | The provider says it was too much all the same | The same, and then it is sent again with half, up to three times. Tokens are only estimated. |
@@ -135,8 +136,46 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 - After each reply a job in the background saves new facts and rules. Another one reads the chat for episodes, 10 messages at a time, and `episode_progress` says how far it is. The summary of a long chat is not its concern, see above.
 - With `REDIS_URL` the jobs run in BullMQ. Without it they run in the server, and those that are not done when it stops are lost.
 - `forget` deletes a memory, hides the messages it came from, and has it taken out of episodes and of `chat_summaries`. A summary that was being written from those messages meanwhile is not saved.
-- Only Dolphin itself has the four memory tools. Helpers and the writer of longer work get neither the tools nor the memories.
+- Only Dolphin itself has the four memory tools, and only in the chat. Voice calls, helpers and the writer of longer work get neither the tools nor the memories. A call does not see forgotten messages either.
 - The jobs count towards `LLM_REQUESTS_PER_MINUTE`, and let replies go first.
+
+## Voice calls
+
+The app opens a WebSocket to `/calls` and streams the microphone. Dolphin greets the user, listens, answers, and can be cut off at any moment. It has the tools of the chat, and two more: `sendToChat` and `endCall`.
+
+```
+app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saaras:v4 hears
+    <── 24 kHz ──     │               │  who has the floor
+                      │               └──────────> runAgent("caller") ── sentence by sentence ──> bulbul:v4-flash speaks
+                      └─ CallService ──> one message in chat_messages ──> its summary, after the call
+```
+
+`src/calls` does this. `conversation.ts` decides who speaks, and knows nothing of the network or the database.
+
+- **A call is one message of the user** with `call_seconds`. `steps` holds what was said, and `text` is the summary once there is one. Both are for Dolphin only: the app gets the length and no words. So the chat, its summaries and longer work know of calls without a second table. It is saved with the first words of the user, belongs to one run as a reply does, and goes to the end of the chat when it is over.
+- **Dolphin goes quiet first and decides after that.** Any sound of the user holds its voice. Words drop the rest, and a cough or a "hmm" lets it go on. What was cut off ends with "…" in `steps`, so the model knows what the user has heard.
+- **How long to wait** after the user is quiet depends on how finished the words sound (`patienceMs`).
+- **Answers begin after about 1.2 seconds**: 0.5 until the last words are there, 0.3 for the first sentence, 0.2 to 0.4 for its sound. The model does not think first in a call. With thinking, Sarvam needs several seconds.
+- Each sentence is spoken as soon as it is written. The voice cannot be told to stop, so it is hung up on, and another line is opened at once.
+- **The user can type while they talk.** Typed messages are answered in the chat as always, and that reply reads what was said so far. The call reads what was typed (`toChatNote`), and comes into the chat only when no reply is being written.
+- **Dolphin speaks English until the user does not.** `languageToSpeak` looks at the last words of the user, and at what they asked for ("talk to me in Hindi"), and the model is told which language to use. When they go from Hindi to English, that is said again right after their last words (`askForEnglish`), or it goes on in Hindi. It is not there otherwise, because with it more tool calls go wrong.
+- **The user chooses the voice** (`voices.ts`, Ishita at first) and its pace, and can change both during the call. The model knows if it speaks as a man or a woman, because Hindi verbs show it.
+- **Dolphin talks as a friend would.** `CALLER` in `instructions.ts` says how. Two things the model does anyway are caught in code: sentences of a helpdesk ("What else can I do for you?") are not spoken, and a reply that only promises to do something is asked once to do it (`promise.ts`).
+- Longer work goes on after the call. When it is done during the call, Dolphin says so as soon as nobody speaks.
+
+| What could go wrong | What happens |
+| --- | --- |
+| The network of the user is gone | The app calls again for 18 seconds, with the same id. The server keeps the call for 20. |
+| The server stops or crashes | The next one goes on with what was saved, or ends the call and writes its summary once the lease is over. |
+| Sarvam hangs up | The line is opened again, and what was not said yet is said. After 5 breaks in a minute the call ends. |
+| The user calls from another device | The first call ends. |
+| Nobody speaks | After 30 seconds Dolphin asks once, and after 30 more it hangs up. It waits longer while something is under way or the user is muted. |
+
+- `CALL_MINUTES_PER_DAY` limits what one user can cost. One call lasts at most an hour.
+- Sound is never stored or logged. By default Sarvam may use what it gets to train its models, and keeps it for 30 days. **Turn that off in the account.**
+- Each answer crosses to Sarvam in India three times, so the server should be close to it. `us-east-1` adds more than half a second to each.
+- After a change to the instructions: `npm run eval:talk` has the real model answer what people say on calls, and counts wrong languages, long answers, helpdesk talk, and things it said it did but did not.
+- To check it: `npm run eval:call` calls with a real voice, see `.agents/skills/verify-dolphin/features/voice-calls.md`.
 
 ## Longer work
 

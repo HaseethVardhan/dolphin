@@ -75,6 +75,29 @@ the changes it has not confirmed on top. A change that fails is taken away again
 `npm test` runs the tests of the chat, of growing Markdown, of how Dolphin moves and of the spring that
 sent messages rise on.
 
+## Voice calls
+
+The button in the empty message box calls Dolphin. The label under Dolphin becomes the call: it grows into a small
+pill with the time, Voice, Mute and End, on every screen, and the user goes on typing meanwhile.
+
+- `src/lib/call/session.ts` is the call without any React: it opens the microphone, connects, and calls again
+  when the line breaks. Who may speak is decided on the server.
+- `call-pill.tsx` is all there is to see of a call, and `morph.tsx` lets the label flow from one size to the next.
+- Dolphin has the voice of Ishita until the user picks another of the six, and how fast it speaks, in Settings or with the Voice button during a call.
+  `src/lib/call/voices.ts` has the list, and the server has the same ids in its own `voices.ts`. A new voice needs
+  a sample in `assets/voices` too. The choice stays on the device.
+- `audio-device.ts` plays and records on phones with `react-native-audio-api`, and `audio.web.ts` in browsers.
+  Both ask the device to take Dolphin's voice out of what the microphone hears. **After a change to its version
+  or its settings in `app.json`, the apps need a new build.**
+- **Expo Go does not have that library**, so `audio.ts` loads it only when a call starts, and `sample.ts`
+  when a sample is played. Never import it at the top of a file that a screen needs: where it is missing, the
+  import alone breaks every screen. In Expo Go `audio-expo-go.ts` does
+  the job with `expo-audio`. That cannot listen and speak at once, so the microphone rests while Dolphin speaks,
+  and a tap on Dolphin cuts it off. `package.json` keeps `expo-audio` out of the apps we build.
+- The same goes for phones before Android 12, which have no echo cancellation for this.
+- Nothing that is said is shown. The chat shows how long the call was, and Dolphin remembers what it was about.
+- Google Play asks why the app uses a microphone service: the call goes on while the user looks at another app.
+
 ## Around every screen
 
 `src/components/shell` stands around the screens in `src/app/(app)`. They stay in place while another

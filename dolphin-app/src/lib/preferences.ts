@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import { Uniwind } from 'uniwind';
 
+import { PACES, type Pace, type VoiceId, VOICES } from '@/lib/call/voices';
 import { PREFERENCES_KEY } from '@/lib/preferences-key';
 
 const THEMES = ['system', 'light', 'dark'] as const;
@@ -14,9 +15,20 @@ export interface Preferences {
   isDolphinLively: boolean;
   /** Whether the menu stays open where there is room for it. */
   isMenuOpen: boolean;
+  /** Whether the user knows where their voice goes in a call, and agreed to it. */
+  hasAgreedToCalls: boolean;
+  voice: VoiceId;
+  callPace: Pace;
 }
 
-const DEFAULTS: Preferences = { theme: 'system', isDolphinLively: true, isMenuOpen: true };
+const DEFAULTS: Preferences = {
+  theme: 'system',
+  isDolphinLively: true,
+  isMenuOpen: true,
+  hasAgreedToCalls: false,
+  voice: 'ishita',
+  callPace: 'natural',
+};
 const listeners = new Set<() => void>();
 let preferences = read();
 
@@ -26,13 +38,23 @@ function read(): Preferences {
       Platform.OS === 'web'
         ? window.localStorage.getItem(PREFERENCES_KEY)
         : SecureStore.getItem(PREFERENCES_KEY);
-    const { theme, ...others }: Partial<Preferences> = JSON.parse(saved ?? '{}');
+    const { theme, voice, callPace, ...others }: Partial<Preferences> = JSON.parse(saved ?? '{}');
     // Uniwind stops the app when it is given a theme it does not know.
-    return { ...DEFAULTS, ...others, theme: THEMES.find((known) => known === theme) ?? 'system' };
+    return {
+      ...DEFAULTS,
+      ...others,
+      theme: THEMES.find((known) => known === theme) ?? 'system',
+      voice: VOICES.find(({ id }) => id === voice)?.id ?? DEFAULTS.voice,
+      callPace: PACES.find(({ value }) => value === callPace)?.value ?? DEFAULTS.callPace,
+    };
   } catch {
     // There is no storage while a page is rendered to HTML, or when the browser blocks it.
     return DEFAULTS;
   }
+}
+
+export function readPreference<Name extends keyof Preferences>(name: Name): Preferences[Name] {
+  return preferences[name];
 }
 
 export function setPreference<Name extends keyof Preferences>(

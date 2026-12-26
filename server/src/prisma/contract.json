@@ -223,6 +223,13 @@
         "models": {
           "ChatMessage": {
             "fields": {
+              "callSeconds": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
               "createdAt": {
                 "nullable": false,
                 "type": {
@@ -346,6 +353,9 @@
             "relations": {},
             "storage": {
               "fields": {
+                "callSeconds": {
+                  "column": "call_seconds"
+                },
                 "createdAt": {
                   "column": "created_at"
                 },
@@ -1318,6 +1328,11 @@
                 }
               ],
               "columns": {
+                "call_seconds": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": true
+                },
                 "created_at": {
                   "codecId": "pg/timestamptz-date@1",
                   "dataType": "pg/timestamptz",
@@ -2349,7 +2364,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "2220ab818cadb1e36b2ab1002fde391646d3e2c830ca6e785acbfa94262a2a18"
+    "storageHash": "aeb41dafa59a03c77859d42ccd83616b6df3cb5cc2fbfa4ae01ff6b611d981f0"
   },
   "execution": {
     "executionHash": "e4deaa98a5b54514f9bad0e95091a82494779d329dc0d3d13cb38dcb961e97d2",
