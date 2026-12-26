@@ -7,9 +7,9 @@ import {
   mergePage,
   updateReply,
 } from '@/lib/chat/changes';
-import { SIGNED_OUT, toChatError } from '@/lib/chat/errors';
+import { isFinal, SIGNED_OUT, toChatError } from '@/lib/chat/errors';
 import { followReply, wait } from '@/lib/chat/follow';
-import type { AssistantMessage, ChatMessage, ChatPage, UserMessage } from '@/lib/chat/types';
+import type { AssistantMessage, ChatMessage, ChatPage, UserMessage, Work } from '@/lib/chat/types';
 import type { Message } from '@/lib/message';
 
 export interface ChatState {
@@ -20,6 +20,8 @@ export interface ChatState {
   /** Where the next older page starts, or null when the start of the chat is loaded. */
   nextBefore: number | null;
   older: 'idle' | 'loading' | 'failed';
+  /** Longer work that goes on while the user chats, oldest first. */
+  work: Work[];
   /** The reply is still being written, but we cannot hear the server. */
   isConnectionLost: boolean;
   /** Something the user asked for did not work. */
@@ -32,18 +34,25 @@ interface Following {
   stop: () => void;
 }
 
+const CHECK_CONNECTION = 'Check your connection, then try again.';
 const LOAD_FAILED: Message = {
   title: 'Your chat could not be loaded',
-  advice: 'Check your connection, then try again.',
+  advice: CHECK_CONNECTION,
 };
 const CHANGE_FAILED: Record<'pause' | 'resume' | 'replace', string> = {
   pause: 'The reply could not be paused',
   resume: 'The reply could not go on',
   replace: 'Dolphin could not try again',
 };
+const STOP_FAILED: Message = {
+  title: 'Dolphin could not be stopped',
+  advice: CHECK_CONNECTION,
+};
 const TRIES = 4;
 const FIRST_WAIT_MS = 500;
 const OPEN_AGAIN_MS = 5_000;
+/** The answer to longer work can come at any moment, but nobody waits for it by the second. */
+const ASK_FOR_WORK_EVERY_MS = 3_000;
 /** Text goes to the screen in small groups, because each one is work. There it flows out evenly. */
 const SHOW_TEXT_EVERY_MS = 100;
 
@@ -58,6 +67,7 @@ export class ChatSession {
     messages: [],
     nextBefore: null,
     older: 'idle',
+    work: [],
     isConnectionLost: false,
     notice: null,
   };
@@ -67,6 +77,9 @@ export class ChatSession {
   private readonly api: ChatApi;
   private readonly createId: () => string;
   private following: Following | null = null;
+  private workWatch: AbortController | null = null;
+  /** What goes on once the message that came by itself is on the screen. */
+  private nextWork: Work[] | null = null;
   /** Requests go out one at a time, in the order the user made them. */
   private queue: Promise<void> = Promise.resolve();
   private isOpeningLater = false;
@@ -107,6 +120,7 @@ export class ChatSession {
   /** Stops listening. The server goes on with the reply. */
   close = (): void => {
     this.life.abort();
+    this.workWatch?.abort();
     this.unfollow();
   };
 
@@ -169,6 +183,17 @@ export class ChatSession {
     ]);
   };
 
+  stopWork = async (): Promise<void> => {
+    this.workWatch?.abort();
+    this.set({ work: [], notice: null });
+    try {
+      await tryAgain(() => this.api.stopWork(), this.life.signal);
+    } catch (error) {
+      this.set({ notice: describe(error, STOP_FAILED) });
+    }
+    void this.watchWork();
+  };
+
   private deliver(message: UserMessage, reply: AssistantMessage): void {
     const { id, text } = message;
     this.change({ type: 'send', message, reply }, () =>
@@ -199,8 +224,10 @@ export class ChatSession {
           if (isSignedOut) this.set({ notice: SIGNED_OUT });
         } else {
           this.settle(change);
-          const advice = 'Check your connection, then try again.';
-          this.set({ notice: describe(error, { title: CHANGE_FAILED[change.type], advice }) });
+          this.set({ notice: describe(error, {
+              title: CHANGE_FAILED[change.type],
+              advice: CHECK_CONNECTION,
+            }) });
         }
         // The server may have done it all the same, and only its answer got lost.
         if (!isSignedOut && !signal.aborted) this.open();
@@ -224,7 +251,9 @@ export class ChatSession {
     this.changes = this.changes.filter(
       (change) => change.type !== 'unsent' || !known.has(change.message.id),
     );
-    this.set({ isReady: true, loadError: null, nextBefore });
+    const work = this.nextWork ?? this.state.work;
+    this.nextWork = null;
+    this.set({ isReady: true, loadError: null, nextBefore, work });
   }
 
   /** What we show may be out of date until the server answers, so we ask until it does. */
@@ -238,11 +267,44 @@ export class ChatSession {
     });
   }
 
+  /** Asks what goes on besides the chat, and goes on asking while there is something. */
+  private async watchWork(): Promise<void> {
+    this.workWatch?.abort();
+    if (this.life.signal.aborted) return;
+    const watch = new AbortController();
+    this.workWatch = watch;
+
+    while (!watch.signal.aborted) {
+      try {
+        const { work, latestId } = await this.api.loadWork(watch.signal);
+        if (watch.signal.aborted) return;
+        const isHere = (id: string) => this.state.messages.some((message) => message.id === id);
+        // An answer has the id of its work, and may have come just before a message of the user.
+        const isOver = ({ id }: Work) => !work.some((other) => other.id === id) && !isHere(id);
+        if ((latestId !== null && !isHere(latestId)) || this.state.work.some(isOver)) {
+          this.nextWork = work;
+          // Asks again once the message is there.
+          return this.open();
+        }
+        // Everything on the screen is drawn again for each change, and mostly there is none.
+        const isSame =
+          work.length === this.state.work.length &&
+          work.every(({ id }, index) => id === this.state.work[index].id);
+        if (!isSame) this.set({ work });
+        if (work.length === 0) return;
+      } catch (error) {
+        if (isFinal(toChatError(error))) return;
+      }
+      await wait(ASK_FOR_WORK_EVERY_MS, watch.signal);
+    }
+  }
+
   private followLatest(): void {
     const reply = latestReplyOf(this.confirmed);
     // While a change waits for its answer, the stream may still tell of the time before it.
     const isWaiting = this.changes.some(({ type }) => type !== 'unsent');
-    if (reply?.status !== 'working' || isWaiting || this.life.signal.aborted) return;
+    if (isWaiting || this.life.signal.aborted) return;
+    if (reply?.status !== 'working') return void this.watchWork();
     if (this.following?.replyId !== reply.id) void this.follow(reply.id);
   }
 
@@ -291,6 +353,8 @@ export class ChatSession {
       else this.openLater();
     }
     if (this.following === following) this.unfollow();
+    // The reply may have started something.
+    void this.watchWork();
   }
 
   private unfollow(): void {

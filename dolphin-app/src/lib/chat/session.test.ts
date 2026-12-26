@@ -52,6 +52,8 @@ function createApi(change: Partial<MockApi> = {}): MockApi {
     stream: mock.fn<ChatApi['stream']>((id) =>
       events({ type: 'reply', reply: reply(id, { text: 'Hello' }) }),
     ),
+    loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [], latestId: null })),
+    stopWork: mock.fn<ChatApi['stopWork']>(async () => ({ work: [], latestId: null })),
     ...change,
   };
 }
@@ -388,5 +390,100 @@ describe('ChatSession', () => {
     assert.deepEqual(session.getState().messages, page.messages);
     assert.equal(api.act.mock.callCount(), 0);
     session.close();
+  });
+
+  describe('longer work', () => {
+    const internships = { id: 'job', title: 'Researching internships' };
+
+    it('shows what goes on after a reply, and the answer once it is there', TEST, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const page = { messages: [question('q'), reply('r', { text: 'On it.' })], nextBefore: null };
+      const news = { work: [internships], latestId: 'r' };
+      const api = createApi({
+        loadPage: mock.fn<ChatApi['loadPage']>(async () => page),
+        loadWork: mock.fn<ChatApi['loadWork']>(async () => news),
+      });
+      const session = open(api);
+      await until(session, ({ work }) => work.length === 1);
+
+      const answer = reply('job', { text: 'Apply at Acme.' });
+      api.loadPage.mock.mockImplementation(async () => ({ ...page, messages: [...page.messages, answer] }));
+      api.loadWork.mock.mockImplementation(async () => ({ work: [], latestId: 'job' }));
+      const seen: string[] = [];
+      session.subscribe(() => {
+        const { work, messages } = session.getState();
+        seen.push(`${work.length} ${messages.length}`);
+      });
+      t.mock.timers.tick(3_000);
+
+      const { messages } = await until(session, ({ work }) => work.length === 0);
+      assert.equal(lastReply(messages).text, 'Apply at Acme.');
+      // The line goes in the moment the answer comes, never before it.
+      assert.equal(seen.includes('0 2'), false);
+      session.close();
+    });
+
+    it('finds an answer that came just before the user sent something', TEST, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const page = { messages: [question('q'), reply('r', { text: 'On it.' })], nextBefore: null };
+      const api = createApi({
+        loadPage: mock.fn<ChatApi['loadPage']>(async () => page),
+        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [internships], latestId: 'r' })),
+      });
+      const session = open(api);
+      await until(session, ({ work }) => work.length === 1);
+
+      const answer = reply('job', { text: 'Apply at Acme.' });
+      api.send.mock.mockImplementation(async ({ id, replyId, text }) => {
+        const sent = [question(id, text), reply(replyId, { text: 'Hello' })];
+        api.loadPage.mock.mockImplementation(async () => ({
+          ...page,
+          messages: [...page.messages, answer, ...sent],
+        }));
+        api.loadWork.mock.mockImplementation(async () => ({ work: [], latestId: replyId }));
+        return sent;
+      });
+      session.send('Hi');
+
+      const { messages } = await until(session, textIs('Apply at Acme.'));
+      assert.deepEqual(messages.map(({ text }) => text), ['q', 'On it.', 'Apply at Acme.', 'Hi', 'Hello']);
+      session.close();
+    });
+
+    it('asks once when nothing goes on, and not at all after it is closed', TEST, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const api = createApi();
+      const session = open(api);
+      // Nothing changes on the screen, so there is no change to wait for.
+      while (api.loadWork.mock.callCount() < 1) await new Promise(setImmediate);
+      await new Promise(setImmediate);
+      t.mock.timers.tick(60_000);
+      await new Promise(setImmediate);
+      assert.equal(api.loadWork.mock.callCount(), 1);
+
+      api.loadWork.mock.mockImplementation(async () => ({ work: [internships], latestId: null }));
+      session.open();
+      await until(session, ({ work }) => work.length === 1);
+      session.close();
+      t.mock.timers.tick(60_000);
+      await new Promise(setImmediate);
+      assert.equal(api.loadWork.mock.callCount(), 2);
+    });
+
+    it('stops it at once, and shows it again when that does not get through', TEST, async () => {
+      const api = createApi({
+        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [internships], latestId: null })),
+        stopWork: mock.fn<ChatApi['stopWork']>(rejected),
+      });
+      const session = open(api);
+      await until(session, ({ work }) => work.length === 1);
+
+      void session.stopWork();
+      assert.deepEqual(session.getState().work, []);
+
+      const { notice } = await until(session, ({ work }) => work.length === 1);
+      assert.equal(notice?.title, 'Dolphin could not be stopped');
+      session.close();
+    });
   });
 });

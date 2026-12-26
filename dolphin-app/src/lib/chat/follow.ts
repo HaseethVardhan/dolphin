@@ -1,5 +1,5 @@
 import type { ChatApi } from '@/lib/chat/api';
-import { type ChatError, toChatError } from '@/lib/chat/errors';
+import { type ChatError, isFinal, toChatError } from '@/lib/chat/errors';
 import type { ReplyEvent } from '@/lib/chat/types';
 
 /** Any other event after `connection-lost` means that we are connected again. */
@@ -71,7 +71,7 @@ function isSettled(event: ReplyEvent): boolean {
 /** A lost connection may come back. Being signed out or refused will not change by asking again. */
 function throwIfFinal(error: unknown): ChatError {
   const chatError = toChatError(error);
-  if (chatError.kind === 'signed-out' || chatError.kind === 'rejected') throw chatError;
+  if (isFinal(chatError)) throw chatError;
   return chatError;
 }
 

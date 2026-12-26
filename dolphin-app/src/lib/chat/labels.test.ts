@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { toAgentStep } from '@/lib/chat/labels';
+import { toAgentStep, workLabelOf } from '@/lib/chat/labels';
 
 const label = (tool: string, status: 'running' | 'done' | 'failed', subject: string | null) =>
   toAgentStep({ id: '0', tool, status, subject, at: 0 }).label;
@@ -17,4 +17,11 @@ describe('toAgentStep', () => {
   it('has words for a tool it does not know', () => {
     assert.equal(label('newTool', 'done', 'x'), 'Used a tool');
   });
+});
+
+it('says in one line what goes on, however much it is', () => {
+  const work = (title: string) => ({ id: title, title });
+  assert.equal(workLabelOf([]), null);
+  assert.equal(workLabelOf([work('Finding treks')]), 'Finding treks');
+  assert.equal(workLabelOf([work('Finding treks'), work('Comparing phones')]), 'Working on 2 things');
 });

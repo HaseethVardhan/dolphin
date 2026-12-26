@@ -52,14 +52,16 @@ export default function ChatScreen() {
     }),
     [bottomPadding, dockHeight, sharedDockHeight],
   );
-  const replyStatus = latestReplyOf(messages)?.status ?? null;
+  const latestReply = latestReplyOf(messages);
+  const replyStatus = latestReply?.status ?? null;
+  const replyId = latestReply?.id;
 
   useEffect(() => {
     const announcement = replyStatus && ANNOUNCEMENTS[replyStatus];
     if (announcement) {
       AccessibilityInfo.announceForAccessibility(announcement);
     }
-  }, [replyStatus]);
+  }, [replyId, replyStatus]);
 
   return (
     <View

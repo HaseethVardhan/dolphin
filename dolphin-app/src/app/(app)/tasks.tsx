@@ -10,13 +10,8 @@ export default function TasksScreen() {
   return (
     <SectionScreen title="Tasks" intro="Jobs Dolphin works on while you do something else.">
       <Plans
-        note="For now, Dolphin does one thing at a time, in the chat."
+        note="You can already hand over a job in the chat and go on chatting. The answer comes there too."
         plans={[
-          {
-            icon: 'chat',
-            title: 'Hand over a job and keep chatting',
-            detail: 'Several can run at once. Each one tells you when it is done.',
-          },
           {
             icon: 'clock',
             title: 'Pick a time',

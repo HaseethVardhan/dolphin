@@ -2,7 +2,13 @@ import { fetch } from 'expo/fetch';
 
 import { apiBaseUrl } from '@/lib/api';
 import { ChatError, toChatError } from '@/lib/chat/errors';
-import type { AssistantMessage, ChatMessage, ChatPage, ReplyEvent } from '@/lib/chat/types';
+import type {
+  AssistantMessage,
+  ChatMessage,
+  ChatPage,
+  ReplyEvent,
+  WorkNews,
+} from '@/lib/chat/types';
 import { requireSupabaseClient } from '@/lib/supabase';
 
 export interface ChatApi {
@@ -11,6 +17,8 @@ export interface ChatApi {
   act: (replyId: string, action: 'pause' | 'resume') => Promise<AssistantMessage>;
   replace: (replyId: string, newId: string) => Promise<AssistantMessage>;
   read: (replyId: string, signal: AbortSignal) => Promise<AssistantMessage>;
+  loadWork: (signal: AbortSignal) => Promise<WorkNews>;
+  stopWork: () => Promise<WorkNews>;
   /** Ends when the connection does. Throws when nothing arrives for a while. */
   stream: (replyId: string, signal: AbortSignal) => AsyncIterable<ReplyEvent>;
 }
@@ -36,6 +44,8 @@ export function createChatApi(userId: string): ChatApi {
     act: (replyId, action) => requestReply(`${replyId}/${action}`, { body: {} }),
     replace: (replyId, newId) => requestReply(`${replyId}/replace`, { body: { id: newId } }),
     read: (replyId, signal) => requestReply(replyId, { signal }),
+    loadWork: (signal) => request('/work', { signal }),
+    stopWork: () => request('/work/stop', { body: {} }),
 
     async *stream(replyId, signal) {
       const watch = watchSilence(signal, FIRST_EVENT_MS);

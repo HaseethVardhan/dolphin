@@ -56,7 +56,13 @@ export function mergePage(
   const onPage = new Set(page.messages.map(({ id }) => id));
   const overlap = messages.findIndex(({ id }) => onPage.has(id));
   if (overlap === -1) return page;
-  return { messages: [...messages.slice(0, overlap), ...page.messages], nextBefore };
+  // A message that has not changed stays the same object, so it is not drawn again.
+  const before = new Map(messages.map((message) => [message.id, message]));
+  const newest = page.messages.map((message) => {
+    const known = before.get(message.id);
+    return known && JSON.stringify(known) === JSON.stringify(message) ? known : message;
+  });
+  return { messages: [...messages.slice(0, overlap), ...newest], nextBefore };
 }
 
 export function updateReply(

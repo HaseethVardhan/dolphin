@@ -139,13 +139,16 @@ export function IconButton({
 
 interface TextLinkProps {
   title: string;
+  /** Says more than the title to those who cannot see what it stands beside. */
+  label?: string;
   onPress: () => void;
   disabled?: boolean;
 }
 
-export function TextLink({ title, onPress, disabled = false }: TextLinkProps) {
+export function TextLink({ title, label, onPress, disabled = false }: TextLinkProps) {
   return (
     <Pressable
+      accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}

@@ -65,6 +65,19 @@ export interface AssistantMessage {
 
 export type ChatMessage = UserMessage | AssistantMessage;
 
+/** Longer work that goes on while the user chats. Its answer comes by itself, as a message. */
+export interface Work {
+  id: string;
+  /** What Dolphin is doing, in words. */
+  title: string;
+}
+
+export interface WorkNews {
+  work: Work[];
+  /** The newest message on the server. One that we do not have has come by itself. */
+  latestId: string | null;
+}
+
 export interface ChatPage {
   messages: ChatMessage[];
   /** Where the next older page starts, or null at the start of the chat. */

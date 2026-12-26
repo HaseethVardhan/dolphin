@@ -18,6 +18,11 @@ export class ChatError extends Error {
   }
 }
 
+/** Asking again will not change it. */
+export function isFinal({ kind }: ChatError): boolean {
+  return kind === 'signed-out' || kind === 'rejected';
+}
+
 export function toChatError(error: unknown): ChatError {
   return error instanceof ChatError ? error : new ChatError('unreachable', String(error));
 }

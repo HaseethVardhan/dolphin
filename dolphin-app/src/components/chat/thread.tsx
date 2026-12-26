@@ -19,11 +19,12 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { AssistantMessageView, UserMessageView } from '@/components/chat/message';
 import { easeTo, type Glide, glideToEnd } from '@/components/chat/take-off';
+import { WorkLine } from '@/components/chat/work-line';
 import { type Dock, DockedScrollView, keyboardHeight } from '@/components/keyboard/keyboard';
 import { TextLink } from '@/components/ui/button';
 import { TravelDot } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
-import { timeLabel } from '@/lib/chat/labels';
+import { timeLabel, workLabelOf } from '@/lib/chat/labels';
 import { latestReplyOf } from '@/lib/chat/changes';
 import type { ChatSession, ChatState } from '@/lib/chat/session';
 import type { ChatMessage } from '@/lib/chat/types';
@@ -34,7 +35,7 @@ export interface ThreadHandle {
 
 interface ThreadProps extends Pick<
   ChatState,
-  'messages' | 'nextBefore' | 'older' | 'isConnectionLost'
+  'messages' | 'nextBefore' | 'older' | 'work' | 'isConnectionLost'
 > {
   ref?: Ref<ThreadHandle>;
   session: ChatSession;
@@ -60,6 +61,7 @@ export function Thread({
   messages,
   nextBefore,
   older,
+  work,
   isConnectionLost,
   session,
   top,
@@ -77,16 +79,23 @@ export function Thread({
   const rowHeightsRef = useRef(new Map<string, number>());
   const settledHeightRef = useRef(0);
   const settlingRef = useRef<number>(null);
-  /** The reply that is written while the chat is open. */
+  const workHeightRef = useRef(0);
+  const shownIdRef = useRef<string>(undefined);
+  /** The reply that is written, or comes by itself, while the chat is open. */
   const liveIdRef = useRef<string>(null);
   /** The long reply that was stopped at its start. That happens once, and then the reader decides. */
   const heldIdRef = useRef<string>(null);
   const firstIdRef = useRef(messages[0]?.id);
   const isMotionReduced = useReducedMotion();
   const lastId = messages.at(-1)?.id;
-  const latestReplyId = latestReplyOf(messages)?.id;
+  const latestReply = latestReplyOf(messages);
+  const latestReplyId = latestReply?.id;
   const previous = messages.at(-2);
+  // A reply that is being written says itself what Dolphin is doing.
+  const workLabel = latestReply?.status === 'working' ? null : workLabelOf(work);
   const isJustSent = previous?.role === 'user' && previous.delivery === 'sending';
+  /** The answer to longer work comes unasked, so no message of the user stands before it. */
+  const hasComeByItself = lastId === latestReplyId && previous?.role === 'assistant';
 
   /** How much of the list the message box and the keyboard lie over. Only the apps ask. */
   const { sharedHeight, offset } = dock;
@@ -118,7 +127,8 @@ export function Thread({
     const question = heights.get(previous?.id ?? '') ?? 0;
     const above = question > 0 && question < TALL_QUESTION ? question + ROW_GAP : 0;
     // On the web the dock's room is part of the content.
-    const below = END_SPACE + (IS_WEB ? dock.height : 0);
+    const workHeight = workLabel ? workHeightRef.current + ROW_GAP : 0;
+    const below = END_SPACE + workHeight + (IS_WEB ? dock.height : 0);
     const start = heightRef.current - below - reply - above - top - ROW_GAP;
     const covered = IS_WEB ? 0 : coveredHeight();
     const end = heightRef.current + covered - viewportRef.current;
@@ -203,6 +213,14 @@ export function Thread({
 
   // Before the list is laid out again, so a new message knows where the chat ended without it.
   useLayoutEffect(() => {
+    const isFirst = shownIdRef.current === undefined;
+    shownIdRef.current = lastId;
+    // It is shown from its start, like a reply that was just written, and leaves someone who reads
+    // further up alone.
+    if (!isFirst && hasComeByItself) {
+      liveIdRef.current = lastId ?? null;
+      return;
+    }
     heightBeforeRef.current = heightRef.current;
     isFollowingRef.current = true;
     const list = listRef.current;
@@ -220,8 +238,10 @@ export function Thread({
   }, [lastId]);
 
   useEffect(() => {
+    if (liveIdRef.current === lastId && hasComeByItself) return;
     scrollToEnd(false);
     onAwayFromEnd(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each new message
   }, [lastId, onAwayFromEnd, scrollToEnd]);
 
   /** In a short chat a new message has further to go than the list scrolls. Only the apps ask. */
@@ -253,6 +273,16 @@ export function Thread({
       keyExtractor={(message) => message.id}
       ListHeaderComponent={
         nextBefore === null ? undefined : <OlderMessages older={older} onLoad={session.loadOlder} />
+      }
+      ListFooterComponent={
+        workLabel ? (
+          <View
+            onLayout={({ nativeEvent }) => {
+              workHeightRef.current = nativeEvent.layout.height;
+            }}>
+            <WorkLine label={workLabel} onStop={session.stopWork} />
+          </View>
+        ) : undefined
       }
       maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
       onContentSizeChange={handleContentSize}

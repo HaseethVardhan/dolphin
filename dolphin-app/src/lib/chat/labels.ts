@@ -1,5 +1,5 @@
 import type { Bubble } from '@/lib/chat/bubbles';
-import type { AgentStep, AssistantMessage, ToolStep } from '@/lib/chat/types';
+import type { AgentStep, AssistantMessage, ToolStep, Work } from '@/lib/chat/types';
 
 type StepLabels = Record<ToolStep['status'], string>;
 
@@ -65,6 +65,12 @@ export function activityOf(
 
   const running = steps.findLast((step) => step.status === 'running');
   return running ? toAgentStep(running).label : THINKING;
+}
+
+/** All the longer work that goes on, in one line. Null when there is none. */
+export function workLabelOf(work: Work[]): string | null {
+  if (work.length <= 1) return work[0]?.title ?? null;
+  return `Working on ${work.length} things`;
 }
 
 /** Names the time a message was written, with the day the way people say it. */
