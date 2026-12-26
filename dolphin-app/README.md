@@ -24,6 +24,14 @@ Application screens and navigation are in `src/app`.
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
 apps. The landing page is `src/components/home-screen.web.tsx` and `src/components/landing`.
 
+- The tasks and replies it shows are real ones, only cut shorter (`tasks.ts`). To change one, give the
+  task to Dolphin and copy what it says.
+- A task typed there stays in the browser (`src/lib/first-task.ts`) and waits in the message box after
+  the visitor has signed in.
+- The sea in the hero is `sea.ts`, and what stands behind it is `scenery.ts`: a sun by day, and a moon
+  and a lighthouse beam in the dark theme. All of it rests while it is paused, off the screen, or not wanted.
+- Its headlines are set in Newsreader, which is only for large sizes. Everything else is Instrument Sans.
+
 `npx expo export --platform web` writes each page as HTML to `dist`. Set `EXPO_PUBLIC_SITE_URL` first, so
 shared links show `public/og.jpg`. The host must serve `/chat` from `chat.html`, the other pages in the
 same way, and unknown addresses from `+not-found.html`.

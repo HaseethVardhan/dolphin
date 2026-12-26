@@ -6,9 +6,10 @@ import { useStart } from '@/components/landing/use-start';
 import { Icon } from '@/components/ui/icon';
 
 export const SECTIONS = [
-  { href: '#words', label: 'Your words' },
-  { href: '#steps', label: 'How it works' },
-  { href: '#next', label: 'What is next' },
+  { href: '#work', label: 'Finished work' },
+  { href: '#how', label: 'How it works' },
+  { href: '#words', label: 'Languages' },
+  { href: '#next', label: 'What’s next' },
   { href: '#questions', label: 'Questions' },
 ];
 
@@ -35,10 +36,10 @@ export function SiteHeader() {
   }, []);
 
   return (
-    <header className="enter sticky top-5 z-20 mx-auto -mb-14 h-14 w-[calc(100%-2.5rem)] max-w-5xl">
+    <header className="enter sticky top-5 z-20 mx-auto -mb-14 h-14 w-[calc(100%-2.5rem)] max-w-[69.5rem]">
       <div className="flex h-full items-center justify-between gap-4 rounded-2xl border border-border/60 bg-background/90 pl-4 pr-2.5 shadow-float backdrop-blur-xl">
         <HomeLink />
-        <nav aria-label="Main" className="hidden gap-7 text-[14px] text-soft-foreground md:flex">
+        <nav aria-label="Main" className="hidden gap-7 text-[14px] text-soft-foreground lg:flex">
           {SECTIONS.map((section) => (
             <a
               key={section.href}
@@ -55,7 +56,7 @@ export function SiteHeader() {
             </ButtonLink>
           )}
           <ButtonLink href={href}>{label}</ButtonLink>
-          <details ref={menuRef} className="group md:hidden">
+          <details ref={menuRef} className="group lg:hidden">
             <summary
               aria-label="Menu"
               className="flex size-9 cursor-pointer list-none items-center justify-center rounded-full hover:bg-accent focus-visible:outline-2 focus-visible:outline-foreground">
@@ -76,7 +77,7 @@ export function SiteHeader() {
                 </a>
               ))}
               {isSignedIn ? null : (
-                <ButtonLink href="/login" variant="ghost" size="lg" className="w-full justify-start! px-3!">
+                <ButtonLink href="/login" variant="ghost" size="lg" className="w-full justify-start! px-3! sm:hidden">
                   Sign in
                 </ButtonLink>
               )}

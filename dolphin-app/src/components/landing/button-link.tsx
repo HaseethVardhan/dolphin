@@ -13,11 +13,6 @@ const VARIANTS = {
     box: 'text-soft-foreground hover:bg-accent hover:text-foreground',
     icon: 'text-soft-foreground',
   },
-  // For the paintings, where the page's own colours would not stand out.
-  light: {
-    box: 'bg-white text-[#292925] hover:bg-[#f3f1ec]',
-    icon: 'text-[#292925]',
-  },
 };
 
 const SIZES = {

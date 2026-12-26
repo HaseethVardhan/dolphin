@@ -20,6 +20,9 @@ const FONT_FACES = [
   fontFace(FONT, LATIN, 'normal', '400 600'),
   fontFace('/fonts/instrument-sans-ext.woff2', LATIN_EXTENDED, 'normal', '400 600'),
   fontFace('/fonts/instrument-sans-italic.woff2', LATIN, 'italic', '400'),
+  // Only the landing page uses it. Until it is there, Georgia takes up the same room.
+  "@font-face{font-family:'Newsreader Display';font-weight:400;font-display:swap;src:url(/fonts/newsreader-display.woff2) format('woff2')}",
+  "@font-face{font-family:'Newsreader Fallback';src:local('Georgia');size-adjust:93%}",
 ].join('');
 
 export default function RootHtml({ children }: PropsWithChildren) {

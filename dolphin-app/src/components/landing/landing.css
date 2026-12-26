@@ -13,19 +13,36 @@
   text-wrap: balance;
 }
 
+/* Words are what the page is about, so they get a face of their own. Its one cut is for large sizes. */
+.landing :is(h1, h2) {
+  font-family: 'Newsreader Display', 'Newsreader Fallback', Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.032em;
+}
+
 .landing summary::-webkit-details-marker {
   display: none;
 }
 
-/* Keeps the text at 4.5:1 on the paintings, and shades only where the text is: above the
-   chat on a narrow screen, beside it on a wide one. */
-.hero-shade {
-  background: linear-gradient(to bottom, rgb(14 44 78 / 0.5) 46%, transparent 66%);
+/* The sky takes the words, and the sea starts right under them. */
+.hero {
+  min-height: clamp(660px, 100svh, 980px);
+}
+
+.sea {
+  --horizon: 0.7;
+  opacity: 0;
+  mask-image: linear-gradient(to bottom, black 86%, transparent);
+  transition: opacity 900ms var(--ease-out);
+}
+
+.sea[data-ready] {
+  opacity: 1;
 }
 
 @media (min-width: 64rem) {
-  .hero-shade {
-    background: linear-gradient(100deg, rgb(14 44 78 / 0.6) 34%, transparent 60%);
+  .sea {
+    --horizon: 0.655;
   }
 }
 
@@ -63,6 +80,21 @@
   .key:hover svg {
     translate: 2px;
   }
+}
+
+/* The same height for every task, so nothing below moves when another one is picked. */
+.finished-task {
+  min-height: 772px;
+}
+
+@media (min-width: 40rem) {
+  .finished-task {
+    min-height: 550px;
+  }
+}
+
+.task-tabs {
+  scrollbar-width: none;
 }
 
 .swap {
@@ -115,38 +147,6 @@
     animation: enter 720ms var(--ease-out) var(--delay, 0ms) backwards;
   }
 
-  .enter-card {
-    animation: enter-card 900ms var(--ease-out) 320ms backwards;
-  }
-
-  .settle {
-    animation: settle 1800ms var(--ease-out) backwards;
-  }
-
-  /* Tide: slow enough that it is felt more than seen. */
-  .drift {
-    animation: drift 26s ease-in-out infinite alternate;
-  }
-
-  .leaps path {
-    stroke-dasharray: 1;
-    animation: draw 420ms cubic-bezier(0.4, 0, 0.3, 1) 900ms backwards;
-  }
-
-  .leaps path:nth-child(2) {
-    animation-duration: 520ms;
-    animation-delay: 1240ms;
-  }
-
-  .leaps path:nth-child(3) {
-    animation-duration: 640ms;
-    animation-delay: 1680ms;
-  }
-
-  .leaps circle {
-    animation: land 420ms var(--ease-spring) 2240ms backwards;
-  }
-
   @supports (animation-timeline: view()) {
     .reveal {
       animation: reveal linear backwards;
@@ -158,27 +158,6 @@
     .deep {
       animation: deep linear both;
       animation-timeline: view();
-    }
-
-    /* The line grows as the page is read, and each stop lights up when it arrives. */
-    .line-grows {
-      transform-origin: top;
-      animation: grow linear both;
-      animation-timeline: view();
-      animation-range: entry 45% exit 15%;
-    }
-
-    .stop-lights {
-      animation: light linear both;
-      animation-timeline: view();
-      animation-range: entry 100% cover 45%;
-    }
-
-    .leap-on-view path {
-      stroke-dasharray: 1;
-      animation: draw linear both;
-      animation-timeline: view();
-      animation-range: entry 40% cover 55%;
     }
   }
 }
@@ -195,46 +174,6 @@
     opacity: 0;
     transform: translateY(14px);
     filter: blur(6px);
-  }
-}
-
-@keyframes enter-card {
-  from {
-    opacity: 0;
-    transform: translateY(32px);
-  }
-}
-
-@keyframes settle {
-  from {
-    transform: scale(1.06);
-  }
-}
-
-@keyframes drift {
-  from {
-    transform: scale(1.03) translate(-0.7%, 0.3%);
-  }
-
-  to {
-    transform: scale(1.05) translate(0.9%, -0.5%);
-  }
-}
-
-@keyframes draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes land {
-  from {
-    opacity: 0;
-    scale: 0;
   }
 }
 
@@ -255,14 +194,3 @@
   }
 }
 
-@keyframes grow {
-  from {
-    transform: scaleY(0);
-  }
-}
-
-@keyframes light {
-  from {
-    opacity: 0.25;
-  }
-}

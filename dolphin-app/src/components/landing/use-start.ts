@@ -7,5 +7,5 @@ export function useStart(): { isSignedIn: boolean; href: Href; label: string } {
   const isSignedIn = useAuth().session !== null;
   return isSignedIn
     ? { isSignedIn, href: '/chat', label: 'Open chat' }
-    : { isSignedIn, href: '/login?mode=sign-up', label: 'Start a chat' };
+    : { isSignedIn, href: '/login?mode=sign-up', label: 'Get started' };
 }

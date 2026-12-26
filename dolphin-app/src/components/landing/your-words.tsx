@@ -7,29 +7,29 @@ const VERSIONS = [
     id: 'hinglish',
     lang: 'hi-Latn',
     label: 'Hinglish',
-    question: 'Kal subah 10 baje exam hai. Kitne baje uthna chahiye?',
-    answer: '7 baje uthiye. Nashta, 45 minute revision, aur 9:15 tak nikal jaiye.',
+    question: 'Mummy papa ke liye health insurance compare karo, aur batao lene se pehle kya poochna hai.',
+    answer: 'Sabse pehle teen cheezein poochiye: purani bimari ka waiting period, co-payment, aur room rent ki limit.',
   },
   {
     id: 'hindi',
     lang: 'hi',
     label: 'हिन्दी',
-    question: 'कल सुबह 10 बजे परीक्षा है। कितने बजे उठना चाहिए?',
-    answer: '7 बजे उठिए। नाश्ता, 45 मिनट दोहराई, और 9:15 तक निकल जाइए।',
+    question: 'मम्मी-पापा के लिए हेल्थ इंश्योरेंस की तुलना करो, और बताओ लेने से पहले क्या पूछना है।',
+    answer: 'सबसे पहले तीन चीज़ें पूछिए: पुरानी बीमारी का वेटिंग पीरियड, को-पेमेंट, और रूम रेंट की सीमा।',
   },
   {
     id: 'marathi',
     lang: 'mr',
     label: 'मराठी',
-    question: 'उद्या सकाळी 10 वाजता परीक्षा आहे. किती वाजता उठू?',
-    answer: '7 वाजता उठा. नाश्ता, 45 मिनिटे उजळणी, आणि 9:15 पर्यंत निघा.',
+    question: 'आई-बाबांसाठी आरोग्य विम्याची तुलना कर, आणि घेण्याआधी काय विचारायचं ते सांग.',
+    answer: 'सगळ्यात आधी तीन गोष्टी विचारा: जुन्या आजाराचा वेटिंग पीरियड, को-पेमेंट, आणि रूम रेंटची मर्यादा.',
   },
   {
     id: 'english',
     lang: 'en',
     label: 'English',
-    question: 'My exam is at 10 tomorrow morning. When should I get up?',
-    answer: 'Get up at 7. Breakfast, 45 minutes of revision, and out of the door by 9:15.',
+    question: 'Compare health insurance for my parents, and tell me what to ask before I buy.',
+    answer: 'Ask three things first: the waiting period for existing illnesses, the co-payment, and the limit on room rent.',
   },
 ];
 
@@ -40,10 +40,10 @@ export function YourWords() {
   return (
     <section
       id="words"
-      className="mx-auto w-full max-w-6xl scroll-mt-24 px-5 pb-20 pt-24 sm:pb-28 sm:pt-36">
+      className="mx-auto w-full max-w-6xl scroll-mt-24 px-5 pb-20 sm:pb-32">
       <div className="reveal flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-        <h2 className="max-w-2xl text-[32px]/[36px] font-medium tracking-[-0.035em] sm:text-[44px]/[48px]">
-          Ask the way you talk. The answer comes back the same way.
+        <h2 className="max-w-2xl text-[36px]/[40px] sm:text-[56px]/[60px]">
+          Say it your way. <span className="block">It answers the same way.</span>
         </h2>
         <fieldset className="relative grid w-full max-w-[420px] shrink-0 grid-cols-4 rounded-full bg-muted p-1">
           <legend className="sr-only">Language of the example</legend>

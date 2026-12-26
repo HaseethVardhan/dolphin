@@ -1,7 +1,7 @@
-import { ButtonLink } from '@/components/landing/button-link';
 import { PageLink } from '@/components/landing/page-link';
 import { PAINTINGS } from '@/components/landing/painting';
 import { SECTIONS } from '@/components/landing/site-header';
+import { TaskBox } from '@/components/landing/task-box';
 import { useStart } from '@/components/landing/use-start';
 import { Icon } from '@/components/ui/icon';
 import { Logo } from '@/components/ui/logo';
@@ -14,34 +14,18 @@ export function SiteFooter() {
 
   return (
     <footer className="mx-auto w-full max-w-6xl px-5 pb-8 pt-16 sm:pt-24">
-      <div className="reveal relative flex flex-col items-start gap-8 pb-20 sm:pb-28 lg:flex-row lg:items-end lg:justify-between">
-        <h2 className="text-[clamp(2.6rem,7.2vw,5.5rem)]/[1] font-medium tracking-[-0.05em]">
-          <span className="block text-muted-foreground">Bolo,</span> kya karna hai?
+      <div className="reveal flex flex-col items-start gap-10 pb-20 sm:pb-32 lg:flex-row lg:items-end lg:justify-between lg:gap-16">
+        <h2 className="shrink-0 text-[clamp(2.75rem,6.1vw,5.5rem)]/[1.02]">
+          <span className="block">What’s first</span> on your list?
         </h2>
-        <svg
-          aria-hidden="true"
-          className="leap-on-view mb-8 hidden h-24 min-w-0 flex-1 text-control lg:block"
-          fill="none"
-          preserveAspectRatio="xMaxYMax meet"
-          viewBox="0 0 420 96">
-          <path
-            d="M6 84C70 -8 300 -20 412 78"
-            pathLength={1}
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeWidth="2"
-          />
-        </svg>
-        <ButtonLink href={href} size="lg" hasArrow className="lg:mb-3">
-          {label}
-        </ButtonLink>
+        <TaskBox className="lg:mb-1" />
       </div>
 
       <div className="grid gap-x-8 gap-y-12 border-t border-border pt-12 text-[14px] sm:grid-cols-[minmax(0,5fr)_minmax(0,2fr)_minmax(0,2fr)_minmax(0,4fr)]">
         <div>
           <Logo />
           <p className="mt-4 max-w-60 text-soft-foreground">
-            One assistant for everyday life and work.
+            A personal agent for life and work.
           </p>
         </div>
         <nav aria-label="On this page">

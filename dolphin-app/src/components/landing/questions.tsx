@@ -2,6 +2,16 @@ import { Icon } from '@/components/ui/icon';
 
 const QUESTIONS = [
   {
+    question: 'What can I hand over today?',
+    answer:
+      'Anything that takes looking up, thinking through or writing: research, comparisons, plans, letters, translations, explanations and code. It cannot send email, use your calendar, set reminders or open your files yet. Ask for one of those, and it tells you so.',
+  },
+  {
+    question: 'What happens to the task I type here?',
+    answer:
+      'It stays in your browser until you sign in. Then it waits in your message box, and nothing is sent until you press send.',
+  },
+  {
     question: 'Which languages can I use?',
     answer:
       'The ones you already use. Dolphin answers in the language, or mix of languages, you write in, and keeps the same script. Write Hindi in English letters and it does too.',
@@ -9,12 +19,7 @@ const QUESTIONS = [
   {
     question: 'Are my chats saved?',
     answer:
-      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. There is no way to delete it in the app yet. To answer you, recent messages are sent to the AI model that writes the reply.',
-  },
-  {
-    question: 'Can it read my email or calendar?',
-    answer:
-      'No. Dolphin is not connected to any of your apps today. When that arrives, you will choose what to connect, and it will ask before it sends anything.',
+      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. There is no way to delete it in the app yet. To answer you, recent messages are sent to the AI model that writes the reply. When it searches the web, the search words go to a search service.',
   },
   {
     question: 'Can it be wrong?',
@@ -28,7 +33,7 @@ export function Questions() {
     <section
       id="questions"
       className="mx-auto grid w-full max-w-6xl scroll-mt-24 gap-10 px-5 py-20 sm:py-28 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-20">
-      <h2 className="reveal text-[32px]/[36px] font-medium tracking-[-0.035em] sm:text-[44px]/[48px]">
+      <h2 className="reveal text-[36px]/[40px] sm:text-[56px]/[60px]">
         Good to know
       </h2>
       <div className="reveal border-t border-border">

@@ -2,12 +2,12 @@ import '@/components/landing/landing.css';
 
 import { useEffect, useRef } from 'react';
 
-import { AsksFirst } from '@/components/landing/asks-first';
+import { FinishedWork } from '@/components/landing/finished-work';
 import { Hero } from '@/components/landing/hero';
+import { HowItWorks } from '@/components/landing/how-it-works';
 import { Questions } from '@/components/landing/questions';
 import { SiteFooter } from '@/components/landing/site-footer';
 import { SiteHeader } from '@/components/landing/site-header';
-import { Steps } from '@/components/landing/steps';
 import { WhatIsNext } from '@/components/landing/what-is-next';
 import { YourWords } from '@/components/landing/your-words';
 import { PageTitle } from '@/components/page-title';
@@ -30,13 +30,20 @@ export function HomeScreen() {
       tabIndex={-1}
       className="landing h-dvh overflow-y-auto overflow-x-clip bg-background font-sans text-[16px]/[25px] text-foreground antialiased outline-none">
       <PageTitle>{SITE_TITLE}</PageTitle>
+      <link
+        rel="preload"
+        href="/fonts/newsreader-display.woff2"
+        as="font"
+        type="font/woff2"
+        crossOrigin="anonymous"
+      />
       <SiteHeader />
       <main>
         <Hero />
+        <FinishedWork />
+        <HowItWorks />
         <YourWords />
-        <Steps />
         <WhatIsNext />
-        <AsksFirst />
         <Questions />
       </main>
       <SiteFooter />
