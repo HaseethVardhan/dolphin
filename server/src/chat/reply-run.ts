@@ -77,7 +77,9 @@ export class ReplyRun {
   }
 
   snapshot(): AssistantMessage {
-    const reply = toReply(this.row, this.progress);
+    const visibleProgress =
+      this.calls.length > 0 ? { ...this.progress, text: "" } : this.progress;
+    const reply = toReply(this.row, visibleProgress);
     const calls = this.calls.map(({ tool, status, subject }, index) => ({
       id: String(reply.steps.length + index),
       tool,

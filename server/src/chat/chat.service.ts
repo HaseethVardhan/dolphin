@@ -13,6 +13,7 @@ import { waitUntil } from "@prisma/compute";
 import { estimateTokens, isNearlyFull, runAgent } from "../agent-core/index.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { toWriterInput } from "../jobs/reports.ts";
+import { MemoryService } from "../memory/memory.service.ts";
 import {
   type AssistantMessage,
   type ChatMessage,
@@ -52,6 +53,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(ChatStore) private readonly store: ChatStore,
     @Inject(JobService) private readonly jobs: JobService,
     @Inject(CompactionService) private readonly compaction: CompactionService,
+    @Inject(MemoryService) private readonly memory: MemoryService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -191,11 +193,19 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       const { summary, rows } = await this.store.history(run.row);
       const history = toHistory(rows, summary);
       isFull = rows.length >= MANY_MESSAGES || isNearlyFull(estimateTokens(history));
+      const userRows = rows.filter((row) => row.role === "user");
+      const { timeZone, memoryContext, memoryAccess } = await this.memory.prepareReplyContext(
+        run.userId,
+        { currentUserMessageId: userRows.at(-1)?.id, previousUserMessage: userRows.at(-2)?.text },
+      );
       const { progress, userId, controller } = run;
       const events = runAgent({
         history,
         progress,
         userId,
+        timeZone,
+        memoryContext,
+        memoryAccess,
         signal: controller.signal,
         compact: async () => {
           await this.waitForSummary(run);
@@ -235,6 +245,9 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
 
     await stopSaving();
     await this.saveLast(run, outcome);
+    if (outcome?.status === "finished") {
+      this.memory.onReplyFinished(run.userId, run.id);
+    }
     this.logger.log(
       `Reply ${run.id} ${outcome?.status ?? "suspended"} after ${Date.now() - startedAt} ms, ${tokens.input} tokens in, ${tokens.output} out`,
     );

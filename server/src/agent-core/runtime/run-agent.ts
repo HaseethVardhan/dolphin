@@ -12,7 +12,16 @@ import {
 
 import { takeTurn } from "../providers/pace.ts";
 import { resolveModel } from "../providers/resolve-model.ts";
-import { agentTools, isHidden, READING_TOOLS, type ToolName } from "../tools/index.ts";
+import {
+  agentTools,
+  isHidden,
+  MEMORY_TOOLS,
+  READING_TOOLS,
+  type ToolName,
+  visibleTextOf,
+  WORK_TOOLS,
+} from "../tools/index.ts";
+import type { MemoryAccess } from "../tools/memory-access.ts";
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
 import { createWebAccess } from "../tools/web-access.ts";
 import type { WorkDesk } from "../tools/work.ts";
@@ -41,7 +50,6 @@ const ROLES_WITH_KNOWN_LINKS: PromptRole[] = ["writer", "summarizer"];
 const MOST_TOOL_STEPS = 60;
 /** Steps with the same calls that show that it goes in circles. */
 const SAME_STEPS = 3;
-const ALL_TOOLS = Object.keys(agentTools) as ToolName[];
 
 /**
  * Answers the last message of `history`, and runs until the model is done. Every run ends with one
@@ -160,7 +168,7 @@ function handoverOf(steps: ModelMessage[]): "done" | "unsaid" | null {
     ({ toolName, output }) => toolName === "startWork" && !output.type.startsWith("error"),
   );
   if (!hasStarted) return null;
-  const hasSpoken = steps.some((message) => textOf(message) !== "");
+  const hasSpoken = steps.some((message) => visibleTextOf(message) !== "");
   return hasSpoken && results.every(({ toolName }) => isHidden(toolName)) ? "done" : "unsaid";
 }
 
@@ -209,9 +217,23 @@ function toolCallsIn(steps: ModelMessage[]): string[] {
   });
 }
 
+/** Only Dolphin itself may change anything. A helper reads web pages, so it must not get to the user's memory. */
+function toolsFor(
+  role: PromptRole,
+  { mustAnswer, hasDesk, hasMemory }: { mustAnswer: boolean; hasDesk: boolean; hasMemory: boolean },
+): ToolName[] {
+  if (ROLES_WITHOUT_TOOLS.includes(role)) return [];
+  if (mustAnswer) return ["getCurrentTime"];
+  if (role !== "dolphin") return READING_TOOLS;
+  return [...READING_TOOLS, ...(hasDesk ? WORK_TOOLS : []), ...(hasMemory ? MEMORY_TOOLS : [])];
+}
+
 interface StepInput
   extends Pick<AgentLimits, "modelSilenceMs" | "toolMs">,
-    Pick<AgentInput, "history" | "userId" | "desk" | "wrapUpAt"> {
+    Pick<
+      AgentInput,
+      "history" | "userId" | "desk" | "wrapUpAt" | "timeZone" | "memoryContext" | "memoryAccess"
+    > {
   /** The starter only says that work has begun. */
   role?: PromptRole;
   /** It has done all that it may, and now has to say something. */
@@ -236,6 +258,9 @@ async function* streamStep({
   userId,
   role = "dolphin",
   desk: openDesk,
+  timeZone,
+  memoryContext,
+  memoryAccess,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -248,7 +273,11 @@ async function* streamStep({
   const webAccess = createWebAccess(userId, steps, { wrapUpAt, hasDesk: desk !== undefined });
   const result = streamText({
     model: resolveModel(),
-    instructions: instructionsFor(role, new Date(), await desk?.describe()),
+    instructions: instructionsFor(role, new Date(), {
+      underWay: await desk?.describe(),
+      memory: memoryAccess && (memoryContext ?? ""),
+      timeZone,
+    }),
     messages: fitContext(
       history,
       [
@@ -265,14 +294,22 @@ async function* streamStep({
     tools: agentTools,
     // Sarvam goes on calling tools when it has used some before. Without any on offer, it writes the
     // calls into its answer, so it always keeps the one that does no harm.
-    activeTools:
-      ROLES_WITHOUT_TOOLS.includes(role) ? [] : mustAnswer ? ["getCurrentTime"] : desk ? ALL_TOOLS : READING_TOOLS,
+    activeTools: toolsFor(role, {
+      mustAnswer,
+      hasDesk: desk !== undefined,
+      hasMemory: memoryAccess !== undefined,
+    }),
     toolsContext: {
       searchWeb: webAccess,
       readWebPages: webAccess,
       // Without a desk these two are not offered.
       startWork: desk as WorkDesk,
       stopWork: desk as WorkDesk,
+      // Without memory these four are not offered either.
+      remember: memoryAccess as MemoryAccess,
+      search_memory: memoryAccess as MemoryAccess,
+      forget: memoryAccess as MemoryAccess,
+      update_reminder: memoryAccess as MemoryAccess,
     },
     abortSignal: signal,
     // Tries are counted in `runAgent`, which can also go on from a half-written answer.

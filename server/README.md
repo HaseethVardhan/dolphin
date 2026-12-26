@@ -91,7 +91,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 | `GET /chat/work` | The longer work that is under way, `{ work: [{ id, title }], latestId }` |
 | `POST /chat/work/stop` | Stops all of it |
 
-Each step of a reply says which tool it was, what it was about, and how much of the text came before it (`at`), so the app can show it where it happened.
+Each step of a reply says which tool it was, what it was about, and how much of the text came before it (`at`), so the app can show it where it happened. What the model writes before it uses a tool is a draft of the answer that follows, so it is left out (`visibleTextOf`). It stays before `startWork`, and when nothing follows it.
 
 All of them need a Supabase access token, and all can be repeated safely. Prisma Compute holds streamed responses back, so the app falls back to `GET /chat/replies/:id`.
 
@@ -124,9 +124,19 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 - Each summary is written from the one before and what came next, so `chat_summaries` has one row for each user. A chat longer than the window takes several rounds.
 - When the model does not take it, half of it is tried, and then a quarter. After that the chat is left alone for 5 minutes, and replies go without the oldest messages.
 - If the server stops, nothing is saved and a later reply starts it again. When two servers do the same, the first one to save wins.
-- The messages themselves are never changed or deleted. To have a summary written anew, delete its row.
+- The messages themselves are never deleted. One whose memory the user has had forgotten is marked `hidden_from_ai`, and no reply, summary or answer is written from it again. To have a summary written anew, delete its row.
 - Links that were not in the chat are taken out of it, as in answers. It is sent as a message and not as instructions, because web pages have had a say in it.
 - To check it: `npm run eval:compaction` fills the window twice with the real model and asks for facts and rules from the start. With `--print` it shows the summaries.
+
+### Memory
+
+`src/memory` keeps what Dolphin should still know in future chats: facts, rules, episodes, and reminders or tasks. Pinned facts, rules and what is due within a day are in the instructions of every reply. The model looks up the rest with `search_memory`.
+
+- After each reply a job in the background saves new facts and rules. Another one reads the chat for episodes, 10 messages at a time, and `episode_progress` says how far it is. The summary of a long chat is not its concern, see above.
+- With `REDIS_URL` the jobs run in BullMQ. Without it they run in the server, and those that are not done when it stops are lost.
+- `forget` deletes a memory, hides the messages it came from, and has it taken out of episodes and of `chat_summaries`. A summary that was being written from those messages meanwhile is not saved.
+- Only Dolphin itself has the four memory tools. Helpers and the writer of longer work get neither the tools nor the memories.
+- The jobs count towards `LLM_REQUESTS_PER_MINUTE`, and let replies go first.
 
 ## Longer work
 

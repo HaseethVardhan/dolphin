@@ -74,3 +74,19 @@ export function replyWithError(status: number, message: string): Respond {
     response.end(JSON.stringify({ error: { message } }));
   };
 }
+
+/** A whole answer at once, as the jobs in the background ask for it. */
+export function replyWithJson(response: ServerResponse, value: object) {
+  const message = { role: "assistant", content: JSON.stringify(value) };
+  response.setHeader("content-type", "application/json");
+  response.end(
+    JSON.stringify({
+      id: "chat-1",
+      object: "chat.completion",
+      created: 0,
+      model: "test-model",
+      choices: [{ index: 0, message, finish_reason: "stop" }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    }),
+  );
+}

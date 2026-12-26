@@ -4,8 +4,17 @@ import { Platform } from 'react-native';
 export interface UserProfile {
   id: string;
   email: string | null;
+  timezone?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export function getDeviceTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+  } catch {
+    return 'Asia/Kolkata';
+  }
 }
 
 const LOCALHOST = /\/\/localhost(?=[:/]|$)/;
@@ -41,6 +50,7 @@ export async function syncUserProfile(accessToken: string): Promise<UserProfile>
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: 'application/json',
+      'x-timezone': getDeviceTimezone(),
     },
   });
 

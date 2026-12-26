@@ -14,6 +14,7 @@ import {
   replyWithError,
   replyWithText,
   replyWithToolCall,
+  replyWithToolCalls,
   type Respond,
   sendChunk,
 } from "../testing/model-server.ts";
@@ -159,7 +160,7 @@ describe("chat", { timeout: 60_000 }, () => {
     assert.equal(nextBefore, null);
   });
 
-  it("says where in a reply a tool was used, while it is written and after", TEST, async () => {
+  it("hides pre-tool text while keeping the tool step and final answer", TEST, async () => {
     const zone = JSON.stringify({ timeZone: "America/New_York" });
     responses = [
       (response) => {
@@ -174,10 +175,21 @@ describe("chat", { timeout: 60_000 }, () => {
 
     const replies = received.flatMap((event) => (event.type === "reply" ? [event.reply] : []));
     const used = replies.flatMap(({ steps }) => steps);
-    assert.deepEqual(new Set(used.map(({ at }) => at)), new Set(["Let me look.".length]));
+    assert.deepEqual(new Set(used.map(({ at }) => at)), new Set([0]));
     assert.deepEqual(new Set(used.map(({ subject }) => subject)), new Set(["New York"]));
-    assert.equal(replies.at(-1)?.text, "Let me look.\n\nIt is 5.");
+    assert.equal(replies.at(-1)?.text, "It is 5.");
     assert.deepEqual((await list()).messages[1], replies.at(-1));
+  });
+
+  it("shows what was written before a tool when nothing comes after it", TEST, async () => {
+    responses = [replyWithToolCalls([["getCurrentTime", {}]], { words: "It is late." }), say("")];
+
+    const reply = await outcome(await send("What time is it?"));
+
+    assert.equal(reply.status, "finished");
+    assert.equal(reply.text, "It is late.");
+    assert.equal(modelRequests.length, 2);
+    assert.deepEqual((await list()).messages[1], reply);
   });
 
   it("shows what it searched for, and searches for this user without naming them", TEST, async () => {
@@ -504,6 +516,24 @@ describe("chat", { timeout: 60_000 }, () => {
     assert.ok((await received).some((event) => event.type === "text" && event.text === "three"));
     assert.equal((await outcome(replyId)).text, "One two three");
     await other.app.close();
+  });
+
+  it("deletes a push token and an account, which are not taken for memories", TEST, async () => {
+    responses = [say("Hello")];
+    await outcome(await send("Hi"));
+    const remove = async (path: string, body?: object) => {
+      const response = await fetch(`${url}/memory/${path}`, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        ...(body && { body: JSON.stringify(body) }),
+      });
+      return response.status;
+    };
+
+    assert.equal(await remove("push-tokens", { token: "ExponentPushToken[abc]" }), 200);
+    assert.equal(await remove(randomUUID()), 404);
+    assert.equal(await remove("account"), 200);
+    assert.deepEqual((await list()).messages, []);
   });
 
   it("rejects callers who are not signed in", TEST, async () => {

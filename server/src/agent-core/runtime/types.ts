@@ -1,5 +1,6 @@
 import type { LanguageModelUsage, ModelMessage } from "ai";
 
+import type { MemoryAccess } from "../tools/memory-access.ts";
 import type { WorkDesk } from "../tools/work.ts";
 
 /** How far a reply has got. Pass it back to `runAgent` to go on from there. */
@@ -18,6 +19,12 @@ export interface AgentInput {
   progress?: ReplyProgress;
   /** Who the reply is for. */
   userId?: string;
+  /** The user's IANA time zone, such as Asia/Kolkata. */
+  timeZone?: string;
+  /** What Dolphin always knows of the user: pinned facts, rules and upcoming reminders. */
+  memoryContext?: string;
+  /** What the memory tools of this reply do. Without it, Dolphin has no memory. */
+  memoryAccess?: MemoryAccess;
   /**
    * A helper does one part of longer work for Dolphin. It only reads, and reports. The writer turns the
    * reports into an answer, and uses no tools. The summarizer keeps the notes of a long chat.
