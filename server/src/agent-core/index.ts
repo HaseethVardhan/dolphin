@@ -2,9 +2,16 @@ export { contextWindow, isNearlyFull } from "./runtime/context-window.ts";
 export { estimateTokens, shortenToolResults, textOf } from "./runtime/messages.ts";
 export { advance } from "./runtime/progress.ts";
 export { runAgent } from "./runtime/run-agent.ts";
-export { isHidden, subjectOf } from "./tools/index.ts";
+export { isHidden, subjectOf, visibleTextOf } from "./tools/index.ts";
 export { withoutUnknownLinks } from "./tools/read-web-pages.ts";
 export { MOST_JOBS, type NewJob, type WorkDesk } from "./tools/work.ts";
+export type {
+  ForgetToolInput,
+  MemoryAccess,
+  RememberToolInput,
+  SearchMemoryToolInput,
+  UpdateReminderToolInput,
+} from "./tools/memory-access.ts";
 export type {
   AgentEvent,
   AgentInput,

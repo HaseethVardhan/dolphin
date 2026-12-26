@@ -6,7 +6,7 @@ import {
   type ReplyProgress,
   shortenToolResults,
   subjectOf,
-  textOf,
+  visibleTextOf,
 } from "../agent-core/index.ts";
 import { reportsIn } from "../jobs/reports.ts";
 import type { Models } from "../prisma/contract.d.ts";
@@ -93,8 +93,7 @@ function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage
     if (more) written += written ? `\n\n${more}` : more;
   };
   for (const message of steps) {
-    // The text of a step always comes before its tool calls.
-    write(textOf(message));
+    write(visibleTextOf(message));
     if (message.role !== "assistant" || typeof message.content === "string") continue;
     for (const part of message.content) {
       if (part.type !== "tool-call" || isHidden(part.toolName)) continue;

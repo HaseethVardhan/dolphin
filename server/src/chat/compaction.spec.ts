@@ -232,10 +232,30 @@ describe("compaction", { timeout: 90_000 }, () => {
     const store = new ChatStore({ db: chat.db } as ConstructorParameters<typeof ChatStore>[0]);
     const first = { text: "one", upTo: 10 };
 
-    assert.equal(await store.saveSummary(userId, null, first), true);
-    assert.equal(await store.saveSummary(userId, null, { text: "late", upTo: 12 }), false);
-    assert.equal(await store.saveSummary(userId, first, { text: "two", upTo: 20 }), true);
-    assert.equal(await store.saveSummary(userId, first, { text: "late", upTo: 22 }), false);
+    assert.equal(await store.saveSummary(userId, null, first, []), true);
+    assert.equal(await store.saveSummary(userId, null, { text: "late", upTo: 12 }, []), false);
+    assert.equal(await store.saveSummary(userId, first, { text: "two", upTo: 20 }, []), true);
+    assert.equal(await store.saveSummary(userId, first, { text: "late", upTo: 22 }, []), false);
     assert.equal((await saved())?.text, "two");
+  });
+
+  it("does not bring back what the user has had forgotten while it was written", TEST, async () => {
+    const { ChatStore } = await import("./chat.store.ts");
+    const store = new ChatStore({ db: chat.db } as ConstructorParameters<typeof ChatStore>[0]);
+    await talked(2, "");
+    const { rows } = await store.unsummarized(userId);
+    const next = { text: "- Allergic to peanuts", upTo: rows[1]?.position ?? 0 };
+    const ids = rows.map(({ id }) => id);
+
+    await chat.db.orm.public.ChatMessage.where({ id: ids[0] }).updateAndCount({ hiddenFromAi: true });
+    assert.equal(await store.saveSummary(userId, null, next, ids), false);
+    // It is not read for the next one either.
+    assert.deepEqual((await store.unsummarized(userId)).rows.map(({ id }) => id), ids.slice(1));
+
+    const before = { ...next, text: "- Allergic to peanuts\n- Lives in Pune" };
+    assert.equal(await store.saveSummary(userId, null, before, ids.slice(1)), true);
+    await chat.db.orm.public.ChatSummary.where({ userId }).updateAndCount({ text: "- Lives in Pune" });
+    assert.equal(await store.saveSummary(userId, before, { text: "late", upTo: 99 }, []), false);
+    assert.equal((await saved())?.text, "- Lives in Pune");
   });
 });
