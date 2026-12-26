@@ -54,6 +54,7 @@ the changes it has not confirmed on top. A change that fails is taken away again
   can be looked up beside the reply.
 - `src/lib/markdown` reads a reply while it grows. It closes what is half written, so stars, brackets and
   pipes never show, and reads finished blocks only once.
+- On other screens Dolphin's name says how far the reply is, and leads back to the chat.
 - The round button in the message box is the only control of a reply: send, pause or resume. It stays
   away while there is nothing to do.
 - The message box floats over the chat (`components/ui/glass.tsx`: Liquid Glass from iOS 26, frosted on

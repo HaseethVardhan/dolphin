@@ -3,7 +3,9 @@ import { createContext, type ReactNode, useContext, useSyncExternalStore } from 
 import type { Mood } from '@/components/dolphin/swim';
 import { useChatSession } from '@/hooks/use-chat-session';
 import { latestReplyOf } from '@/lib/chat/changes';
+import { activityOf } from '@/lib/chat/labels';
 import type { ChatSession, ChatState } from '@/lib/chat/session';
+import type { ReplyStatus } from '@/lib/chat/types';
 
 const ChatContext = createContext<ChatSession | null>(null);
 
@@ -29,6 +31,25 @@ export function useMood(): Mood {
   const session = useSession();
   const getMood = () => moodOf(session.getState());
   return useSyncExternalStore(session.subscribe, getMood, getMood);
+}
+
+/** What Dolphin is doing for the user, in words, and how its last reply ended. */
+export function useNews(): { activity: string | null; status: ReplyStatus | null } {
+  const session = useSession();
+  const getActivity = () => newsOf(session.getState());
+  const getStatus = () => latestReplyOf(session.getState().messages)?.status ?? null;
+  return {
+    activity: useSyncExternalStore(session.subscribe, getActivity, getActivity),
+    status: useSyncExternalStore(session.subscribe, getStatus, getStatus),
+  };
+}
+
+function newsOf({ messages, isConnectionLost }: ChatState): string | null {
+  const reply = latestReplyOf(messages);
+  if (reply?.status !== 'working') return null;
+  if (isConnectionLost) return 'Reconnecting';
+  const isWriting = reply.text.length > (reply.steps.at(-1)?.at ?? 0);
+  return activityOf({ ...reply, isRetrying: false }, isWriting ? 'words' : null, false);
 }
 
 function moodOf({ messages, isConnectionLost }: ChatState): Mood {
