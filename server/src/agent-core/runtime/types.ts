@@ -10,7 +10,7 @@ export interface ReplyProgress {
   text: string;
 }
 
-type AgentRole = "dolphin" | "helper" | "writer";
+type AgentRole = "dolphin" | "helper" | "writer" | "summarizer";
 
 export interface AgentInput {
   /** The conversation up to and including the message to answer. */
@@ -20,7 +20,7 @@ export interface AgentInput {
   userId?: string;
   /**
    * A helper does one part of longer work for Dolphin. It only reads, and reports. The writer turns the
-   * reports into an answer, and uses no tools.
+   * reports into an answer, and uses no tools. The summarizer keeps the notes of a long chat.
    */
   role?: AgentRole;
   /**
@@ -28,6 +28,11 @@ export interface AgentInput {
    * everything itself.
    */
   desk?: () => WorkDesk;
+  /**
+   * Called at most once, when the history no longer fits in what the model can read. Returns the history
+   * to go on with, which is shorter. Without it, the oldest messages are left out.
+   */
+  compact?: () => Promise<ModelMessage[]>;
   /** Nobody is looking at this one, so it lets the replies go first when the model is busy. */
   isBackground?: boolean;
   /** From then on the web tools tell the model to finish. */

@@ -1,4 +1,4 @@
-import { mapToolResults, type ModelMessage } from "ai";
+import { extractSummary, mapToolResults, type ModelMessage, splitMessages } from "ai";
 
 export function textOf({ role, content }: ModelMessage): string {
   if (role !== "assistant") return "";
@@ -16,19 +16,69 @@ export function shortenToolResults(messages: ModelMessage[], length: number): Mo
   });
 }
 
-/** Three bytes a token is high for English and about right for Indian scripts, so we stay under. */
+/** Digits, signs, emoji, and scripts that write a word in one or two characters. */
+const DENSE = /[\d\p{P}\p{S}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+
+/**
+ * How much of the window the messages take. Sarvam refuses a request by a count of its own, a token for
+ * every 4 bytes. That is a little high for English and twice too high for Indian scripts, but it decides.
+ * Only prices and links really take more: close to one token for each digit and sign.
+ */
 export function estimateTokens(messages: readonly ModelMessage[]): number {
-  return Math.ceil(Buffer.byteLength(JSON.stringify(messages)) / 3);
+  const text = JSON.stringify(messages);
+  const dense = text.match(DENSE)?.length ?? 0;
+  return Math.ceil(Math.max(Buffer.byteLength(text) / 4, dense + (text.length - dense) / 4.8));
 }
 
-/** The same messages, with short results of all tools but the last, when they are too much for the model. */
-export function fitToolResults(
-  messages: ModelMessage[],
-  { mostTokens, length }: { mostTokens: number; length: number },
+/** Results of tools are not made shorter than this. */
+const SHORT_RESULT = 2_000;
+
+/**
+ * The messages to send, in at most about `mostTokens`. What matters least goes first: the results of
+ * earlier tools, then the oldest messages of the chat, then the latest results. The summary of the chat
+ * and the question always stay. `turn` is what the reply has done so far.
+ */
+export function fitContext(
+  history: ModelMessage[],
+  turn: ModelMessage[],
+  mostTokens: number,
 ): ModelMessage[] {
-  if (estimateTokens(messages) <= mostTokens) return messages;
-  const last = messages.map(({ role }) => role).lastIndexOf("tool");
-  return [...shortenToolResults(messages.slice(0, last), length), ...messages.slice(Math.max(last, 0))];
+  const all = [...history, ...turn];
+  if (estimateTokens(all) <= mostTokens) return all;
+
+  const last = turn.map(({ role }) => role).lastIndexOf("tool");
+  const earlier = shortenToolResults(turn.slice(0, Math.max(last, 0)), SHORT_RESULT);
+  const latest = turn.slice(Math.max(last, 0));
+  const { summary, messages } = extractSummary(shortenToolResults(history, SHORT_RESULT));
+  const kept = [...(summary ? [summary] : []), ...earlier];
+  const { recent } = splitMessages({
+    messages,
+    maxRecentTokens: Math.max(0, mostTokens - estimateTokens([...kept, ...latest])),
+    countTokens: estimateTokens,
+  });
+
+  // What is left has to start with a question, or the model takes the answer for its own idea.
+  const start = Math.max(recent.findIndex(({ role }) => role === "user"), 0);
+  const withLatest = (results: ModelMessage[]) => [
+    ...(summary ? [summary] : []),
+    ...recent.slice(start),
+    ...earlier,
+    ...results,
+  ];
+  let length = longestToolResult(latest);
+  let fitted = withLatest(latest);
+  while (length > SHORT_RESULT && estimateTokens(fitted) > mostTokens) {
+    length = Math.max(SHORT_RESULT, Math.floor(length / 2));
+    fitted = withLatest(shortenToolResults(latest, length));
+  }
+  return fitted;
+}
+
+function longestToolResult(messages: ModelMessage[]): number {
+  const results = messages.flatMap(({ role, content }) =>
+    role === "tool" ? content.map((part) => JSON.stringify(part).length) : [],
+  );
+  return Math.max(0, ...results);
 }
 
 /** What a model writes when it means to call a tool, but has none, or loses its way. */
