@@ -17,6 +17,7 @@ All paths below are from the root of the repository.
 | `dolphin-app` | `cd dolphin-app && npx tsc --noEmit && npx expo lint && npm test` | 20 s | nothing |
 | `src/jobs`, `chat.store.ts`, locks, leases | `eval:stress`, below | 10 s | nothing |
 | Instructions, or the descriptions of tools | `cd server && npm run eval:routing -- 3` | 90 s | model only |
+| `src/chat/summary.ts`, or the instructions of the summarizer | `cd server && npm run eval:compaction -- 3` | 2 min | model only |
 | Instructions of helpers or of answers, the web tools | `cd server && npm run eval:answers -- /tmp/answers.md`, then **read the file** | 3 min | about $0.40 |
 | What the user sees | launch, then `drive.mjs`, below | 1 to 5 min a flow | about $0.10 a flow |
 
@@ -28,7 +29,7 @@ createdb dolphin_stress
 dropdb dolphin_stress
 ```
 
-The model does not do the same thing twice. Take a baseline before you change a prompt, use at least 3 rounds, and compare whole tables, not one case. As of 26 December 2026 `eval:routing -- 3` gets 66 to 68 of 69, and `eval:answers` 6 of 6.
+The model does not do the same thing twice. Take a baseline before you change a prompt, use at least 3 rounds, and compare whole tables, not one case. As of 26 December 2026 `eval:routing -- 3` gets 66 to 68 of 69, `eval:answers` 6 of 6, and `eval:compaction -- 3` 30 of 30.
 
 ## Launch
 
