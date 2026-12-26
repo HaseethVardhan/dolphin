@@ -1,6 +1,6 @@
 import { EventEmitter, on } from "node:events";
 
-import { advance, type AgentEvent, type ReplyProgress } from "../agent-core/index.ts";
+import { advance, type AgentEvent, type ReplyProgress, subjectOf } from "../agent-core/index.ts";
 import {
   type AssistantMessage,
   type MessageRow,
@@ -24,7 +24,7 @@ export class ReplyRun {
 
   progress: ReplyProgress;
   /** The tools of the step that is not finished. */
-  private calls: (Omit<ToolStep, "id"> & { callId: string })[] = [];
+  private calls: (Omit<ToolStep, "id" | "at"> & { callId: string })[] = [];
   private isRetrying = false;
   private readonly emitter = new EventEmitter().setMaxListeners(0);
 
@@ -46,7 +46,12 @@ export class ReplyRun {
         if (canAppend) return this.emit(event);
         break;
       case "tool-call":
-        this.calls.push({ callId: event.callId, tool: event.tool, status: "running" });
+        this.calls.push({
+          callId: event.callId,
+          tool: event.tool,
+          status: "running",
+          subject: subjectOf(event.tool, event.input),
+        });
         break;
       case "tool-result":
       case "tool-error": {
@@ -66,10 +71,12 @@ export class ReplyRun {
 
   snapshot(): AssistantMessage {
     const reply = toReply(this.row, this.progress);
-    const calls = this.calls.map(({ tool, status }, index) => ({
+    const calls = this.calls.map(({ tool, status, subject }, index) => ({
       id: String(reply.steps.length + index),
       tool,
       status,
+      subject,
+      at: reply.text.length,
     }));
     return { ...reply, steps: [...reply.steps, ...calls], isRetrying: this.isRetrying };
   }

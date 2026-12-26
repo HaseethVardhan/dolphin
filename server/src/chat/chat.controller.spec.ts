@@ -174,12 +174,15 @@ describe("chat", { timeout: 60_000 }, () => {
   });
 
   it("streams a reply with its tools, and saves the chat", TEST, async () => {
-    responses = [replyWithToolCall("getCurrentTime"), say("Abhi ", "शाम के ", "5")];
+    const london = JSON.stringify({ timeZone: "Europe/London" });
+    responses = [replyWithToolCall("getCurrentTime", london), say("Abhi ", "शाम के ", "5")];
 
     const replyId = await send("  What time is it?  ");
     const received = await events(replyId);
 
-    const steps = [{ id: "0", tool: "getCurrentTime", status: "done" }];
+    const steps = [
+      { id: "0", tool: "getCurrentTime", status: "done", subject: "London", at: 0 },
+    ];
     const final = received.at(-1);
     assert.ok(final?.type === "reply" && final.reply.role === "assistant");
     assert.equal(final.reply.status, "finished");
@@ -190,6 +193,27 @@ describe("chat", { timeout: 60_000 }, () => {
     assert.deepEqual(texts(messages), ["What time is it?", "Abhi शाम के 5"]);
     assert.deepEqual(messages[1], final.reply);
     assert.equal(nextBefore, null);
+  });
+
+  it("says where in a reply a tool was used, while it is written and after", TEST, async () => {
+    const zone = JSON.stringify({ timeZone: "America/New_York" });
+    responses = [
+      (response) => {
+        sendChunk(response, { content: "Let me look." });
+        replyWithToolCall("getCurrentTime", zone)(response);
+      },
+      say("It is 5."),
+    ];
+
+    const replyId = await send("What time is it in New York?");
+    const received = await events(replyId);
+
+    const replies = received.flatMap((event) => (event.type === "reply" ? [event.reply] : []));
+    const used = replies.flatMap(({ steps }) => steps);
+    assert.deepEqual(new Set(used.map(({ at }) => at)), new Set(["Let me look.".length]));
+    assert.deepEqual(new Set(used.map(({ subject }) => subject)), new Set(["New York"]));
+    assert.equal(replies.at(-1)?.text, "Let me look.\n\nIt is 5.");
+    assert.deepEqual((await list()).messages[1], replies.at(-1));
   });
 
   it("sends new text as it is written", TEST, async () => {

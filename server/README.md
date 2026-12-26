@@ -51,7 +51,7 @@ What the runtime does about trouble:
 
 - `runtime/` runs the model and streams events.
 - `providers/` turns the `LLM_*` settings into a model.
-- `tools/` holds one file per tool. Register each one in `tools/index.ts`. A tool can run twice if its step is interrupted, so one that changes something must allow for that.
+- `tools/` holds one file per tool. Register each one in `tools/index.ts`, with what the app may say a call is about: only that, the tool's name and whether it worked leave the server. A tool can run twice if its step is interrupted, so one that changes something must allow for that.
 
 ## Chat
 
@@ -66,6 +66,8 @@ What the runtime does about trouble:
 | `POST /chat/replies/:id/pause` | Pauses it |
 | `POST /chat/replies/:id/resume` | Goes on with a paused or failed reply |
 | `POST /chat/replies/:id/replace` | Writes another reply, `{ id }`. The old one stays in the database. |
+
+Each step of a reply says which tool it was, what it was about, and how much of the text came before it (`at`), so the app can show it where it happened.
 
 All of them need a Supabase access token, and all can be repeated safely. Prisma Compute holds streamed responses back, so the app falls back to `GET /chat/replies/:id`.
 

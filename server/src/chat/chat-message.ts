@@ -1,6 +1,6 @@
 import { type ModelMessage, pruneMessages, splitMessages } from "ai";
 
-import { type FailureReason, type ReplyProgress, textOf } from "../agent-core/index.ts";
+import { type FailureReason, type ReplyProgress, subjectOf, textOf } from "../agent-core/index.ts";
 import type { Models } from "../prisma/contract.d.ts";
 
 export type MessageRow = Models.public_ChatMessage;
@@ -9,12 +9,16 @@ export interface ToolStep {
   id: string;
   tool: string;
   status: "running" | "done" | "failed";
+  /** What it was about, such as the place whose time was checked. */
+  subject: string | null;
+  /** How much of the reply's text was there before it. */
+  at: number;
 }
 
 /** `interrupted`: the server stopped several times while it worked on the reply. */
 export type ReplyFailure = FailureReason | "interrupted";
 
-/** What the app sees of a reply. Tool data and provider errors stay on the server. */
+/** What the app sees of a reply. Tool data, but for its subject, and provider errors stay here. */
 export interface AssistantMessage {
   id: string;
   role: "assistant";
@@ -73,16 +77,28 @@ function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage
   }
 
   const tools: ToolStep[] = [];
+  let written = "";
+  const write = (more: string) => {
+    if (more) written += written ? `\n\n${more}` : more;
+  };
   for (const message of steps) {
+    // The text of a step always comes before its tool calls.
+    write(textOf(message));
     if (message.role !== "assistant" || typeof message.content === "string") continue;
     for (const part of message.content) {
       if (part.type !== "tool-call") continue;
-      const status = failedCalls.has(part.toolCallId) ? "failed" : "done";
-      tools.push({ id: String(tools.length), tool: part.toolName, status });
+      tools.push({
+        id: String(tools.length),
+        tool: part.toolName,
+        status: failedCalls.has(part.toolCallId) ? "failed" : "done",
+        subject: subjectOf(part.toolName, part.input),
+        at: written.length,
+      });
     }
   }
+  write(text);
 
-  return { steps: tools, text: [...steps.map(textOf), text].filter(Boolean).join("\n\n") };
+  return { steps: tools, text: written };
 }
 
 /** What the model gets to see of the chat: the newest messages that fit, oldest first. */
