@@ -2,7 +2,7 @@ import * as Linking from 'expo-linking';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
 import * as WebBrowser from 'expo-web-browser';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { ConnectorRow, NextRow, type ShownConnector } from '@/components/connections/connector-row';
@@ -24,6 +24,7 @@ import { useAuth } from '@/providers/auth-provider';
 /** What is shown until the server has said how it is. */
 const NOT_ASKED_YET: ShownConnector[] = [
   { id: 'gmail', name: 'Gmail', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'google_calendar', name: 'Google Calendar', status: 'unknown', account: null, newMailAlerts: false },
 ];
 
 export function generateMetadata(): Metadata {
@@ -38,7 +39,7 @@ export default function ConnectionsScreen() {
   const isReturning = Boolean(attempt || session_uri || status);
 
   const [connectors, setConnectors] = useState(NOT_ASKED_YET);
-  const [isLeaving, setIsLeaving] = useState(false);
+  const [connectingId, setConnectingId] = useState<ShownConnector['id'] | null>(null);
   const [error, setError] = useState<{ message: Message; canReload: boolean } | null>(null);
 
   const load = useCallback(async () => {
@@ -70,7 +71,7 @@ export default function ConnectionsScreen() {
   // Going back in the browser shows the page as it was left.
   useEffect(() => {
     if (Platform.OS !== 'web') return;
-    const stay = () => setIsLeaving(false);
+    const stay = () => setConnectingId(null);
     window.addEventListener('pageshow', stay);
     return () => window.removeEventListener('pageshow', stay);
   }, []);
@@ -79,10 +80,10 @@ export default function ConnectionsScreen() {
     setConnectors((all) => all.map((one) => (one.id === next.id ? next : one)));
   }
 
-  async function connect({ id }: ShownConnector) {
+  async function connect({ id, name }: ShownConnector) {
     if (!userId) return;
     setError(null);
-    setIsLeaving(true);
+    setConnectingId(id);
     try {
       const isWeb = Platform.OS === 'web';
       const returnUrl = isWeb ? `${window.location.origin}/connections` : Linking.createURL('/connections');
@@ -97,9 +98,9 @@ export default function ConnectionsScreen() {
         if (connected) replace(connected);
       }
     } catch (cause) {
-      setError(notConnected(cause));
+      setError(notConnected(cause, name));
     }
-    setIsLeaving(false);
+    setConnectingId(null);
   }
 
   async function disconnect({ id, name }: ShownConnector) {
@@ -145,17 +146,18 @@ export default function ConnectionsScreen() {
       ) : null}
       <View className="gap-3">
         <View className="overflow-hidden rounded-2xl border border-border bg-card">
-          {connectors.map((connector) => (
-            <ConnectorRow
-              key={connector.id}
-              connector={connector}
-              waitingFor={isReturning ? 'Connecting…' : isLeaving ? 'Opening…' : null}
-              onConnect={() => void connect(connector)}
-              onDisconnect={() => disconnect(connector)}
-              onChangeAlerts={(isOn) => void changeAlerts(connector, isOn)}
-            />
+          {connectors.map((connector, index) => (
+            <Fragment key={connector.id}>
+              {index > 0 ? <View className="ml-[62px] border-t border-border" /> : null}
+              <ConnectorRow
+                connector={connector}
+                waitingFor={isReturning ? 'Connecting…' : connectingId === connector.id ? 'Opening…' : null}
+                onConnect={() => void connect(connector)}
+                onDisconnect={() => disconnect(connector)}
+                onChangeAlerts={(isOn) => void changeAlerts(connector, isOn)}
+              />
+            </Fragment>
           ))}
-          <NextRow icon="calendar" name="Google Calendar" />
           <NextRow icon="file" name="Google Drive" />
         </View>
         <Text variant="note" tone="soft" className="px-1">
@@ -176,8 +178,8 @@ function paramsIn(url: string): ReturnParams {
   return { attempt: read('attempt'), session_uri: read('session_uri'), status: read('status') };
 }
 
-function notConnected(cause: unknown) {
-  return { message: messageOf('Gmail is not connected', cause), canReload: false };
+function notConnected(cause: unknown, name?: string) {
+  return { message: messageOf(name ? `${name} is not connected` : 'Could not connect', cause), canReload: false };
 }
 
 function messageOf(title: string, cause: unknown): Message {

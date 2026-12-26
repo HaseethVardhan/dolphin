@@ -14,6 +14,7 @@ import { takeTurn } from "../providers/pace.ts";
 import { resolveModel } from "../providers/resolve-model.ts";
 import {
   agentTools,
+  CALENDAR_TOOLS,
   isHidden,
   LINE_TOOLS,
   MAIL_TOOLS,
@@ -23,6 +24,7 @@ import {
   visibleTextOf,
   WORK_TOOLS,
 } from "../tools/index.ts";
+import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
@@ -255,7 +257,15 @@ function toolsFor(
     hasLine,
     hasMemory,
     hasMail,
-  }: { mustAnswer: boolean; hasDesk: boolean; hasLine: boolean; hasMemory: boolean; hasMail: boolean },
+    hasCalendar,
+  }: {
+    mustAnswer: boolean;
+    hasDesk: boolean;
+    hasLine: boolean;
+    hasMemory: boolean;
+    hasMail: boolean;
+    hasCalendar: boolean;
+  },
 ): ToolName[] {
   if (ROLES_WITHOUT_TOOLS.includes(role)) return [];
   if (mustAnswer) return ["getCurrentTime"];
@@ -265,6 +275,7 @@ function toolsFor(
     ...(hasDesk ? WORK_TOOLS : []),
     ...(hasMemory ? MEMORY_TOOLS : []),
     ...(hasMail && role === "dolphin" ? MAIL_TOOLS : []),
+    ...(hasCalendar && role === "dolphin" ? CALENDAR_TOOLS : []),
     ...(hasLine ? LINE_TOOLS : []),
   ];
 }
@@ -283,6 +294,7 @@ interface StepInput
       | "memoryContext"
       | "memoryAccess"
       | "mail"
+      | "calendar"
     > {
   /** The starter only says that work has begun. */
   role?: PromptRole;
@@ -316,6 +328,7 @@ async function* streamStep({
   memoryContext,
   memoryAccess,
   mail,
+  calendar,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -333,6 +346,7 @@ async function* streamStep({
       memory: memoryAccess && (memoryContext ?? ""),
       timeZone,
       mailAccount: mail?.account,
+      calendarAccount: calendar?.account,
       style,
     }),
     messages: fitContext(
@@ -357,6 +371,7 @@ async function* streamStep({
       hasLine: line !== undefined,
       hasMemory: memoryAccess !== undefined,
       hasMail: mail !== undefined,
+      hasCalendar: calendar !== undefined,
     }),
     toolsContext: {
       searchWeb: webAccess,
@@ -374,6 +389,8 @@ async function* streamStep({
       update_reminder: memoryAccess as MemoryAccess,
       // Nor these without a mailbox.
       ...sharedBy(MAIL_TOOLS, mail as MailAccess),
+      // Nor these without a calendar.
+      ...sharedBy(CALENDAR_TOOLS, calendar as CalendarAccess),
     },
     repairToolCall,
     ...(ROLES_IN_A_HURRY.includes(role) && { providerOptions: WITHOUT_THINKING }),

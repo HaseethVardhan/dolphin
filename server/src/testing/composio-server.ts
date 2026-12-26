@@ -68,6 +68,103 @@ export async function startComposio(address = "asha@gmail.com") {
         return { id: input.draft_id, message: { to: "ravi@example.com", subject: "Hello", messageText: "Hi", payload: state.draftHeaders && { headers: state.draftHeaders } } };
       case "GMAIL_MODIFY_THREAD_LABELS":
         return { success: true };
+      case "GOOGLECALENDAR_GET_CALENDAR":
+        return {
+          display_url: "https://calendar.google.com",
+          calendar_data: {
+            kind: "calendar#calendar",
+            etag: '"cal-etag"',
+            id: input.calendar_id === "primary" || !input.calendar_id ? state.address : String(input.calendar_id),
+            summary: "Primary",
+            timeZone: "Asia/Kolkata",
+          },
+        };
+      case "GOOGLECALENDAR_LIST_CALENDARS":
+        return {
+          display_url: "https://calendar.google.com",
+          calendars: [{ id: state.address, summary: "Primary", primary: true, accessRole: "owner" }],
+        };
+      case "GOOGLECALENDAR_EVENTS_LIST":
+      case "GOOGLECALENDAR_EVENTS_INSTANCES":
+        return {
+          kind: "calendar#events",
+          etag: '"list-etag"',
+          summary: "Primary",
+          timeZone: "Asia/Kolkata",
+          items: [{ id: "evt-1", summary: "Standup", start: { dateTime: "2026-12-27T09:00:00+05:30" } }],
+        };
+      case "GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS":
+        return {
+          events: [{ id: "evt-1", calendarId: state.address, summary: "Standup" }],
+          summary_view: [{ id: "evt-1", summary: "Standup" }],
+          bounded_outcome: false,
+          calendars_queried: [state.address],
+          errors_by_calendar: {},
+        };
+      case "GOOGLECALENDAR_FIND_EVENT":
+        return {
+          kind: "calendar#events",
+          etag: '"find-etag"',
+          items: [{ id: "evt-1", summary: "Dentist" }],
+          event_data: { event_data: [{ id: "evt-1", summary: "Dentist" }] },
+        };
+      case "GOOGLECALENDAR_EVENTS_GET":
+      case "GOOGLECALENDAR_PATCH_EVENT":
+        return {
+          kind: "calendar#event",
+          etag: '"evt-etag"',
+          id: String(input.event_id ?? "evt-1"),
+          summary: String(input.summary ?? "Standup"),
+          display_url: "https://calendar.google.com/event?eid=1",
+        };
+      case "GOOGLECALENDAR_CREATE_EVENT":
+        return {
+          display_url: "https://calendar.google.com/event?eid=2",
+          composio_execution_message: "created",
+          response_data: { id: `evt-${requests.length}`, summary: input.summary ?? "New event" },
+        };
+      case "GOOGLECALENDAR_QUICK_ADD":
+      case "GOOGLECALENDAR_REMOVE_ATTENDEE":
+        return {
+          display_url: "https://calendar.google.com/event?eid=3",
+          event: { id: String(input.event_id ?? `evt-${requests.length}`), summary: input.text ?? "Quick event" },
+        };
+      case "GOOGLECALENDAR_UPDATE_EVENT":
+      case "GOOGLECALENDAR_EVENTS_MOVE":
+        return {
+          response_data: { id: String(input.event_id ?? "evt-1"), summary: input.summary ?? "Updated" },
+        };
+      case "GOOGLECALENDAR_DELETE_EVENT":
+        return { display_url: "https://calendar.google.com", response_data: { deleted: true } };
+      case "GOOGLECALENDAR_FREE_BUSY_QUERY":
+        return {
+          kind: "calendar#freeBusy",
+          timeMin: input.timeMin,
+          timeMax: input.timeMax,
+          calendars: { primary: { busy: [{ start: "2026-12-27T09:00:00Z", end: "2026-12-27T09:30:00Z" }] } },
+        };
+      case "GOOGLECALENDAR_FIND_FREE_SLOTS":
+        return {
+          kind: "calendar#freeBusy",
+          timeMax: input.time_max,
+          timeMin: input.time_min,
+          calendars: { primary: { free: [{ start: "2026-12-27T10:00:00Z", end: "2026-12-27T12:00:00Z" }] } },
+        };
+      case "GOOGLECALENDAR_CREATE_CALENDAR":
+        return {
+          kind: "calendar#calendar",
+          etag: '"new-cal"',
+          id: `cal-${requests.length}@group.calendar.google.com`,
+          summary: input.summary,
+          timeZone: input.timezone ?? "Asia/Kolkata",
+        };
+      case "GOOGLECALENDAR_PATCH_CALENDAR":
+        return {
+          display_url: "https://calendar.google.com",
+          response_data: { id: input.calendar_id, summary: input.summary ?? "Renamed" },
+        };
+      case "GOOGLECALENDAR_CALENDARS_DELETE":
+        return { message: "Calendar deleted" };
       default:
         return { id: `sent-${requests.length}`, threadId: "t-sent" };
     }
@@ -92,7 +189,8 @@ export async function startComposio(address = "asha@gmail.com") {
       return response.end();
     }
     if (kind === "auth_configs") {
-      const config = { id: "ac_test", uuid: "1", name: "Gmail", type: "default", status: "ENABLED", is_composio_managed: true, auth_scheme: "OAUTH2", credentials: {}, managed_app_id: "app", no_of_connections: 0, toolkit: { slug: "gmail", logo: "" }, restrict_to_following_tools: [], expected_input_fields: [] };
+      const toolkit = new URL(incoming.url ?? "/", state.url).searchParams.get("toolkit_slug") ?? "gmail";
+      const config = { id: `ac_${toolkit}`, uuid: "1", name: toolkit, type: "default", status: "ENABLED", is_composio_managed: true, auth_scheme: "OAUTH2", credentials: {}, managed_app_id: "app", no_of_connections: 0, toolkit: { slug: toolkit, logo: "" }, restrict_to_following_tools: [], expected_input_fields: [] };
       return send({ items: [config], next_cursor: null, total_pages: 1, current_page: 1, total_items: 1 });
     }
     if (kind === "connected_accounts") {
@@ -135,5 +233,6 @@ export async function startComposio(address = "asha@gmail.com") {
   process.env.COMPOSIO_BASE_URL = server.url;
   process.env.COMPOSIO_API_KEY = "test-key";
   delete process.env.COMPOSIO_GMAIL_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_GOOGLECALENDAR_AUTH_CONFIG_ID;
   return state;
 }

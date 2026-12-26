@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import { GmailLogo } from '@/components/gmail-logo';
+import { GoogleCalendarLogo } from '@/components/google-calendar-logo';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import type { IconName } from '@/components/ui/icon-paths';
@@ -13,6 +14,10 @@ import type { Connector, ConnectorId } from '@/lib/connectors/api';
 
 const ABOUT: Record<ConnectorId, { logo: ReactNode; does: string }> = {
   gmail: { logo: <GmailLogo />, does: 'Read, write and tidy mail' },
+  google_calendar: {
+    logo: <GoogleCalendarLogo />,
+    does: 'Read, create and manage events',
+  },
 };
 
 /** `unknown`: the server has not said yet how it is. */
@@ -62,7 +67,7 @@ export function ConnectorRow({
       <Reveal>
         {status === 'reconnect' || (isConnected && isOpen) ? (
           <View className="ml-[62px] gap-3 border-t border-border py-3 pr-3.5">
-            {isConnected ? (
+            {isConnected && id === 'gmail' ? (
               <View className="flex-row items-center gap-4">
                 <View className="flex-1">
                   <Text variant="label">New mail alerts</Text>

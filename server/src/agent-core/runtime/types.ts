@@ -1,5 +1,6 @@
 import type { LanguageModelUsage, ModelMessage } from "ai";
 
+import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { CallLine } from "../tools/call.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
@@ -30,6 +31,8 @@ export interface AgentInput {
   memoryAccess?: MemoryAccess;
   /** The Gmail of the user. Without it, Dolphin can only say where to connect it. */
   mail?: MailAccess;
+  /** The Google Calendar of the user. Without it, Dolphin can only say where to connect it. */
+  calendar?: CalendarAccess;
   /**
    * A helper does one part of longer work for Dolphin. It only reads, and reports. The writer turns the
    * reports into an answer, and uses no tools. The summarizer keeps the notes of a long chat. The caller
