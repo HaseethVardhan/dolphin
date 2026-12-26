@@ -1,5 +1,7 @@
 import type { LanguageModelUsage, ModelMessage } from "ai";
 
+import type { WorkDesk } from "../tools/work.ts";
+
 /** How far a reply has got. Pass it back to `runAgent` to go on from there. */
 export interface ReplyProgress {
   /** Every finished step: what the model wrote, its tool calls and their results. */
@@ -8,17 +10,33 @@ export interface ReplyProgress {
   text: string;
 }
 
+type AgentRole = "dolphin" | "helper" | "writer";
+
 export interface AgentInput {
   /** The conversation up to and including the message to answer. */
   history: ModelMessage[];
   progress?: ReplyProgress;
   /** Who the reply is for. */
   userId?: string;
+  /**
+   * A helper does one part of longer work for Dolphin. It only reads, and reports. The writer turns the
+   * reports into an answer, and uses no tools.
+   */
+  role?: AgentRole;
+  /**
+   * Opens the desk where Dolphin hands over longer work, anew for each step. Without it, Dolphin does
+   * everything itself.
+   */
+  desk?: () => WorkDesk;
+  /** Nobody is looking at this one, so it lets the replies go first when the model is busy. */
+  isBackground?: boolean;
+  /** From then on the web tools tell the model to finish. */
+  wrapUpAt?: Date;
   signal?: AbortSignal;
   limits?: Partial<AgentLimits>;
 }
 
-/** None of these limit how long a reply may be or how long it may take. */
+/** None of these limit how long a reply may be or how long it may take. Only a model that is stuck is stopped. */
 export interface AgentLimits {
   /** Tries for one step before the run fails. */
   attempts: number;

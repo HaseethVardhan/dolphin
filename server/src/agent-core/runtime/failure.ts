@@ -47,9 +47,9 @@ export function classifyFailure(error: unknown): ClassifiedFailure {
       retryAfterMs: APICallError.isInstance(cause) ? retryAfter(cause.responseHeaders) : undefined,
     };
   }
-  if (isBrokenAnswer(cause) || isLostConnection(cause)) {
-    return { reason: "unavailable", message, isRetryable: true };
-  }
+  // The message of a broken answer quotes it, and what the model says to a user stays out of the logs.
+  if (isBrokenAnswer(cause)) return { reason: "unavailable", message: cause.name, isRetryable: true };
+  if (isLostConnection(cause)) return { reason: "unavailable", message, isRetryable: true };
   return { reason: "internal", message, isRetryable: false };
 }
 
@@ -58,7 +58,7 @@ export function errorMessage(error: unknown): string {
 }
 
 /** An answer that ended early, or that something between us and the provider garbled. */
-function isBrokenAnswer(error: unknown): boolean {
+function isBrokenAnswer(error: unknown): error is Error {
   return [EmptyResponseBodyError, InvalidResponseDataError, JSONParseError, TypeValidationError].some(
     (type) => type.isInstance(error),
   );
@@ -76,7 +76,9 @@ function isLostConnection(error: unknown): boolean {
 
 function retryAfter(headers: Record<string, string> | undefined): number | undefined {
   const milliseconds = Number.parseFloat(headers?.["retry-after-ms"] ?? "");
-  const seconds = Number.parseFloat(headers?.["retry-after"] ?? "");
-  const delay = Number.isNaN(milliseconds) ? seconds * 1000 : milliseconds;
-  return delay >= 0 && delay <= MAX_RETRY_AFTER_MS ? delay : undefined;
+  const later = headers?.["retry-after"] ?? "";
+  // It is a number of seconds, or a date.
+  const seconds = /^\s*[\d.]+\s*$/.test(later) ? Number(later) * 1000 : Date.parse(later) - Date.now();
+  const delay = Number.isNaN(milliseconds) ? seconds : milliseconds;
+  return Number.isNaN(delay) ? undefined : Math.min(Math.max(delay, 0), MAX_RETRY_AFTER_MS);
 }

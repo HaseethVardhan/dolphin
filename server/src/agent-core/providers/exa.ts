@@ -167,7 +167,8 @@ interface ExaFailure {
 function describeRefusal({ status, headers }: Response, body: string): ExaFailure {
   // Something in between answers with a web page when Exa is down.
   const { requestId, error, tag } = refusalSchema.safeParse(body).data ?? {};
-  const problem = `status ${status}, ${tag}: ${error} (request ${requestId})`;
+  // What is wrong with a request can quote it, and what was searched for stays out of the logs.
+  const problem = `status ${status}, ${tag}${status === 400 ? "" : `: ${error}`} (request ${requestId})`;
 
   if (status === 429 || status >= 500) {
     const seconds = Number.parseFloat(headers.get("retry-after") ?? "");

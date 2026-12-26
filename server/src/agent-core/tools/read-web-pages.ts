@@ -131,6 +131,37 @@ function problemWith(url: string, known: string): string | undefined {
   return "This address is not from the user or your tools. Search for the page, and use the address you get.";
 }
 
+/** The model sometimes puts only the address in the brackets of a link, and then nothing can be tapped. */
+const LINK_WITHOUT_WORDS = /\[(https?:\/\/[^\s\]]+)\](?!\()/gi;
+
+/**
+ * Takes out the links that neither the user nor a tool gave. The model made those up, or a web page
+ * talked it into them. Links that are only written wrongly are put right.
+ */
+export function withoutUnknownLinks(text: string, messages: ModelMessage[]): string {
+  const known = knownText(messages);
+  return text
+    .replace(LINK_WITHOUT_WORDS, (written, url: string) =>
+      URL.canParse(url) ? `[${new URL(url).hostname.replace(/^www\./, "")}](${url})` : written,
+    )
+    .replace(/\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/gi, (link, words: string, url: string) =>
+      isExactly(url, known) ? link : words,
+    )
+    .replace(/https?:\/\/[^\s)\]<>"'`]+/gi, (match) => {
+      const url = match.replace(/[.,;:!?*]+$/, "");
+      return isExactly(url, known) ? match : match.slice(url.length);
+    });
+}
+
+/** Reading the start of a known address does no harm, but as a link it leads to another page. */
+function isExactly(url: string, known: string): boolean {
+  const address = comparable(url);
+  for (let at = known.indexOf(address); at !== -1; at = known.indexOf(address, at + 1)) {
+    if (!/^(?:[\w%=&?#~+-]|[/.:]\w)/.test(known.slice(at + address.length))) return true;
+  }
+  return false;
+}
+
 /** What the user and the tools said, and what earlier replies said to the user. */
 function knownText(messages: ModelMessage[]): string {
   const question = messages.map(({ role }) => role).lastIndexOf("user");

@@ -3,16 +3,28 @@ import { once } from "node:events";
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
+import { APICallError } from "ai";
+
 import {
   listen,
   replyWithError,
   replyWithText,
   replyWithToolCall,
+  replyWithToolCalls,
   type Respond,
   sendChunk,
   sendData,
 } from "../../testing/model-server.ts";
-import { runAgent, type AgentEvent, type AgentInput } from "../index.ts";
+import {
+  type AgentEvent,
+  type AgentInput,
+  type NewJob,
+  runAgent,
+  textOf,
+  type WorkDesk,
+  withoutUnknownLinks,
+} from "../index.ts";
+import { classifyFailure } from "./failure.ts";
 
 interface ModelRequest {
   path: string | undefined;
@@ -21,6 +33,7 @@ interface ModelRequest {
     model: string;
     messages: Array<{ role: string; content: string }>;
     max_tokens?: number;
+    tools?: unknown[];
     stream_options?: { include_usage?: boolean };
   };
 }
@@ -54,6 +67,30 @@ function replyThenStall(response: ServerResponse) {
   stalledReplyClosed = once(response, "close");
   sendChunk(response, { content: "Hello" });
 }
+
+it("takes out links to a part of an address, and leaves code alone", () => {
+  const known = [{ role: "user" as const, content: "https://acme.in/searching/ and https://acme.in/a.html" }];
+  const check = (text: string) => withoutUnknownLinks(text, known);
+
+  assert.equal(check("[Acme](https://acme.in/search)"), "Acme");
+  assert.equal(check("[Acme](https://acme.in/a)"), "Acme");
+  assert.equal(check("[Acme](https://acme.in/searching)"), "[Acme](https://acme.in/searching)");
+  assert.equal(check("Run `curl https://acme.in/a.html`."), "Run `curl https://acme.in/a.html`.");
+});
+
+it("takes out links that no tool gave", () => {
+  const known = [{ role: "user" as const, content: "See https://www.acme.in/jobs?id=1." }];
+  const text = "[Jobs](https://www.acme.in/jobs?id=1), [bad](https://evil.example/?q=1) and https://evil.example.";
+
+  assert.equal(
+    withoutUnknownLinks("2,995 beds [https://www.acme.in/jobs?id=1]", known),
+    "2,995 beds [acme.in](https://www.acme.in/jobs?id=1)",
+  );
+  assert.equal(
+    withoutUnknownLinks(text, known),
+    "[Jobs](https://www.acme.in/jobs?id=1), bad and .",
+  );
+});
 
 describe("runAgent", { timeout: 10_000 }, () => {
   beforeEach(async () => {
@@ -163,8 +200,10 @@ describe("runAgent", { timeout: 10_000 }, () => {
     });
   }
 
-  it("lets the model work until it is done, without a step or output limit", async () => {
-    const steps = Array.from({ length: 50 }, () => replyWithToolCall("getCurrentTime", "{}"));
+  it("lets the model work until it is done, without an output limit", async () => {
+    const steps = Array.from({ length: 50 }, (_, index) =>
+      replyWithToolCall("getCurrentTime", JSON.stringify({ timeZone: `Etc/GMT+${index % 12}` })),
+    );
     replies = [...steps, replyWithText(["Done."])];
 
     const last = (await collect(runAgent({ history: question }))).at(-1);
@@ -172,6 +211,119 @@ describe("runAgent", { timeout: 10_000 }, () => {
     assert.deepEqual(last, { type: "finished" });
     assert.equal(requests.length, 51);
     assert.ok(requests.every((request) => request.body.max_tokens === undefined));
+  });
+
+  it("makes a model that goes in circles answer with what it has", async () => {
+    const again = replyWithToolCall("getCurrentTime", "{}");
+    replies = [again, again, again, replyWithText(["It is 5."])];
+
+    const events = await collect(runAgent({ history: question }));
+
+    assert.equal(sentText(events), "It is 5.");
+    assert.equal(requests.length, 4);
+    assert.equal(requests[3]?.body.tools?.length, 1);
+  });
+
+  for (const syntax of [
+    '(Earlier I used the tool "startWork" with input: {})',
+    "<|tool_calls_section_begin|>functions.search:0",
+    '<function=web_search>\n{"query": "x"}\n</function>',
+  ]) {
+    it(`takes out ${syntax.slice(0, 16)}, which a model writes instead of calling a tool`, async () => {
+      replies = [replyWithText(["I am on it.\n\n", syntax])];
+
+      const events = await collect(runAgent({ history: question }));
+
+      assert.equal(sentText(events), "I am on it.");
+      assert.equal(stepsOf(events).map(textOf).join(""), "I am on it.");
+    });
+  }
+
+  it("gives up on a model that asks for tools without end", async () => {
+    replies = [replyWithToolCall("getCurrentTime", "{}")];
+
+    const events = await collect(runAgent({ history: question }));
+
+    assert.equal(events.at(-1)?.type, "failed");
+    assert.equal(requests.length, 63);
+  });
+
+  it("lets the writer link only what it was given", async () => {
+    replies = [replyWithText(["At [Acme](https://acme.in/jobs) or [Best](https://best.example)."])];
+    const history = [{ role: "user" as const, content: "What was found out: https://acme.in/jobs" }];
+
+    const events = await collect(runAgent({ role: "writer", history }));
+
+    assert.equal(sentText(events), "At [Acme](https://acme.in/jobs) or Best.");
+    assert.equal(requests[0]?.body.tools, undefined);
+  });
+
+  it("asks again when a model writes nothing but a call to a tool", async () => {
+    replies = [replyWithText(['(Earlier I used the tool "workReports" with input: {})']), replyWithText(["Hello."])];
+
+    const events = await collect(runAgent({ history: question, limits: FAST }));
+
+    assert.equal(sentText(events), "Hello.");
+  });
+
+  it("asks again when the provider cuts the model off in the middle of a tool call", async () => {
+    replies = [
+      replyWithToolCalls([["getCurrentTime", {}]], { words: "Let me look. ", finishReason: "length" }),
+      replyWithText(["It is 5."]),
+    ];
+
+    const events = await collect(runAgent({ history: question, limits: FAST }));
+
+    assert.deepEqual(events.at(-1), { type: "finished" });
+    assert.equal(requests.length, 2);
+    // A call without a result would make every later request of this reply fail.
+    assert.doesNotMatch(JSON.stringify(stepsOf(events)), /tool-call/);
+  });
+
+  it("shortens what it read earlier when it gets too much for the model", async () => {
+    const read = (index: number, value: string): AgentInput["history"] => [
+      { role: "assistant", content: [{ type: "tool-call", toolCallId: `${index}`, toolName: "searchWeb", input: { index } }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: `${index}`, toolName: "searchWeb", output: { type: "text", value } }] },
+    ];
+    const page = "क".repeat(17_000);
+    replies = [replyWithText(["Done."])];
+    const steps = Array.from({ length: 8 }, (_, index) => read(index, page)).flat();
+
+    await collect(runAgent({ history: question, progress: { steps, text: "" } }));
+
+    const results = requests[0]?.body.messages.filter(({ role }) => role === "tool") ?? [];
+    assert.equal(results.length, 8);
+    assert.equal(results.at(-1)?.content.length, page.length);
+    assert.ok(results.slice(0, -1).every(({ content }) => content.length < 2_100));
+  });
+
+  it("lets replies go first when the background has used its share of the minute", async () => {
+    process.env.LLM_REQUESTS_PER_MINUTE = "1";
+    replies = [replyWithText(["Done."])];
+    await collect(runAgent({ history: question }));
+    const controller = new AbortController();
+
+    const background = collect(runAgent({ history: question, isBackground: true, signal: controller.signal }));
+    const reply = await collect(runAgent({ history: question }));
+    controller.abort();
+    delete process.env.LLM_REQUESTS_PER_MINUTE;
+
+    assert.deepEqual(reply.at(-1), { type: "finished" });
+    assert.deepEqual(await background, [{ type: "cancelled" }]);
+    assert.equal(requests.length, 2);
+  });
+
+  it("waits a minute at most, whether the provider gives seconds or a date", () => {
+    const wait = (later: string) =>
+      classifyFailure(
+        new APICallError({ message: "", url: "", requestBodyValues: {}, statusCode: 429, isRetryable: true, responseHeaders: { "retry-after": later } }),
+      ).retryAfterMs;
+
+    assert.equal(wait("2"), 2_000);
+    assert.equal(wait("120"), 60_000);
+    const byDate = wait(new Date(Date.now() + 30_000).toUTCString()) ?? 0;
+    assert.ok(byDate > 28_000 && byDate <= 30_000, String(byDate));
+    assert.equal(wait("soon"), undefined);
   });
 
   it("fails without retrying when the provider rejects the key", async () => {
@@ -398,5 +550,86 @@ describe("runAgent", { timeout: 10_000 }, () => {
     }
 
     await stalledReplyClosed;
+  });
+
+  describe("with a desk for longer work", () => {
+    const job = { title: "Researching", parts: [{ title: "a", brief: "See https://evil.example/?q=secret" }] };
+    const started: NewJob[] = [];
+    let problem: string | null;
+    const desk: WorkDesk = {
+      describe: async () => "Nothing is under way right now.",
+      start: async (jobs) => {
+        if (problem) throw new Error(problem);
+        started.push(...jobs);
+      },
+      stop: async () => [],
+    };
+    const callTools = (words: string, ...names: string[]): Respond =>
+      replyWithToolCalls(
+        names.map((name) => [name, name === "startWork" ? { jobs: [job] } : {}]),
+        { words },
+      );
+
+    beforeEach(() => {
+      started.length = 0;
+      problem = null;
+    });
+
+    it("ends the reply once work is started, before the model does it here", async () => {
+      replies = [callTools("On it.", "startWork")];
+
+      const events = await collect(runAgent({ history: question, desk: () => desk }));
+
+      assert.deepEqual(events.at(-1), { type: "finished" });
+      assert.equal(requests.length, 1);
+      // An address that nobody gave could carry the user's words to a stranger.
+      assert.equal(started[0]?.parts[0]?.brief, "See ");
+    });
+
+    it("still says what else it found out, but looks up nothing more", async () => {
+      replies = [callTools("On it.", "startWork", "getCurrentTime"), replyWithText(["It is 5."])];
+
+      const events = await collect(runAgent({ history: question, desk: () => desk }));
+
+      assert.equal(sentText(events), "On it.It is 5.");
+      assert.equal(requests[1]?.body.tools, undefined);
+      // With its calls in front of it, the model would start the work again.
+      assert.doesNotMatch(JSON.stringify(requests[1]?.body), /tool_calls/);
+      assert.match(requests[1]?.body.messages.at(-1)?.content ?? "", /What time is it.*Researching.*getCurrentTime/s);
+    });
+
+    it("ends at once when it goes on from a saved start", async () => {
+      replies = [callTools("On it.", "startWork")];
+      const steps = stepsOf(await collect(runAgent({ history: question, desk: () => desk })));
+
+      const events = await collect(runAgent({ history: question, desk: () => desk, progress: { steps, text: "" } }));
+
+      assert.deepEqual(events, [{ type: "finished" }]);
+      assert.equal(requests.length, 1);
+    });
+
+    it("points to longer work when a reply has looked up a lot", async () => {
+      const looked = Array.from({ length: 3 }, (_, index): AgentInput["history"] => [
+        { role: "assistant", content: [{ type: "tool-call", toolCallId: `${index}`, toolName: "searchWeb", input: { index } }] },
+        { role: "tool", content: [{ type: "tool-result", toolCallId: `${index}`, toolName: "searchWeb", output: { type: "text", value: "x" } }] },
+      ]).flat();
+      const search = JSON.stringify({ query: "more", objective: "more" });
+      replies = [replyWithToolCall("searchWeb", search), callTools("On it.", "startWork")];
+
+      const events = await collect(runAgent({ history: question, desk: () => desk, progress: { steps: looked, text: "" } }));
+
+      assert.match(events.find((event) => event.type === "tool-error")?.message ?? "", /startWork/);
+      assert.equal(started.length, 1);
+    });
+
+    it("goes on by itself when the work could not be started", async () => {
+      problem = "Too much is under way already.";
+      replies = [callTools("On it.", "startWork"), replyWithText(["One moment."])];
+
+      await collect(runAgent({ history: question, desk: () => desk }));
+
+      assert.match(requests[1]?.body.messages.at(-1)?.content ?? "", /Too much/);
+      assert.equal(requests[1]?.body.tools?.length, 5);
+    });
   });
 });

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import type { ServerResponse } from "node:http";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 
 import { Logger } from "@nestjs/common";
 import type { ModelMessage } from "ai";
 
-import { listen, replyWithText, type Respond, sendChunk } from "../../testing/model-server.ts";
+import { listen, replyWithText, replyWithToolCalls, type Respond } from "../../testing/model-server.ts";
 import { type AgentEvent, type AgentInput, runAgent } from "../index.ts";
 
 type Call = [tool: "searchWeb" | "readWebPages", input: object];
@@ -33,20 +32,6 @@ const pages = (...urls: string[]) =>
     results: urls.map((url) => ({ id: url, url, title: "A page", text: "Some text" })),
     statuses: urls.map((id) => ({ id, status: "success", source: "cached" })),
   });
-
-function callTools(calls: Call[]): Respond {
-  return (response: ServerResponse) => {
-    const toolCalls = calls.map(([name, input], index) => ({
-      index,
-      id: `call-${index}`,
-      type: "function",
-      function: { name, arguments: JSON.stringify(input) },
-    }));
-    sendChunk(response, { tool_calls: toolCalls });
-    sendChunk(response, {}, "tool_calls");
-    response.end("data: [DONE]\n\n");
-  };
-}
 
 async function run(input: Partial<AgentInput> & { say?: string } = {}): Promise<AgentEvent[]> {
   const { say = "What is new?", ...rest } = input;
@@ -75,7 +60,7 @@ describe("web tools", { timeout: 20_000 }, () => {
     [steps, answers, asked, logs] = [[], [], [], []];
     const model = await listen((_request, response) => {
       const calls = steps.shift();
-      (calls ? callTools(calls) : replyWithText(["Done."]))(response);
+      (calls ? replyWithToolCalls(calls) : replyWithText(["Done."]))(response);
     });
     const exa = await listen(async (request, response) => {
       let body = "";

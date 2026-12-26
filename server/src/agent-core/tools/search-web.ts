@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { searchExa } from "../providers/exa.ts";
+import { shorten } from "../runtime/messages.ts";
 import { webAccessSchema } from "./web-access.ts";
 
 const RESULTS = 10;
@@ -14,9 +15,7 @@ const LONGEST_SUBJECT = 60;
 /** What was searched for. */
 export function queryOf({ query }: { query?: unknown }): string | null {
   if (typeof query !== "string") return null;
-  const words = query.trim().replace(/\s+/g, " ");
-  if (words.length <= LONGEST_SUBJECT) return words || null;
-  return `${words.slice(0, LONGEST_SUBJECT).replace(/\s+\S*$/, "")}…`;
+  return shorten(query, LONGEST_SUBJECT) || null;
 }
 
 export const searchWeb = tool({

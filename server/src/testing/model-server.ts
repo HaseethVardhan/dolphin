@@ -41,13 +41,31 @@ export function replyWithText(text: string[], finishReason = "stop"): Respond {
   };
 }
 
-export function replyWithToolCall(name: string, args = "{}"): Respond {
+/** Asks for tools, but does not end the answer. */
+export function sendToolCalls(response: ServerResponse, calls: [name: string, input: unknown][]) {
+  const toolCalls = calls.map(([name, input], index) => ({
+    index,
+    id: `call-${index + 1}`,
+    type: "function",
+    function: { name, arguments: typeof input === "string" ? input : JSON.stringify(input) },
+  }));
+  sendChunk(response, { tool_calls: toolCalls });
+}
+
+export function replyWithToolCalls(
+  calls: [name: string, input: unknown][],
+  { words = "", finishReason = "tool_calls" } = {},
+): Respond {
   return (response) => {
-    const call = { index: 0, id: "call-1", type: "function", function: { name, arguments: args } };
-    sendChunk(response, { tool_calls: [call] });
-    sendChunk(response, {}, "tool_calls");
+    if (words) sendChunk(response, { content: words });
+    sendToolCalls(response, calls);
+    sendChunk(response, {}, finishReason);
     response.end("data: [DONE]\n\n");
   };
+}
+
+export function replyWithToolCall(name: string, args = "{}"): Respond {
+  return replyWithToolCalls([[name, args]]);
 }
 
 export function replyWithError(status: number, message: string): Respond {
