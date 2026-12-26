@@ -3,9 +3,49 @@ import { describe, it } from "node:test";
 
 import type { ModelMessage } from "ai";
 
-import { type MessageRow, toHistory } from "./chat-message.ts";
+import { type MessageRow, toHistory, toReply } from "./chat-message.ts";
 
 const user = (text: string) => ({ role: "user", text }) as MessageRow;
+
+describe("toReply", () => {
+  it("hides pre-tool-call text while keeping tool steps and final text", () => {
+    const row = {
+      id: "reply-1",
+      role: "assistant",
+      status: "finished",
+      failure: null,
+      createdAt: new Date("2026-12-26T00:00:00.000Z"),
+    } as MessageRow;
+    const reply = toReply(row, {
+      steps: [
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Hi Haseeth! Let me save that." },
+            { type: "tool-call", toolCallId: "call-1", toolName: "remember", input: { content: "Likes cricket" } },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call-1",
+              toolName: "remember",
+              output: { type: "json", value: { ok: true } },
+            },
+          ],
+        },
+      ],
+      text: "Saved your intro!",
+    });
+
+    assert.equal(reply.text, "Saved your intro!");
+    assert.deepEqual(reply.steps, [
+      { id: "0", tool: "remember", status: "done", subject: "Likes cricket", at: 0 },
+    ]);
+  });
+});
 
 describe("toHistory", () => {
   it("keeps the chat when an earlier reply read a lot of the web", () => {

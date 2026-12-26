@@ -216,7 +216,7 @@ describe("chat", { timeout: 60_000 }, () => {
     assert.equal(nextBefore, null);
   });
 
-  it("says where in a reply a tool was used, while it is written and after", TEST, async () => {
+  it("hides pre-tool text while keeping the tool step and final answer", TEST, async () => {
     const zone = JSON.stringify({ timeZone: "America/New_York" });
     responses = [
       (response) => {
@@ -231,9 +231,9 @@ describe("chat", { timeout: 60_000 }, () => {
 
     const replies = received.flatMap((event) => (event.type === "reply" ? [event.reply] : []));
     const used = replies.flatMap(({ steps }) => steps);
-    assert.deepEqual(new Set(used.map(({ at }) => at)), new Set(["Let me look.".length]));
+    assert.deepEqual(new Set(used.map(({ at }) => at)), new Set([0]));
     assert.deepEqual(new Set(used.map(({ subject }) => subject)), new Set(["New York"]));
-    assert.equal(replies.at(-1)?.text, "Let me look.\n\nIt is 5.");
+    assert.equal(replies.at(-1)?.text, "It is 5.");
     assert.deepEqual((await list()).messages[1], replies.at(-1));
   });
 

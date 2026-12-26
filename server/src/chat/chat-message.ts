@@ -90,8 +90,12 @@ function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage
     if (more) written += written ? `\n\n${more}` : more;
   };
   for (const message of steps) {
-    // The text of a step always comes before its tool calls.
-    write(textOf(message));
+    const hasToolCalls =
+      message.role === "assistant" &&
+      typeof message.content !== "string" &&
+      message.content.some((part) => part.type === "tool-call");
+    // Hide pre-tool-call text from the displayed reply so users do not see duplicate drafts.
+    if (!hasToolCalls) write(textOf(message));
     if (message.role !== "assistant" || typeof message.content === "string") continue;
     for (const part of message.content) {
       if (part.type !== "tool-call") continue;
