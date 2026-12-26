@@ -45,6 +45,10 @@ model ChatMessage {
   steps          Json(storage: jsonb)?
   status         ReplyStatus?
   failure        String?
+  /// How long a voice call has lasted, and null for everything else. A call is a message of the user: its
+  /// `steps` are what was said, and `text` is the summary once there is one. It has a run while it goes on,
+  /// and a lease until its summary is written.
+  callSeconds    Int?                @map("call_seconds")
   /// The run that may write to this reply. A paused or stopped reply keeps it, for the last words.
   runId          Uuid?               @map("run_id")
   /// Past this time the run is gone, and another server may take over.

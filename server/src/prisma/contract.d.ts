@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'8083a1e3fb2d3c652fb79131e9ca6fe3bcc7c7f9af7a078c08e2994549626564'>;
+  StorageHashBase<'06f59fe33a18390c04c9068ba3e73dd306a8edad4a113b642e790cd68190f9d7'>;
 export type ExecutionHash =
   ExecutionHashBase<'56d8e611cf3e0088c6ca3b0a4c7d5aa03dcc84dfc41655eb74c980b253dff6c4'>;
 export type ProfileHash =
@@ -385,6 +385,7 @@ export type StorageColumnInputTypes = ColumnTypesFromStorage<
 
 export namespace Models {
   export type public_ChatMessage = {
+    callSeconds: FieldOutputTypes['public']['ChatMessage']['callSeconds'];
     createdAt: FieldOutputTypes['public']['ChatMessage']['createdAt'];
     failure: FieldOutputTypes['public']['ChatMessage']['failure'];
     id: FieldOutputTypes['public']['ChatMessage']['id'];
@@ -479,6 +480,12 @@ type ContractBase = Omit<
           readonly table: {
             readonly chat_messages: {
               columns: {
+                readonly call_seconds: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly created_at: {
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
@@ -974,6 +981,10 @@ type ContractBase = Omit<
         readonly models: {
           readonly ChatMessage: {
             readonly fields: {
+              readonly callSeconds: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
               readonly createdAt: {
                 readonly nullable: false;
                 readonly type: {
@@ -1044,6 +1055,7 @@ type ContractBase = Omit<
               readonly table: 'chat_messages';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly callSeconds: { readonly column: 'call_seconds' };
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly failure: { readonly column: 'failure' };
                 readonly id: { readonly column: 'id' };
