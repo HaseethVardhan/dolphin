@@ -156,8 +156,9 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
 
     try {
       const history = toHistory(await this.store.history(run.row));
-      const { progress, controller } = run;
-      for await (const event of runAgent({ history, progress, signal: controller.signal })) {
+      const { progress, userId, controller } = run;
+      const events = runAgent({ history, progress, userId, signal: controller.signal });
+      for await (const event of events) {
         run.apply(event);
         switch (event.type) {
           case "step":

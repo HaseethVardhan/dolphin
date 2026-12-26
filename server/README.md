@@ -50,8 +50,26 @@ What the runtime does about trouble:
 | The setup is wrong or the provider refuses | The run fails at once. |
 
 - `runtime/` runs the model and streams events.
-- `providers/` turns the `LLM_*` settings into a model.
+- `providers/` turns the `LLM_*` settings into a model, and talks to Exa.
 - `tools/` holds one file per tool. Register each one in `tools/index.ts`, with what the app may say a call is about: only that, the tool's name and whether it worked leave the server. A tool can run twice if its step is interrupted, so one that changes something must allow for that.
+
+### Web search
+
+Dolphin searches and reads the web with [Exa](https://exa.ai/docs/llms.txt). Set `EXA_API_KEY`. Without it chat still works, and Dolphin says it could not look things up.
+
+| Tool | What it does | Price |
+| --- | --- | --- |
+| `searchWeb` | Finds 10 pages, with the parts of each that answer the question | $0.007 a search |
+| `readWebPages` | Reads up to 5 pages or PDFs, live when the answer is a value that changes | $0.001 a page |
+
+- One reply can use the web 8 times. The model reads up to about 17,000 characters each time, and its window has room for 128,000 tokens.
+- Results favour India, because we do not know where the user is (`COUNTRY` in `search-web.ts`).
+- `readWebPages` only opens addresses that the user, a tool or an earlier reply gave. Otherwise a web page could tell the model to put the user's words into an address, and so send them to a stranger.
+- Overload and lost connections are tried 3 times. A search may take 15 seconds and a page 25.
+- Exa gets the search, the addresses and a hash of the user's ID, but not the chat. The logs show what each request took and cost, and why one failed, but not what was searched for.
+- In later replies the model sees only the first 2,000 characters of each result, so that old pages do not push the chat out.
+
+Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credit](https://dashboard.exa.ai/billing) is used up. The free plan allows 10 searches a second for all users together.
 
 ## Chat
 

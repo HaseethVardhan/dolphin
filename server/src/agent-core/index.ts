@@ -1,5 +1,6 @@
+export { shortenToolResults, textOf } from "./runtime/messages.ts";
 export { advance } from "./runtime/progress.ts";
-export { runAgent, textOf } from "./runtime/run-agent.ts";
+export { runAgent } from "./runtime/run-agent.ts";
 export { subjectOf } from "./tools/index.ts";
 export type {
   AgentEvent,

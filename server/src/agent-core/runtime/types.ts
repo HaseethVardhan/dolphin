@@ -12,6 +12,8 @@ export interface AgentInput {
   /** The conversation up to and including the message to answer. */
   history: ModelMessage[];
   progress?: ReplyProgress;
+  /** Who the reply is for. */
+  userId?: string;
   signal?: AbortSignal;
   limits?: Partial<AgentLimits>;
 }

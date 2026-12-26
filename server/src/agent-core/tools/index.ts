@@ -1,9 +1,13 @@
 import type { ToolSet } from "ai";
 
 import { getCurrentTime, placeOf } from "./get-current-time.ts";
+import { readWebPages, sitesOf } from "./read-web-pages.ts";
+import { queryOf, searchWeb } from "./search-web.ts";
 
 export const agentTools = {
   getCurrentTime,
+  searchWeb,
+  readWebPages,
 } satisfies ToolSet;
 
 /**
@@ -12,6 +16,8 @@ export const agentTools = {
  */
 const SUBJECTS: Record<keyof typeof agentTools, (input: Record<string, unknown>) => string | null> = {
   getCurrentTime: placeOf,
+  searchWeb: queryOf,
+  readWebPages: sitesOf,
 };
 
 /** The input is what the model wrote, so it can be anything. */

@@ -5,7 +5,6 @@ import {
   type AssistantModelMessage,
   type FinishReason,
   type LanguageModelUsage,
-  mapToolResults,
   type ModelMessage,
   streamText,
   type TypedToolCall,
@@ -13,20 +12,13 @@ import {
 
 import { resolveModel } from "../providers/resolve-model.ts";
 import { agentTools } from "../tools/index.ts";
+import { createWebAccess } from "../tools/web-access.ts";
 import { CONTINUE_INSTRUCTION, withoutLastWord } from "./continuation.ts";
 import { AgentError, classifyFailure, errorMessage } from "./failure.ts";
+import { instructionsOn } from "./instructions.ts";
+import { shortenToolResults, textOf } from "./messages.ts";
 import { advance } from "./progress.ts";
 import type { AgentEvent, AgentInput, AgentLimits, ReplyProgress } from "./types.ts";
-
-const INSTRUCTIONS = [
-  "You are Dolphin, a personal assistant for everyday life and work.",
-  "Reply in the language or mix of languages the user uses, and in the same script: when they write Hindi in English letters, you do too.",
-  "Keep replies short and easy to read on a phone.",
-  "Use your tools for facts you cannot know, such as the current time.",
-  "You and the user share one ongoing chat. You see its recent messages, but not the oldest ones once it grows long. If they mention something you cannot see, say so and ask.",
-  "You cannot yet read or send email or messages, use a calendar, set reminders, search the web or open files.",
-  "Never say you did any of these. Say you cannot do it yet and offer what you can do, such as writing the text.",
-].join(" ");
 
 const DEFAULT_LIMITS: AgentLimits = {
   attempts: 5,
@@ -44,6 +36,7 @@ const MAX_TOOL_OUTPUT = 20_000;
 export async function* runAgent({
   history,
   progress: startingPoint = { steps: [], text: "" },
+  userId,
   signal,
   limits,
 }: AgentInput): AsyncGenerator<AgentEvent, void, undefined> {
@@ -56,7 +49,7 @@ export async function* runAgent({
   try {
     while (true) {
       try {
-        const events = streamStep({ history, progress, signal: runSignal, ...timeouts });
+        const events = streamStep({ history, progress, userId, signal: runSignal, ...timeouts });
         let next = await events.next();
         while (!next.done) {
           progress = advance(progress, next.value);
@@ -100,6 +93,7 @@ export async function* runAgent({
 interface StepInput extends Pick<AgentLimits, "modelSilenceMs" | "toolMs"> {
   history: ModelMessage[];
   progress: ReplyProgress;
+  userId: string | undefined;
   signal: AbortSignal;
 }
 
@@ -114,14 +108,16 @@ interface StepResult {
 async function* streamStep({
   history,
   progress: { steps, text: textBefore },
+  userId,
   signal,
   modelSilenceMs,
   toolMs,
 }: StepInput): AsyncGenerator<AgentEvent, StepResult, undefined> {
   const textToContinue = withoutLastWord(textBefore);
+  const webAccess = createWebAccess(userId, steps);
   const result = streamText({
     model: resolveModel(),
-    instructions: INSTRUCTIONS,
+    instructions: instructionsOn(new Date()),
     messages: [
       ...history,
       ...steps,
@@ -133,6 +129,7 @@ async function* streamStep({
         : []),
     ],
     tools: agentTools,
+    toolsContext: { searchWeb: webAccess, readWebPages: webAccess },
     abortSignal: signal,
     // Tries are counted in `runAgent`, which can also go on from a half-written answer.
     maxRetries: 0,
@@ -210,12 +207,6 @@ async function* streamStep({
   return { finishReason, toolCalls, messages: toStepMessages(messages, text), usage };
 }
 
-export function textOf({ role, content }: ModelMessage): string {
-  if (role !== "assistant") return "";
-  if (typeof content === "string") return content;
-  return content.map((part) => (part.type === "text" ? part.text : "")).join("");
-}
-
 /** The messages of a step, with the text exactly as it was sent, and no oversized tool output. */
 function toStepMessages(messages: ModelMessage[], text: string): ModelMessage[] {
   const answerIndex = messages.findIndex(({ role }) => role === "assistant");
@@ -232,12 +223,7 @@ function toStepMessages(messages: ModelMessage[], text: string): ModelMessage[] 
     ...messages.filter((_message, index) => index !== answerIndex),
   ];
 
-  return mapToolResults(step, ({ output }) => {
-    if (output.type !== "text" && output.type !== "json") return undefined;
-    const value = output.type === "text" ? output.value : JSON.stringify(output.value);
-    if (value.length <= MAX_TOOL_OUTPUT) return undefined;
-    return { type: "text", value: `${value.slice(0, MAX_TOOL_OUTPUT)}\n[The rest was cut off.]` };
-  });
+  return shortenToolResults(step, MAX_TOOL_OUTPUT);
 }
 
 /** Doubles each time, with up to half taken off at random so that runs do not all retry at once. */

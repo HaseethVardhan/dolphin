@@ -1,6 +1,12 @@
 import { type ModelMessage, pruneMessages, splitMessages } from "ai";
 
-import { type FailureReason, type ReplyProgress, subjectOf, textOf } from "../agent-core/index.ts";
+import {
+  type FailureReason,
+  type ReplyProgress,
+  shortenToolResults,
+  subjectOf,
+  textOf,
+} from "../agent-core/index.ts";
 import type { Models } from "../prisma/contract.d.ts";
 
 export type MessageRow = Models.public_ChatMessage;
@@ -36,6 +42,8 @@ export type ChatMessage =
   | AssistantMessage;
 
 const HISTORY_TOKENS = 48_000;
+/** Web pages from earlier replies would otherwise push the chat itself out. */
+const EARLIER_TOOL_RESULT = 2_000;
 
 export function toChatMessage(row: MessageRow): ChatMessage {
   const { id, role, text, createdAt } = row;
@@ -107,7 +115,7 @@ export function toHistory(rows: MessageRow[]): ModelMessage[] {
     if (row.role === "user") return [{ role: "user", content: row.text }];
     const { steps, text } = progressOf(row);
     return [
-      ...steps,
+      ...shortenToolResults(steps, EARLIER_TOOL_RESULT),
       ...(text ? [{ role: "assistant" as const, content: text }] : []),
     ];
   });

@@ -216,6 +216,32 @@ describe("chat", { timeout: 60_000 }, () => {
     assert.deepEqual((await list()).messages[1], replies.at(-1));
   });
 
+  it("shows what it searched for, and searches for this user without naming them", TEST, async () => {
+    const userId = randomUUID();
+    token = await signToken(userId);
+    const searches: string[] = [];
+    const exa = await listen(async (incoming, response) => {
+      let body = "";
+      for await (const chunk of incoming) body += chunk;
+      searches.push(body);
+      response.end(JSON.stringify({ results: [] }));
+    });
+    servers.push(exa);
+    process.env.EXA_BASE_URL = exa.url;
+    process.env.EXA_API_KEY = "test-key";
+    const input = JSON.stringify({ query: "weather in Pune", objective: "Find it." });
+    responses = [replyWithToolCall("searchWeb", input), say("Sunny.")];
+
+    const { steps } = await outcome(await send("Weather?"));
+
+    assert.deepEqual(steps, [
+      { id: "0", tool: "searchWeb", status: "done", subject: "weather in Pune", at: 0 },
+    ]);
+    assert.equal(searches.length, 1);
+    assert.equal(JSON.parse(searches[0] ?? "").userIdentifier.length, 64);
+    assert.ok(!searches[0]?.includes(userId));
+  });
+
   it("sends new text as it is written", TEST, async () => {
     const model = sayAndHang("One");
     responses = [model.respond];
