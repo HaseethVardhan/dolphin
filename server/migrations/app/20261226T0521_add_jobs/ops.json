@@ -1,0 +1,347 @@
+[
+  {
+    "id": "table.jobs",
+    "label": "Create table \"jobs\"",
+    "summary": "Creates table \"jobs\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "jobs"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"jobs\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"jobs\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"jobs\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"jobs\"",
+        "sql": "CREATE TABLE \"public\".\"jobs\" (\n  \"created_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"number\" int4 DEFAULT 0 NOT NULL,\n  \"reply_id\" uuid NOT NULL,\n  \"status\" text DEFAULT 'working' NOT NULL,\n  \"title\" text NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  \"user_id\" uuid NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"jobs_status_check_948e3c4c\" CHECK (\"status\" IN ('working', 'ready', 'delivered', 'stopped'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"jobs\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"jobs\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"jobs\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.subtasks",
+    "label": "Create table \"subtasks\"",
+    "summary": "Creates table \"subtasks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "subtasks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"subtasks\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"subtasks\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"subtasks\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"subtasks\"",
+        "sql": "CREATE TABLE \"public\".\"subtasks\" (\n  \"brief\" text DEFAULT '' NOT NULL,\n  \"created_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"failure\" text,\n  \"id\" uuid NOT NULL,\n  \"job_id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"lease_expires_at\" timestamptz(3),\n  \"position\" int4 DEFAULT 0 NOT NULL,\n  \"recoveries\" int4 DEFAULT 0 NOT NULL,\n  \"run_id\" uuid,\n  \"started_at\" timestamptz(3),\n  \"status\" text DEFAULT 'working' NOT NULL,\n  \"steps\" jsonb,\n  \"text\" text DEFAULT '' NOT NULL,\n  \"title\" text DEFAULT '' NOT NULL,\n  \"updated_at\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"subtasks_kind_check_c30fb40b\" CHECK (\"kind\" IN ('research', 'answer')),\n  CONSTRAINT \"subtasks_status_check_7792203c\" CHECK (\"status\" IN ('working', 'finished', 'failed'))\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"subtasks\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"subtasks\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"subtasks\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "unique.jobs.jobs_reply_id_number_key",
+    "label": "Add unique constraint on \"jobs\" (reply_id, number)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "jobs_reply_id_number_key",
+        "table": "jobs"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"jobs_reply_id_number_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "jobs_reply_id_number_key",
+          "public",
+          "\"public\".\"jobs\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"jobs_reply_id_number_key\" on \"jobs\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"jobs_reply_id_number_key\"",
+        "sql": "ALTER TABLE \"public\".\"jobs\" ADD CONSTRAINT \"jobs_reply_id_number_key\" UNIQUE (\"reply_id\", \"number\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"jobs_reply_id_number_key\" exists on (reply_id, number)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "jobs_reply_id_number_key",
+          "public",
+          "\"public\".\"jobs\"",
+          "u",
+          "[\"reply_id\",\"number\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.jobs.jobs_open_59a13321",
+    "label": "Create index \"jobs_open_59a13321\" on \"jobs\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "jobs_open_59a13321",
+        "table": "jobs"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"jobs_open_59a13321\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"jobs_open_59a13321\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"jobs_open_59a13321\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"jobs_open_59a13321\"",
+        "sql": "CREATE INDEX \"jobs_open_59a13321\" ON \"public\".\"jobs\" (\"user_id\") WHERE ((status IN ('working', 'ready')))",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"jobs_open_59a13321\" exists on \"jobs\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NOT NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"jobs_open_59a13321\"",
+          "i",
+          "I",
+          "\"public\".\"jobs\"",
+          "btree",
+          "[\"user_id\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.subtasks.subtasks_job_id_idx_58a5bbdd",
+    "label": "Create index \"subtasks_job_id_idx_58a5bbdd\" on \"subtasks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "subtasks_job_id_idx_58a5bbdd",
+        "table": "subtasks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"subtasks_job_id_idx_58a5bbdd\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"subtasks_job_id_idx_58a5bbdd\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"subtasks_job_id_idx_58a5bbdd\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"subtasks_job_id_idx_58a5bbdd\"",
+        "sql": "CREATE INDEX \"subtasks_job_id_idx_58a5bbdd\" ON \"public\".\"subtasks\" (\"job_id\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"subtasks_job_id_idx_58a5bbdd\" exists on \"subtasks\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"subtasks_job_id_idx_58a5bbdd\"",
+          "i",
+          "I",
+          "\"public\".\"subtasks\"",
+          "btree",
+          "[\"job_id\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.subtasks.subtasks_lease_1f30986d",
+    "label": "Create index \"subtasks_lease_1f30986d\" on \"subtasks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "subtasks_lease_1f30986d",
+        "table": "subtasks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"subtasks_lease_1f30986d\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"subtasks_lease_1f30986d\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"subtasks_lease_1f30986d\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"subtasks_lease_1f30986d\"",
+        "sql": "CREATE INDEX \"subtasks_lease_1f30986d\" ON \"public\".\"subtasks\" (\"lease_expires_at\") WHERE ((lease_expires_at IS NOT NULL))",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"subtasks_lease_1f30986d\" exists on \"subtasks\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NOT NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"subtasks_lease_1f30986d\"",
+          "i",
+          "I",
+          "\"public\".\"subtasks\"",
+          "btree",
+          "[\"lease_expires_at\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.subtasks.subtasks_job_id_fkey",
+    "label": "Add foreign key \"subtasks_job_id_fkey\" on \"subtasks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "subtasks_job_id_fkey",
+        "table": "subtasks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"subtasks_job_id_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "subtasks_job_id_fkey",
+          "public",
+          "\"public\".\"subtasks\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"subtasks_job_id_fkey\" on \"subtasks\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"subtasks_job_id_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"subtasks\"\nADD CONSTRAINT \"subtasks_job_id_fkey\"\nFOREIGN KEY (\"job_id\")\nREFERENCES \"public\".\"jobs\" (\"id\")\nON DELETE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"subtasks_job_id_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "subtasks_job_id_fkey",
+          "public",
+          "\"public\".\"subtasks\"",
+          "f",
+          "[\"job_id\"]",
+          "\"public\".\"jobs\"",
+          "[\"id\"]",
+          "c",
+          "a"
+        ]
+      }
+    ]
+  }
+]

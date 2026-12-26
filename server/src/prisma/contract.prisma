@@ -57,3 +57,82 @@ model ChatMessage {
   @@index([leaseExpiresAt], where: sql`(lease_expires_at IS NOT NULL)`, name: "chat_messages_lease")
   @@map("chat_messages")
 }
+
+enum JobStatus {
+  @@type("pg/text@1")
+  /// Its subtasks are not all done, or its answer is not written yet.
+  working   = "working"
+  /// The answer is written, and waits until no reply is open in the chat.
+  ready     = "ready"
+  delivered = "delivered"
+  stopped   = "stopped"
+}
+
+/// Longer work that goes on while the user chats. Its answer becomes a message with the same id, so
+/// there can only ever be one.
+model Job {
+  id        Uuid      @id
+  userId    Uuid      @map("user_id")
+  /// The reply that started it, and which of its jobs this is. A reply that is written again after a
+  /// crash finds its jobs by these, instead of starting them twice.
+  replyId   Uuid      @map("reply_id")
+  number    Int       @default(0)
+  /// What the user sees while it goes on.
+  title     String
+  status    JobStatus @default(working)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @onCreate(now()) @onUpdate(now()) @map("updated_at")
+  subtasks  Subtask[]
+
+  @@unique([replyId, number])
+  @@index([userId, createdAt])
+  @@index([userId], where: sql`(status IN ('working', 'ready'))`, name: "jobs_open")
+  @@map("jobs")
+}
+
+enum SubtaskKind {
+  @@type("pg/text@1")
+  /// One part of the job. All parts are worked on at the same time.
+  research = "research"
+  /// Turns the reports of all parts into the answer. Added when the last part is done.
+  answer   = "answer"
+}
+
+enum SubtaskStatus {
+  @@type("pg/text@1")
+  /// Also before a server has taken it, when it has no run.
+  working  = "working"
+  finished = "finished"
+  failed   = "failed"
+}
+
+/// The user never sees these. They are deleted when their job is delivered or stopped, so a run that is
+/// still busy with one can no longer save anything.
+model Subtask {
+  id             Uuid          @id
+  jobId          Uuid          @map("job_id")
+  job            Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  kind           SubtaskKind
+  /// The order of the parts.
+  position       Int           @default(0)
+  title          String        @default("")
+  brief          String        @default("")
+  status         SubtaskStatus @default(working)
+  /// The finished steps, as the model wrote them.
+  steps          Json(storage: jsonb)?
+  /// What the model wrote in the step it has not finished. In the end, the whole report of a part.
+  text           String        @default("")
+  failure        String?
+  /// The run that may write to this subtask.
+  runId          Uuid?         @map("run_id")
+  /// Past this time any server may take it. That is at once for a new one.
+  leaseExpiresAt DateTime?     @map("lease_expires_at")
+  recoveries     Int           @default(0)
+  startedAt      DateTime?     @map("started_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+  @@index([jobId])
+  @@index([leaseExpiresAt], where: sql`(lease_expires_at IS NOT NULL)`, name: "subtasks_lease")
+  @@map("subtasks")
+}
