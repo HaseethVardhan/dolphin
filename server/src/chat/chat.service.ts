@@ -19,7 +19,6 @@ import { AttachmentService } from "../files/attachment.service.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { toWriterInput } from "../jobs/reports.ts";
 import { MemoryService } from "../memory/memory.service.ts";
-import { saidIn } from "../memory/memory.store.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
 import {
   type AssistantMessage,
@@ -247,13 +246,11 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
         }),
         this.plugins.connectedTo(userId),
       ]);
-      const before = rows[rows.map(({ role }) => role).lastIndexOf("user") - 1];
       const open = (approval?: Approval) =>
         this.plugins.open(connected, {
           requestId: userRows.at(-1)?.id ?? run.id,
           timeZone,
           userMessages: userRows.map(({ text }) => text),
-          lastReply: before?.role === "assistant" ? saidIn(before) : undefined,
           approvedRecipients: [...rows.flatMap(approvalsOf), ...run.approvals].flatMap(({ status, recipients }) =>
             status === "approved" ? recipients : [],
           ),
