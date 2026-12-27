@@ -3,44 +3,14 @@ import {
   type AudioHandlers,
   type CallAudio,
   loudness,
-  MIC_CHUNK,
-  MIC_RATE,
   toFloats,
   VOICE_RATE,
 } from '@/lib/call/audio-types';
+import { type Heard, MICROPHONE } from '@/lib/call/microphone';
 
 const FADE_S = 0.05;
 /** Sound comes in pieces, and the first may be alone for a moment. */
 const HEAD_START_S = 0.06;
-
-/** Runs beside the page, so that a busy page never loses a word. It brings any rate down to ours. */
-const MICROPHONE = `
-registerProcessor('microphone', class extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.step = sampleRate / ${MIC_RATE};
-    this.chunk = new Int16Array(${MIC_CHUNK});
-    this.length = this.place = this.sum = this.count = 0;
-  }
-  process([[samples]]) {
-    if (!samples) return true;
-    for (const sample of samples) {
-      this.sum += sample;
-      this.count += 1;
-      this.place += 1;
-      if (this.place < this.step) continue;
-      this.place -= this.step;
-      this.chunk[this.length++] = Math.max(-1, Math.min(1, this.sum / this.count)) * 32767;
-      this.sum = this.count = 0;
-      if (this.length === this.chunk.length) {
-        this.port.postMessage(this.chunk.buffer, [this.chunk.buffer]);
-        this.chunk = new Int16Array(${MIC_CHUNK});
-        this.length = 0;
-      }
-    }
-    return true;
-  }
-});`;
 
 /** Call it right after a tap: browsers let a page make sound only then. */
 export async function openCallAudio({ onSound, onTaken }: AudioHandlers): Promise<CallAudio> {
@@ -83,7 +53,7 @@ export async function openCallAudio({ onSound, onTaken }: AudioHandlers): Promis
     const script = URL.createObjectURL(new Blob([MICROPHONE], { type: 'text/javascript' }));
     await ears.audioWorklet.addModule(script).finally(() => URL.revokeObjectURL(script));
     const microphone = new AudioWorkletNode(ears, 'microphone', { numberOfOutputs: 0 });
-    microphone.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => onSound(data);
+    microphone.port.onmessage = ({ data }: MessageEvent<Heard>) => onSound(data.sound);
     const source = ears.createMediaStreamSource(stream);
     source.connect(microphone);
     source.connect(userMeter);

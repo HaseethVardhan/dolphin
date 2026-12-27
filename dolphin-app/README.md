@@ -161,6 +161,8 @@ pill with the time, Voice, Mute and End, on every screen, and the user goes on t
   `src/lib/call/voices.ts` has the list, and the server has the same ids in its own `voices.ts`. A new voice needs
   a sample in `assets/voices` too. The choice stays on the device.
 - `audio-device.ts` plays and records on phones with `react-native-audio-api`, and `audio.web.ts` in browsers.
+  Browsers record at 44.1 or 48 kHz, and `microphone.ts` brings that to the 16 kHz of the server. It filters out
+  what is too high for that first, or it comes back as a wrong sound in the voice.
   Both ask the device to take Dolphin's voice out of what the microphone hears. **After a change to its version
   or its settings in `app.json`, the apps need a new build.**
 - **Expo Go does not have that library**, so `audio.ts` loads it only when a call starts, and `sample.ts`
