@@ -7,11 +7,19 @@ import type {
   UserMessage,
 } from '@/lib/chat/types';
 
+/** A message that the server may not have, and the empty reply to it. They keep their ids, so they never arrive twice. */
+export interface Unsent {
+  message: UserMessage;
+  reply: AssistantMessage;
+  /** The app has sent it again by itself. It does so only once, and then the user decides. */
+  isAgain: boolean;
+}
+
 /** Something the user did that the server has not confirmed. */
 export type Change =
-  | { type: 'send'; message: UserMessage; reply: AssistantMessage }
-  /** A message that did not get through. It waits until the user sends it again. */
-  | { type: 'unsent'; message: UserMessage; reply: AssistantMessage }
+  | ({ type: 'send' } & Unsent)
+  /** A message that did not get through. It waits until it is sent again. */
+  | ({ type: 'unsent' } & Unsent)
   | { type: 'pause' | 'resume'; replyId: string }
   | { type: 'decide'; replyId: string; approvalId: string; decision: Decision }
   | { type: 'replace'; replyId: string; reply: AssistantMessage };
@@ -95,21 +103,29 @@ export function confirmChange(
   return messages.map((message) => byId.get(message.id) ?? message);
 }
 
-/** Puts the newest page in place. Older pages stay, unless there is a gap before the new one. */
+/**
+ * Puts the newest page in place. Older pages stay, unless there is a gap before the new one, or `keepsOlder` is false.
+ */
 export function mergePage(
   { messages, nextBefore }: ChatPage,
   page: ChatPage,
+  keepsOlder = true,
 ): ChatPage {
+  // A message can have moved to the end from further up. The page begins where its first one that we know stands.
+  const ours = new Map(messages.map(({ id }, index) => [id, index]));
+  const start = page.messages.find(({ id }) => ours.has(id))?.id;
+  if (start === undefined) return page;
   const onPage = new Set(page.messages.map(({ id }) => id));
-  const overlap = messages.findIndex(({ id }) => onPage.has(id));
-  if (overlap === -1) return page;
+  const older = messages.slice(0, ours.get(start)).filter(({ id }) => !onPage.has(id));
   // A message that has not changed stays the same object, so it is not drawn again.
   const before = new Map(messages.map((message) => [message.id, message]));
   const newest = page.messages.map((message) => {
     const known = before.get(message.id);
     return known && JSON.stringify(known) === JSON.stringify(message) ? known : message;
   });
-  return { messages: [...messages.slice(0, overlap), ...newest], nextBefore };
+  return keepsOlder
+    ? { messages: [...older, ...newest], nextBefore }
+    : { messages: newest, nextBefore: page.nextBefore };
 }
 
 export function updateReply(

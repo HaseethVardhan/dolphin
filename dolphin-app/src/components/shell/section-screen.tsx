@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Platform, ScrollView, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useStageHeight } from '@/components/shell/dolphin-stage';
@@ -20,6 +20,8 @@ export function SectionScreen({ title, intro, children }: SectionScreenProps) {
     <View role="main" className="flex-1">
       <PageTitle>{`${title} · Dolphin`}</PageTitle>
       <ScrollView
+        // What gets the focus must not stay behind Dolphin, which lies over the page.
+        style={Platform.OS === 'web' && ({ scrollPaddingTop: stageHeight } as ViewStyle)}
         contentContainerClassName="w-full max-w-xl gap-8 self-center px-5"
         contentContainerStyle={{
           paddingTop: stageHeight + 28,

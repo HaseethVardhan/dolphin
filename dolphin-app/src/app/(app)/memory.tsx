@@ -1,15 +1,17 @@
 import { useFocusEffect } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
 import { useCallback, useRef, useState } from 'react';
-import { AppState, useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 
+import { ErrorAction } from '@/components/error-action';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { TravelDot } from '@/components/ui/motion';
 import { Segmented } from '@/components/ui/segmented';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Text } from '@/components/ui/text';
+import { Waiting } from '@/components/ui/waiting';
+import { useOnReturn } from '@/hooks/use-on-return';
 import {
   deleteMemory,
   listMemories,
@@ -82,16 +84,10 @@ export default function MemoryScreen() {
   useFocusEffect(
     useCallback(() => {
       void load();
-      // Something can have been learned while the app was put away.
-      const appState = AppState.addEventListener('change', (next) => {
-        if (next === 'active') void load();
-      });
-      return () => {
-        appState.remove();
-        setError(null);
-      };
+      return () => setError(null);
     }, [load]),
   );
+  useOnReturn(load);
 
   async function loadMore() {
     const before = page?.nextBefore;
@@ -148,15 +144,17 @@ export default function MemoryScreen() {
         <Alert
           tone="destructive"
           message={shownError.message}
-          action={shownError.tab ? <Button title="Try again" onPress={() => void load()} /> : undefined}
+          action={
+            shownError.tab || shownError.message.isSignedOut ? (
+              <ErrorAction message={shownError.message} onRetry={load} />
+            ) : undefined
+          }
         />
       ) : null}
 
       {page === undefined ? (
         shownError ? null : (
-          <View accessibilityLabel="Loading your memories" className="items-center">
-            <TravelDot />
-          </View>
+          <Waiting label="Loading your memories" />
         )
       ) : page.memories.length === 0 ? (
         <View className="gap-1 rounded-[20px] border border-border bg-card p-5">

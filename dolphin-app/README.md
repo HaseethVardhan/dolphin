@@ -20,7 +20,7 @@ Application screens and navigation are in `src/app`.
 | `/tasks` | Reminders and tasks: what is coming up, and what is over. They are changed in the chat | Same |
 | `/memory` | What Dolphin remembers, to read and delete | Same |
 | `/connections` | Gmail, Calendar, Drive, Docs, Sheets, GitHub and LinkedIn, to connect and disconnect, and what is always approved | Same |
-| `/settings` | Account, notifications, voice, light or dark, shortcuts, whether Dolphin moves, and deleting the data or the account | Same |
+| `/settings` | Account, notifications, what is used of the day, voice, light or dark, shortcuts, whether Dolphin moves, and deleting the data or the account | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
@@ -48,7 +48,8 @@ apps. The landing page is `src/components/home-screen.web.tsx` and `src/componen
 - Its headlines are set in Newsreader, which is only for large sizes. Everything else is Instrument Sans.
 
 `npx expo export --platform web` writes each page as HTML to `dist`. Set `EXPO_PUBLIC_SITE_URL` first, so
-shared links show `public/og.jpg`. The host must serve `/chat` from `chat.html`, the other pages in the
+shared links show `public/og.jpg`. All screens are in one script (`asyncRoutes` in `app.json`): a tab that is
+open while a new version goes online would otherwise ask for a screen that is no longer there. The host must serve `/chat` from `chat.html`, the other pages in the
 same way, and unknown addresses from `+not-found.html`.
 
 ## Chat
@@ -62,6 +63,13 @@ the changes it has not confirmed on top. A change that fails is taken away again
 - `follow.ts` listens to a reply while it is written. It reconnects by itself, and asks once a second
   when a host holds streams back.
 - Every request can be sent twice without doing anything twice, because the app picks the ids.
+- What the user does is tried for half a minute, which is longer than a deploy takes. When the app is closed meanwhile, it is
+  tried again as soon as it is back. A message that still did not get out goes once more by itself, up to ten minutes later.
+- A message that did not get through stays with its reason, and can be sent, edited or removed. `kept.ts` keeps it and what is
+  typed in the message box on the device, for each user, until they sign out. Two tabs never write over each other.
+- When the server says that the day is used up, or that Dolphin rests (`limited` in `errors.ts`), nothing is tried again. The
+  words are in `lib/limits.ts`. A 429 or 503 without a code only means "not so fast".
+- While nobody sees the tab, the app asks for news once a minute.
 - A reply comes as messages do: in bubbles, one after another. `bubbles.ts` splits its text, with a list
   or a quote in the bubble of the words before it, and tables and code on cards of their own.
 - Models are fast, and a whole reply is often there within a second. So `use-seated.ts` gives all bubbles
@@ -77,6 +85,10 @@ the changes it has not confirmed on top. A change that fails is taken away again
   can be looked up beside the reply.
 - `src/lib/markdown` reads a reply while it grows. It closes what is half written, so stars, brackets and
   pipes never show, and reads finished blocks only once.
+- A reply stays in the chat for good, so nothing a model writes may stop the app. Read Markdown only with
+  `read-markdown.ts`, which survives any text. A message that still cannot be drawn shows its bare words (`row-boundary.tsx`), and a
+  page that cannot shows `error-screen.tsx`.
+- A link whose words name another address than its own says where it really leads (`links.ts`). Pictures in a reply are never loaded.
 - Before Dolphin changes something in a connected app, `approval-card.tsx` shows what exactly, with Approve now, Always
   approve and Decline. The server writes what is on it. There is one card at a time, and what was decided stays as one
   line in its place. "Always" says first what it means. Typing something else changes or ends it.
@@ -92,6 +104,25 @@ the changes it has not confirmed on top. A change that fails is taken away again
 
 `npm test` runs the tests of the chat, of growing Markdown, of how Dolphin moves and of the spring that
 sent messages rise on.
+
+## Asking the server
+
+- Neither phones nor Supabase give up on a request that gets no answer. So everything goes through `authorized-fetch.ts`, which
+  ends with its signal also while the session is renewed, or through `authorizedJson`, which has a time limit of its own.
+- The session is kept in parts (`kept-in-parts.ts`), and a new one is written beside the old one. A reader never finds nothing,
+  and the app can be closed at any moment. On an iPhone it is forgotten with the app, though the system would keep it.
+- Supabase limits how often one address can renew a session, and many phones share one. The app takes that for a lost connection.
+  Otherwise Supabase would sign them out.
+- Tests of these run on a phone made of a few lines, `src/testing/native.ts`.
+
+## Signing in
+
+- Links in mails carry a hash (`?token_hash=…&type=…&email=…`, see [AUTH_SETUP.md](../AUTH_SETUP.md)). They work in every browser, and only
+  once somebody presses the button, because programs that check mails open links too. The app signs out again when the account is not the one
+  that the link names. Links from before still work where they were asked for.
+- In a browser Google opens in the same tab. A window of its own would be blocked on a slow connection.
+- Who opens `/tasks` signed out gets there after signing in (`wanted-screen.ts`). It takes only screens of the app.
+- Signing out forgets what is kept on the device: the session, drafts, notifications and who was here.
 
 ## Photos and files
 
@@ -189,7 +220,10 @@ one shows, so the chat keeps its position, its draft and the reply it is followi
   looked at. Below that it lies on a card over the chat (frosted on the web), and below 768px it is a
   whole screen that follows a finger from the left. What scrolls sideways itself, such as wide code, goes
   first (`SideScroller`).
-- `src/lib/preferences.ts` keeps the choices from the settings on the device.
+- `src/lib/preferences.ts` keeps the choices from the settings on the device. Only the agreement to calls is for each user: somebody
+  else's yes is none.
+- `announcer.tsx` tells screen readers of replies and questions, on every screen, and not during a call.
+- What loads shows `Waiting`, which says so in words after four seconds. What went wrong gets its button from `ErrorAction`.
 
 To add a screen, put it in `src/app/(app)`, list it in its `_layout.tsx` and in `shell/sections.ts`.
 

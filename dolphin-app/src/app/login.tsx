@@ -88,6 +88,16 @@ export default function LoginScreen() {
     return () => back.remove();
   });
 
+  // Going back from Google shows the page as it was left.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const comeBack = ({ persisted }: PageTransitionEvent) => {
+      if (persisted) setSubmitting(null);
+    };
+    window.addEventListener('pageshow', comeBack);
+    return () => window.removeEventListener('pageshow', comeBack);
+  }, []);
+
   async function run(method: Method, action: () => Promise<AuthActionResult>) {
     setFieldErrors({});
     setResult({ error: null });

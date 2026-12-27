@@ -6,6 +6,8 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 /** A link that has not come to its end: its words, and maybe part of its address. */
 const OPEN_LINK = /^!?\[([^\]\n]*)(?:\](?:\([^)\n]*)?)?$/;
 const WORD = /[\p{L}\p{N}]/u;
+/** More marks that are open, or links in links, are no writing any more. Then they show as they are. */
+const MOST_OPEN = 50;
 
 /**
  * Markdown that stops halfway, made to look the way it will once the rest is there. Without this a
@@ -71,11 +73,13 @@ function columnsOf(row: string): number {
     .split('|').length;
 }
 
-function closeInline(text: string): string {
+function closeInline(text: string, depth = 0): string {
   const open: string[] = [];
   let at = 0;
+  if (depth > MOST_OPEN) return text;
 
   while (at < text.length) {
+    if (open.length > MOST_OPEN) return text;
     const character = text[at];
 
     if (character === '\\') {
@@ -90,7 +94,7 @@ function closeInline(text: string): string {
       at = end + ticks.length;
     } else if (character === '[' || (character === '!' && text[at + 1] === '[')) {
       const label = OPEN_LINK.exec(text.slice(at))?.[1];
-      if (label !== undefined) return close(text.slice(0, at) + closeInline(label), open);
+      if (label !== undefined) return close(text.slice(0, at) + closeInline(label, depth + 1), open);
       at += 1;
     } else if (character === '*' || character === '_' || character === '~') {
       const run = new RegExp(`^\\${character}+`).exec(text.slice(at))![0];

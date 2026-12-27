@@ -30,6 +30,7 @@ function create(api: AttachmentApi, userId: string): Attachments {
     upload: api.upload,
     remove: api.remove,
     keep: pictures.keep,
+    known: (id) => pictures.known(id)?.uri ?? null,
     forget: forgetUri,
   });
   return { api, draft, pictures };
@@ -72,6 +73,8 @@ export function usePicture(id: string): Picture {
   const { api, pictures } = useAttachments();
   const [source, setSource] = useState<Picture['source']>(() => pictures.known(id));
   const [tries, setTries] = useState(1);
+
+  useEffect(() => pictures.show(id), [id, pictures]);
 
   useEffect(() => {
     let isOver = false;

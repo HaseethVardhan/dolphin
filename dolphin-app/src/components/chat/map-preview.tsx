@@ -5,7 +5,7 @@ import { MapFrame } from '@/components/chat/map-frame';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
-import { authorizedFetch } from '@/lib/chat/api';
+import { authorizedFetch } from '@/lib/authorized-fetch';
 import type { PlacePreview, RoutePreview } from '@/lib/chat/types';
 import { useAuth } from '@/providers/auth-provider';
 

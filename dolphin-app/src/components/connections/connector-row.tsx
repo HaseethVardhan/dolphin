@@ -68,6 +68,9 @@ export function ConnectorRow({
             busyTitle={waitingFor ?? undefined}
             onPress={onConnect}
           />
+        ) : status === 'unknown' ? (
+          // The button takes its place once the server has said which one it is.
+          <View aria-hidden className="h-9 w-[84px] rounded-full bg-muted" />
         ) : null}
       </View>
       <Reveal>

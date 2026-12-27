@@ -1,5 +1,6 @@
-import { lexer, type Token } from 'marked';
+import type { Token } from 'marked';
 
+import { readMarkdown } from '@/lib/markdown/read-markdown';
 import { BARE_MARK, closeMarks } from '@/lib/markdown/unfinished';
 
 /** One message of a reply. People write several short ones rather than one long one. */
@@ -68,7 +69,7 @@ export class BubbleReader {
 /** Links can keep their address at the end of the text, where the other bubbles do not see it. */
 function withLinks(bubbles: Bubble[], text: string): Bubble[] {
   if (!ADDRESS.test(text)) return bubbles;
-  const { links } = lexer(text);
+  const { links } = readMarkdown(text);
   return bubbles.map((bubble) => ({
     ...bubble,
     text: bubble.text.replace(REFERENCE, (all, words: string, name: string | undefined) => {
@@ -80,7 +81,7 @@ function withLinks(bubbles: Bubble[], text: string): Bubble[] {
 
 function split(text: string, offset: number): Bubble[] {
   const bubbles: Bubble[] = [];
-  const tokens = lexer(text);
+  const tokens = readMarkdown(text);
   let current: Bubble | null = null;
   let previous: Token | null = null;
   let at = offset;

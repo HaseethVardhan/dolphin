@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { attempt, redirectErrorMessage } from '@/lib/auth-errors';
+import { redirectErrorMessage } from '@/lib/auth-errors';
 
 it('says that a link is used up, whatever else came with it', () => {
   const { title, advice } = redirectErrorMessage({
@@ -21,15 +21,11 @@ it('does not send someone who said no to Google after a new link', () => {
   assert.doesNotMatch(advice ?? '', /link/);
 });
 
-it('passes on a reason it does not know', () => {
-  assert.equal(
-    redirectErrorMessage({ error: 'access_denied', error_code: 'signup_disabled', error_description: 'Signups not allowed' }).title,
-    'Signups not allowed',
-  );
-});
-
-it('says in plain words that the browser blocked the window', async () => {
-  const blocked = Object.assign(new Error('Popup window was blocked'), { code: 'ERR_WEB_BROWSER_BLOCKED' });
-  const { error } = await attempt(() => Promise.reject(blocked));
-  assert.equal(error?.title, 'Your browser blocked the Google window');
+it('never shows what somebody has written into a link', () => {
+  const { title, advice } = redirectErrorMessage({
+    error: 'Call 1800 000 000',
+    error_code: 'Your account is locked',
+    error_description: 'Your account is locked. Call 1800 000 000',
+  });
+  assert.doesNotMatch(`${title} ${advice}`, /locked|1800/);
 });

@@ -2,7 +2,7 @@ import type { User } from '@supabase/supabase-js';
 import { type ReactNode, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { TravelDot } from '@/components/ui/motion';
+import { Waiting } from '@/components/ui/waiting';
 import { Welcome } from '@/components/welcome/welcome';
 import { readFirstTask } from '@/lib/first-task';
 import { setPreference, usePreference } from '@/lib/preferences';
@@ -28,8 +28,8 @@ export function WelcomeGate({ user, children }: { user: User; children: ReactNod
   if (isSettled || hasTask || past === 'some' || past === 'unknown') return children;
   if (past === 'none') return <Welcome user={user} />;
   return (
-    <View accessibilityLabel="Loading" className="flex-1 items-center justify-center bg-background">
-      <TravelDot />
+    <View className="flex-1 items-center justify-center bg-background">
+      <Waiting label="Loading" />
     </View>
   );
 }

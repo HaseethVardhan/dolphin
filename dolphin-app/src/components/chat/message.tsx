@@ -26,9 +26,11 @@ interface UserMessageViewProps {
   session: ChatSession;
   /** See `TakeOff`. */
   getDrop: () => number;
+  /** Gives a message that did not get through back to the message box. */
+  onEdit: (id: string) => void;
 }
 
-export function UserMessageView({ message, session, getDrop }: UserMessageViewProps) {
+export function UserMessageView({ message, session, getDrop, onEdit }: UserMessageViewProps) {
   // Only a message that is on its way now, not one that was there when the chat opened.
   const [isJustSent] = useState(message.delivery === 'sending');
   if (message.call) return <CallCard call={message.call} />;
@@ -58,15 +60,37 @@ export function UserMessageView({ message, session, getDrop }: UserMessageViewPr
       ) : (
         <Appear className={cn(BUBBLE_PLACE, BUBBLE)}>{words}</Appear>
       )}
-      {message.delivery === 'failed' ? (
-        <View accessibilityRole="alert" className="flex-row items-center gap-2 self-end">
-          <Icon name="alert" size={14} className="text-destructive" />
-          <Text variant="small" tone="destructive">
-            Not sent
-          </Text>
-          <TextLink title="Send again" onPress={() => session.sendAgain(message.id)} />
-        </View>
+      {message.delivery && message.delivery !== 'sending' ? (
+        <NotSent message={message} session={session} onEdit={onEdit} />
       ) : null}
+    </View>
+  );
+}
+
+/** Says why a message is still here, and offers what can help. */
+function NotSent({ message, session, onEdit }: Omit<UserMessageViewProps, 'getDrop'>) {
+  const { id, delivery, problem } = message;
+
+  return (
+    <View accessibilityRole="alert" className="max-w-[420px] items-end gap-1 self-end">
+      <View className="flex-row items-center gap-2">
+        <Icon name="alert" size={14} className="text-destructive" />
+        <Text variant="small" tone="destructive" className="shrink">
+          {problem?.title ?? 'Not sent'}
+        </Text>
+      </View>
+      {problem?.advice ? (
+        <Text variant="small" tone="soft" className="text-right">
+          {problem.advice}
+        </Text>
+      ) : null}
+      <View className="flex-row gap-4">
+        {delivery === 'refused' ? null : (
+          <TextLink title="Send again" onPress={() => session.sendAgain(id)} />
+        )}
+        <TextLink title="Edit" onPress={() => onEdit(id)} />
+        <TextLink title="Remove" onPress={() => session.takeBack(id)} />
+      </View>
     </View>
   );
 }

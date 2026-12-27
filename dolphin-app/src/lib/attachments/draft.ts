@@ -6,10 +6,9 @@ import {
   MOST_BYTES,
   MOST_FILES,
 } from '@/lib/attachments/file-kind';
-import { ChatError, toChatError } from '@/lib/chat/errors';
+import { adviceFor, ChatError, toChatError } from '@/lib/chat/errors';
 import { wait } from '@/lib/chat/follow';
 import type { Attachment, FileKind } from '@/lib/chat/types';
-import type { Message } from '@/lib/message';
 
 /** A file as the user picked, dropped or pasted it. */
 export interface PickedFile {
@@ -54,6 +53,8 @@ export interface DraftTools {
   remove: (id: string) => Promise<void>;
   /** The chat shows a picture that was sent from here, and need not load it. */
   keep: (id: string, uri: string) => void;
+  /** Where one that was kept is shown from. */
+  known: (id: string) => string | null;
   forget: (uri: string) => void;
 }
 
@@ -135,6 +136,7 @@ export class AttachmentDraft {
   retry = (id: string): void => {
     if (this.state.files.find((file) => file.id === id)?.status !== 'failed') return;
     this.update(id, { status: 'uploading' });
+    this.set({ notice: null });
     void this.send(id);
   };
 
@@ -158,6 +160,15 @@ export class AttachmentDraft {
       width,
       height,
     }));
+  };
+
+  /** Files of a message that did not get through and is changed. The server has them already. */
+  putBack = (files: Attachment[]): void => {
+    const known = new Set(this.state.files.map(({ id }) => id));
+    const back = files
+      .filter(({ id }) => !known.has(id))
+      .map((file): DraftFile => ({ ...file, status: 'ready', uri: this.tools.known(file.id) }));
+    this.set({ files: [...this.state.files, ...back].slice(0, MOST_FILES) });
   };
 
   /** Goes on where it stopped, so a photo is made smaller only once. */
@@ -199,11 +210,14 @@ export class AttachmentDraft {
         const refusal = refusalOf(chatError, picked.name);
         if (refusal) return this.drop(id, refusal);
         if (chatError.kind === 'unreachable' && attempt < TRIES) {
-          await wait(FIRST_WAIT_MS * 2 ** (attempt - 1), signal);
+          await wait(Math.max(chatError.waitMs, FIRST_WAIT_MS * 2 ** (attempt - 1)), signal);
           if (signal.aborted) return;
           continue;
         }
-        return this.update(id, { status: 'failed' });
+        this.update(id, { status: 'failed' });
+        // It stays, because it can go later. The words say when.
+        if (chatError.kind === 'limited') this.set({ notice: adviceFor(chatError) });
+        return;
       }
       const { kind, size } = uploaded;
       if (!signal.aborted) this.update(id, { kind, size, status: 'ready' });
@@ -260,12 +274,11 @@ function refusalOf(error: ChatError, name: string): string | null {
   if (words && (status === 413 || status === 415)) return `${shortName(name)} was not sent. ${words}`;
   if (status === 415) return cannotRead(name);
   if (status === 413) return `${shortName(name)} is too large.`;
-  if (status === 429) return 'You have sent a lot of files today. Try again tomorrow.';
   return null;
 }
 
 /** What the server has written for the user, in one line. */
-function wordsOf(error: ChatError & { words?: Message | null }): string | null {
+function wordsOf(error: ChatError): string | null {
   if (!error.words) return null;
   const { title, advice } = error.words;
   return [title, advice].flatMap((part) => (part ? [/[.!?]$/.test(part) ? part : `${part}.`] : [])).join(' ');
