@@ -3,13 +3,15 @@ import type { Metadata } from 'expo-router/server';
 import { useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { ErrorAction } from '@/components/error-action';
 import { NotificationsHint } from '@/components/notifications/notifications-hint';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { TravelDot } from '@/components/ui/motion';
 import { type Status, StatusBadge } from '@/components/ui/status-badge';
 import { Text } from '@/components/ui/text';
+import { Waiting } from '@/components/ui/waiting';
+import { useOnReturn } from '@/hooks/use-on-return';
 import {
   actOnReminder,
   listReminders,
@@ -55,6 +57,7 @@ export default function TasksScreen() {
       return () => setError(null);
     }, [load]),
   );
+  useOnReturn(load);
 
   async function refresh() {
     setIsRefreshing(true);
@@ -82,15 +85,13 @@ export default function TasksScreen() {
         <Alert
           tone="destructive"
           message={error.message}
-          action={error.canReload ? <Button title="Try again" onPress={() => void load()} /> : undefined}
+          action={<ErrorAction message={error.message} onRetry={error.canReload ? load : undefined} />}
         />
       ) : null}
 
       {items === null ? (
         error ? null : (
-          <View accessibilityLabel="Loading your tasks" className="items-center">
-            <TravelDot />
-          </View>
+          <Waiting label="Loading your tasks" />
         )
       ) : items.length === 0 ? (
         <View className="gap-1 rounded-[20px] border border-border bg-card p-5">

@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router/js-tabs';
 
+import { Announcer } from '@/components/shell/announcer';
 import { Attention } from '@/components/shell/attention';
 import { CommandMenu } from '@/components/shell/command-menu';
 import { DropZone } from '@/components/shell/drop-zone';
@@ -25,6 +26,7 @@ export default function AppLayout() {
         <AttachmentsProvider userId={user.id}>
           <WelcomeGate user={user}>
             <TabNews />
+            <Announcer />
             <Shell>
               <Tabs
                 backBehavior="fullHistory"

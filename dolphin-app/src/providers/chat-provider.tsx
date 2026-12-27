@@ -1,7 +1,8 @@
-import { createContext, type ReactNode, useContext, useSyncExternalStore } from 'react';
+import { createContext, type ReactNode, useContext, useState, useSyncExternalStore } from 'react';
 
 import type { Mood } from '@/components/dolphin/swim';
 import { useChatSession } from '@/hooks/use-chat-session';
+import { newsIdOf, nextToSay, type Said } from '@/lib/chat/announce';
 import { approvalIn, askingReplyOf, latestReplyOf, pendingApprovals } from '@/lib/chat/changes';
 import { activityOf, workLabelOf } from '@/lib/chat/labels';
 import type { ChatSession, ChatState } from '@/lib/chat/session';
@@ -94,6 +95,17 @@ export function useLatestEnd(): string | null | undefined {
     return reply?.status === 'finished' || reply?.status === 'failed' ? `ended:${reply.id}` : null;
   };
   return useSyncExternalStore(session.subscribe, getEnd, getEnd);
+}
+
+/** What a screen reader should say now. Its id changes with each piece of news, also when the words are the same. */
+export function useNewsToSay(isQuiet: boolean): Said {
+  const session = useSession();
+  const getId = () => newsIdOf(session.getState());
+  useSyncExternalStore(session.subscribe, getId, getId);
+  const [said, setSaid] = useState<Said>({ id: undefined, words: '' });
+  const next = nextToSay(said, session.getState(), isQuiet);
+  if (next !== said) setSaid(next);
+  return next;
 }
 
 function newsOf({ messages, work, isConnectionLost }: ChatState): string | null {

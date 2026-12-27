@@ -6,9 +6,9 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { ConnectorRow, type ShownConnector } from '@/components/connections/connector-row';
+import { ErrorAction } from '@/components/error-action';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import {
   completeConnector,
@@ -216,7 +216,7 @@ export default function ConnectionsScreen() {
         <Alert
           tone="destructive"
           message={error.message}
-          action={error.canReload ? <Button title="Try again" onPress={() => void load()} /> : undefined}
+          action={<ErrorAction message={error.message} onRetry={error.canReload ? load : undefined} />}
         />
       ) : null}
       <View className="gap-3">

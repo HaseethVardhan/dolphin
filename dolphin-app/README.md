@@ -216,7 +216,10 @@ one shows, so the chat keeps its position, its draft and the reply it is followi
   looked at. Below that it lies on a card over the chat (frosted on the web), and below 768px it is a
   whole screen that follows a finger from the left. What scrolls sideways itself, such as wide code, goes
   first (`SideScroller`).
-- `src/lib/preferences.ts` keeps the choices from the settings on the device.
+- `src/lib/preferences.ts` keeps the choices from the settings on the device. Only the agreement to calls is for each user: somebody
+  else's yes is none.
+- `announcer.tsx` tells screen readers of replies and questions, on every screen, and not during a call.
+- What loads shows `Waiting`, which says so in words after four seconds. What went wrong gets its button from `ErrorAction`.
 
 To add a screen, put it in `src/app/(app)`, list it in its `_layout.tsx` and in `shell/sections.ts`.
 

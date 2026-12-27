@@ -3,13 +3,15 @@ import type { Metadata } from 'expo-router/server';
 import { useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { ErrorAction } from '@/components/error-action';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { TravelDot } from '@/components/ui/motion';
 import { Segmented } from '@/components/ui/segmented';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Text } from '@/components/ui/text';
+import { Waiting } from '@/components/ui/waiting';
+import { useOnReturn } from '@/hooks/use-on-return';
 import { deleteMemory, listMemories, type MemoryItem, type MemoryType } from '@/lib/memory/api';
 import { describeWhen } from '@/lib/memory/repeat';
 import { type Message, messageOf } from '@/lib/message';
@@ -74,6 +76,7 @@ export default function MemoryScreen() {
       return () => setError(null);
     }, [load]),
   );
+  useOnReturn(load);
 
   async function refresh() {
     setIsRefreshing(true);
@@ -107,15 +110,13 @@ export default function MemoryScreen() {
         <Alert
           tone="destructive"
           message={shownError.message}
-          action={shownError.tab ? <Button title="Try again" onPress={() => void load()} /> : undefined}
+          action={<ErrorAction message={shownError.message} onRetry={shownError.tab ? load : undefined} />}
         />
       ) : null}
 
       {items === undefined ? (
         shownError ? null : (
-          <View accessibilityLabel="Loading your memories" className="items-center">
-            <TravelDot />
-          </View>
+          <Waiting label="Loading your memories" />
         )
       ) : items.length === 0 ? (
         <View className="gap-1 rounded-[20px] border border-border bg-card p-5">

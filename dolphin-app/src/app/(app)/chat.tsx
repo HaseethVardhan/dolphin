@@ -1,21 +1,21 @@
 import { usePathname } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, useWindowDimensions, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Platform, useWindowDimensions, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Composer, type ComposerHandle } from '@/components/chat/composer';
 import { EmptyState } from '@/components/chat/empty-state';
 import { Thread, type ThreadHandle } from '@/components/chat/thread';
+import { ErrorAction } from '@/components/error-action';
 import { KeyboardDock } from '@/components/keyboard/keyboard';
 import { PageTitle } from '@/components/page-title';
 import { useStageHeight } from '@/components/shell/dolphin-stage';
 import { Alert } from '@/components/ui/alert';
-import { Button, IconButton } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/button';
 import { Fade } from '@/components/ui/fade';
 import { Appear } from '@/components/ui/motion';
-import { Text } from '@/components/ui/text';
 import { Waiting } from '@/components/ui/waiting';
 import { useShortcut } from '@/hooks/use-shortcut';
 import { latestReplyOf } from '@/lib/chat/changes';
@@ -26,14 +26,6 @@ import { useChat } from '@/providers/chat-provider';
 const ROOMY = { width: 768, height: 600 };
 const KEYBOARD_GAP = 8;
 const IS_WEB = Platform.OS === 'web';
-const ANNOUNCEMENTS = {
-  finished: 'Dolphin replied',
-  failed: 'Dolphin could not reply',
-  waiting: 'Dolphin needs your approval',
-  paused: 'Reply paused',
-  stopped: 'Reply stopped',
-  working: null,
-};
 
 export function generateMetadata(): Metadata {
   return { title: 'Chat · Dolphin', robots: { index: false } };
@@ -42,7 +34,7 @@ export function generateMetadata(): Metadata {
 export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const { isReady, loadError, messages, notice, session, ...thread } = useChat();
 
   const { state: callState, call, session: callSession } = useCall();
@@ -76,21 +68,10 @@ export default function ChatScreen() {
     },
     [session],
   );
-  /** The session is over, so nothing is left to do but this. The login shows once it is gone from here too. */
-  const signInAgain = <Button title="Sign in" variant="primary" onPress={() => void signOut()} />;
-  const latestReply = latestReplyOf(messages);
-  const replyStatus = latestReply?.status ?? null;
-  const replyId = latestReply?.id;
-  const announcement = replyStatus && ANNOUNCEMENTS[replyStatus];
+  const replyStatus = latestReplyOf(messages)?.status ?? null;
   // The chat stays there while another screen shows.
   const isShown = usePathname() === '/chat';
   useShortcut('pause', () => session.pause(), isShown && replyStatus === 'working');
-
-  useEffect(() => {
-    if (announcement) {
-      AccessibilityInfo.announceForAccessibility(announcement);
-    }
-  }, [replyId, announcement]);
 
   return (
     <View
@@ -98,12 +79,6 @@ export default function ChatScreen() {
       className="flex-1"
       style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
       <PageTitle>Chat · Dolphin</PageTitle>
-      {IS_WEB ? (
-        // Browsers have nothing like `announceForAccessibility`, only text that changes.
-        <View accessibilityLiveRegion="polite" className="sr-only">
-          <Text>{announcement}</Text>
-        </View>
-      ) : null}
       {isEmpty && user ? (
         <View className="w-full max-w-3xl flex-1 self-center">
           <EmptyState
@@ -132,9 +107,7 @@ export default function ChatScreen() {
               <Alert
                 tone="destructive"
                 message={loadError}
-                action={
-                  loadError.isSignedOut ? signInAgain : <Button title="Try again" icon="retry" onPress={session.open} />
-                }
+                action={<ErrorAction message={loadError} onRetry={session.open} />}
               />
             </View>
           ) : (
@@ -168,7 +141,7 @@ export default function ChatScreen() {
           ) : null}
           {notice ? (
             <View className="pb-3">
-              <Alert tone="destructive" message={notice} action={notice.isSignedOut ? signInAgain : undefined} />
+              <Alert tone="destructive" message={notice} action={notice.isSignedOut ? <ErrorAction message={notice} /> : undefined} />
             </View>
           ) : null}
           <Composer
