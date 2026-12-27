@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { waitUntil } from "@prisma/compute";
 
-import { classifyFailure } from "../agent-core/index.ts";
+import { AgentError, classifyFailure } from "../agent-core/index.ts";
 import type { MessageRow } from "../chat/chat-message.ts";
 import { type AttachedFile, type FileInfo, filesOf } from "./attached-file.ts";
 import { AttachmentStore } from "./attachment.store.ts";
@@ -98,6 +98,8 @@ export class AttachmentService implements BeforeApplicationShutdown {
           files.map(async (file): Promise<AttachedFile> => {
             if (file.contents) return file;
             try {
+              // Before it is read: nobody would hear when that fails, and that ends the server.
+              signal.throwIfAborted();
               return { ...file, contents: await unlessAborted(this.read(row.userId, file.id), signal) };
             } catch (error) {
               if (row === latest || signal.aborted) throw error;
@@ -132,9 +134,12 @@ export class AttachmentService implements BeforeApplicationShutdown {
     try {
       contents = await readFile(file.kind, file.bytes, this.shutdown.signal);
     } catch (error) {
-      const { message, isRetryable } = classifyFailure(error);
+      // What waits between two tries ends like this when its time is up. The next time it may be faster.
+      const isTooSlow = error instanceof Error && error.name === "AbortError";
+      const failure = isTooSlow ? new AgentError("unavailable", "It took too long") : error;
+      const { message, isRetryable } = classifyFailure(failure);
       this.logger.warn(`Could not read file ${id}: ${message}`);
-      if (isRetryable || this.shutdown.signal.aborted) throw error;
+      if (isRetryable || this.shutdown.signal.aborted) throw failure;
       contents = NOT_READ;
     }
     await this.store.saveContents(id, contents);
@@ -147,7 +152,6 @@ export class AttachmentService implements BeforeApplicationShutdown {
 
 /** The file is still read to the end, for whoever asks next. */
 function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
