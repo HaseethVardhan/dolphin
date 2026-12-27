@@ -1260,6 +1260,36 @@ describe("memory system", { timeout: 60_000 }, () => {
     assert.ok(Date.now() - startedAt < 1_000);
   });
 
+  it("keeps what repeats at the same hour when the user flies to another country", async () => {
+    const userId = randomUUID();
+    const { AuthService } = await import("../auth/auth.service.ts");
+    const auth = new AuthService({ db });
+    const arriveIn = (timezone: string) => auth.getOrCreateProfile({ id: userId, email: null }, timezone);
+    await arriveIn("Asia/Kolkata");
+    const save = (content: string, dueAt: string, repeatRule?: string) => store.saveMemory(userId, { type: "prospective", content, dueAt, repeatRule });
+    const tablet = await save("Take the tablet", "2030-06-10T08:00:00+05:30", "FREQ=DAILY");
+    const rent = await save("Pay the rent", "2030-07-01T09:00:00+05:30", "FREQ=MONTHLY");
+    const flight = await save("Leave for the airport", "2030-06-12T20:00:00+05:30");
+    const water = await save("Drink water", "2030-06-10T08:30:00+05:30", "FREQ=HOURLY");
+    const dueAt = async ({ memory }: typeof tablet) => (await statusOf(userId, memory.id))?.dueAt;
+    await arriveIn("Europe/London");
+    assert.equal(await store.getUserTimezone(userId), "Europe/London");
+    assert.equal(await dueAt(tablet), new Date("2030-06-10T08:00:00+01:00").toISOString());
+    assert.equal(await dueAt(rent), new Date("2030-07-01T09:00:00+01:00").toISOString());
+    assert.equal(await dueAt(flight), new Date("2030-06-12T20:00:00+05:30").toISOString());
+    assert.equal(await dueAt(water), new Date("2030-06-10T08:30:00+05:30").toISOString());
+    // The same clock under its old name moves nothing, nor does the way back.
+    await arriveIn("Asia/Kolkata");
+    await arriveIn("Asia/Calcutta");
+    assert.equal(await dueAt(tablet), new Date("2030-06-10T08:00:00+05:30").toISOString());
+
+    // Eight o'clock is over in Tokyo already, so it comes tomorrow.
+    const inAnHour = Math.floor(Date.now() / 1_000) * 1_000 + 60 * 60_000;
+    const soon = await save("Stretch", new Date(inAnHour).toISOString(), "FREQ=DAILY");
+    await arriveIn("Asia/Tokyo");
+    assert.equal(Date.parse((await dueAt(soon))!), inAnHour - 3.5 * 60 * 60_000 + 24 * 60 * 60_000);
+  });
+
   it("moves a monthly reminder to its new day for good", async () => {
     const userId = randomUUID();
     const { memory } = await store.saveMemory(userId, { type: "prospective", dueAt: "2030-01-01T09:00:00+05:30", repeatRule: "FREQ=MONTHLY;BYMONTHDAY=1", content: "Pay the rent" });

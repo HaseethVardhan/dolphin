@@ -32,6 +32,7 @@ import { PineconeService } from "./pinecone.service.ts";
 import { isRepeatRule, movedRule, nextOccurrence } from "./repeat-rule.ts";
 import { hasOutsideWords } from "./outside-words.ts";
 import { holdsSecret } from "./secrets.ts";
+import { lockMemories } from "./user-clock.ts";
 
 type MemoryRow = Models.public_Memory;
 type ReminderRow = Models.public_Reminder;
@@ -224,12 +225,6 @@ function notSaved({ type, content }: RememberInput, warning: string): SavedMemor
   return { memory, warning };
 }
 
-/** The chat has another one (`changeForUser`), so neither waits for the other. Take both only in that order. */
-async function lockMemories(tx: Transaction, userId: string): Promise<void> {
-  const lock = tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 1))`;
-  await tx.execute(lock.affectedCount().build());
-}
-
 /** Deleting waits for the same lock, so it is either over by now, or takes this away with the rest. */
 async function isDeletedSince(tx: Transaction, userId: string, begunAt: Date | undefined): Promise<boolean> {
   const deletion = begunAt && (await tx.orm.public.AccountDeletion.first({ userId }));
@@ -321,7 +316,7 @@ function topOf(ranked: Ranked[]): Ranked[] {
 }
 
 /** Validates an IANA timezone string, falling back to Asia/Kolkata. */
-export function sanitizeTimezone(raw: string | undefined): string {
+function sanitizeTimezone(raw: string | undefined): string {
   if (!raw || typeof raw !== "string") return "Asia/Kolkata";
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 64) return "Asia/Kolkata";
@@ -352,12 +347,6 @@ export class MemoryStore {
 
   async getUserTimezone(userId: string): Promise<string> {
     return timezoneOf(this.prisma.db, userId);
-  }
-
-  async setUserTimezone(userId: string, timezone: string): Promise<string> {
-    const safe = sanitizeTimezone(timezone);
-    await this.prisma.db.orm.public.UserProfile.where({ id: userId }).updateFirst({ timezone: safe });
-    return safe;
   }
 
   async getSummary(userId: string): Promise<ChatSummaryRow | null> {
