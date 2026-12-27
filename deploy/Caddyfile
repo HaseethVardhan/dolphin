@@ -1,0 +1,39 @@
+# The way from the internet to the server. deploy/setup.sh puts it at /etc/caddy/Caddyfile, so change it here.
+{
+	servers {
+		timeouts {
+			read_header 10s
+		}
+	}
+}
+
+api.usedolphin.app {
+	# Pages of the chat are long. Replies that are being written are left alone, because their type is not in its list.
+	encode
+
+	# A little more than the largest file. Anything else has a limit of its own, see server/src/create-app.ts.
+	request_body {
+		max_size 21MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=63072000"
+		X-Content-Type-Options nosniff
+	}
+
+	reverse_proxy 127.0.0.1:3000 {
+		# While a new version starts, requests wait for it instead of failing.
+		lb_try_duration 20s
+		# A change of this file must not end calls that go on.
+		stream_close_delay 5m
+	}
+
+	log {
+		format filter {
+			# With it somebody could finish what another user has begun.
+			request>uri query {
+				delete session_uri
+			}
+		}
+	}
+}

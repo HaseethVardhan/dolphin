@@ -7,6 +7,7 @@ export interface UserProfileResponse {
   id: string;
   email: string | null;
   timezone: string;
+  agreedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -45,6 +46,16 @@ export class AuthService {
         ...(safeTz && { timezone: safeTz }),
       },
     });
+  }
+
+  async agree(user: AuthenticatedUser): Promise<Date | null> {
+    const { UserProfile } = this.prisma.db.orm.public;
+    // The app can be here before it has asked for the profile.
+    await UserProfile.upsert({ create: { id: user.id, email: user.email }, update: {} });
+    await UserProfile.where({ id: user.id })
+      .where((profile) => profile.agreedAt.isNull())
+      .updateAndCount({ agreedAt: new Date() });
+    return (await UserProfile.first({ id: user.id }))?.agreedAt ?? null;
   }
 
   async updateTimezone(userId: string, timezone: string): Promise<{ timezone: string }> {

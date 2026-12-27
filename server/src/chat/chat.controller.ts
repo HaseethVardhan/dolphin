@@ -12,7 +12,6 @@ import {
   Query,
   Res,
   StandardSchemaValidationPipe,
-  UseFilters,
   UseGuards,
   UsePipes,
 } from "@nestjs/common";
@@ -23,7 +22,6 @@ import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
 import { toStorable } from "./chat-message.ts";
 import { ChatService } from "./chat.service.ts";
 import { REPORT_REASONS, ReportService } from "./report.service.ts";
-import { TooFastFilter } from "./too-fast.ts";
 
 const KEEP_ALIVE_MS = 15_000;
 /** The app counts the same way, and tells the user before it sends. */
@@ -62,7 +60,6 @@ const replyId = () => Param("id", { schema: idSchema });
 @Controller("chat")
 @UseGuards(SupabaseAuthGuard)
 @UsePipes(StandardSchemaValidationPipe)
-@UseFilters(TooFastFilter)
 export class ChatController {
   constructor(
     @Inject(ChatService) private readonly chat: ChatService,

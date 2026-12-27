@@ -19,9 +19,11 @@ import { AttachmentService } from "../files/attachment.service.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { toWriterInput } from "../jobs/reports.ts";
 import { Buckets } from "../gate/buckets.ts";
+import { NotSoFast } from "../gate/not-so-fast.ts";
 import { MemoryService } from "../memory/memory.service.ts";
 import { whatWasRead } from "../memory/outside-words.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
+import { watch } from "../pulse/pulse.ts";
 import {
   type AssistantMessage,
   type ChatMessage,
@@ -37,7 +39,6 @@ import { ChatStore, MAX_HISTORY_ROWS, type NewMessage } from "./chat.store.ts";
 import { CompactionService } from "./compaction.service.ts";
 import { type ReplyEvent, ReplyRun } from "./reply-run.ts";
 import { keepSaving, type ReplyOutcome, saveEnd } from "./run-lease.ts";
-import { TooFast } from "./too-fast.ts";
 
 const LOOK_FOR_ABANDONED_EVERY_MS = 5_000;
 const CHECK_OTHER_SERVER_EVERY_MS = 1_000;
@@ -80,6 +81,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   ) {}
 
   onApplicationBootstrap(): void {
+    watch("replies", () => this.runs.size);
     this.memory.beforeDeletion((userId) => this.endAll(userId));
     void this.recover();
     this.recoveryTimer = setInterval(() => void this.recover(), LOOK_FOR_ABANDONED_EVERY_MS);
@@ -212,7 +214,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   /** For what the user starts, and never for what goes on by itself. */
   private mayBegin(userId: string): void {
     const waitS = this.starts.take(userId);
-    if (waitS > 0) throw new TooFast(waitS);
+    if (waitS > 0) throw new NotSoFast(waitS);
   }
 
   /** Before everything of a user is deleted. A reply that goes on could save something after that, such as a reminder. */

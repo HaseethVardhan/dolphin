@@ -3,8 +3,6 @@ import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
-import { NestFactory } from "@nestjs/core";
-
 import { startComposio } from "../src/testing/composio-server.ts";
 import { startSignIn } from "../src/testing/sign-in.ts";
 
@@ -27,9 +25,8 @@ composio.mails.push(
     messageId, threadId, sender, subject, messageText, to: "test@gmail.com", messageTimestamp: new Date().toISOString(), labelIds: ["INBOX", "UNREAD"],
   })),
 );
-const { AppModule } = await import("../src/app.module.ts");
-const app = await NestFactory.create(AppModule, { forceCloseConnections: true });
-app.enableCors();
+const { createApp } = await import("../src/create-app.ts");
+const app = await createApp();
 app.enableShutdownHooks();
 await app.listen(port, "127.0.0.1");
 

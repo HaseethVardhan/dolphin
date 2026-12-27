@@ -2,7 +2,7 @@
 
 This repository uses **Supabase Auth** as the sole authentication provider:
 
-- **Mobile app (`dolphin-app`):** Handles email/password and Google OAuth sign-in, stores sessions in Expo SecureStore, and refreshes tokens automatically.
+- **App and website (`dolphin-app`):** Handles email/password and Google OAuth sign-in, stores sessions in Expo SecureStore on phones and in `localStorage` in browsers, and refreshes tokens automatically.
 - **Backend (`server`):** Verifies Supabase access tokens locally using `jose` and Supabase's JWKS endpoint (`${SUPABASE_URL}/auth/v1/.well-known/jwks.json`).
 - **Database (Prisma + PostgreSQL):** Stores application profiles in `user_profiles`, keyed by the Supabase Auth user UUID (`id`).
 
@@ -69,28 +69,54 @@ To test sign-up without sending email, turn **Confirm email** off for a while. N
 
 ## 6. Configure Redirect URLs in Supabase
 
-Email confirmation, password reset and Google sign-in all return to the app through these URLs. If a URL is missing, Supabase sends people to the **Site URL** instead, which on a phone is a dead page.
+Email confirmation, password reset and Google sign-in all return to Dolphin through these URLs. Below, `https://SITE` is the address of your website, such as `https://dolphin.example`.
 
 1. In Supabase, open **Authentication → URL Configuration**.
 2. Set **Site URL** to:
 
    ```text
-   dolphin://auth/callback
+   https://SITE/auth/callback
    ```
+
+   If a URL is missing from the list in the next step, Supabase sends people here instead. `dolphin://` would be a dead end on a computer. While there is no website yet, use `http://localhost:8081/auth/callback`.
 
 3. Under **Redirect URLs**, add:
 
    ```text
+   https://SITE/auth/callback*
    dolphin://auth/callback*
+   ```
+
+   Keep the `*` at the end, because the app adds an ID to each link. `dolphin://` is for the installed apps and matches `"scheme": "dolphin"` in `dolphin-app/app.json`.
+
+   Only while you develop, and never in the project that real people use, add these too. The first is for Expo Go and the second for the web version on your computer:
+
+   ```text
    exp://*.exp.direct/--/auth/callback*
    http://localhost:*/auth/callback*
    ```
 
-   Keep the `*` at the end, because the app adds an ID to each link. The `exp://` entry is for Expo Go and the `localhost` entry is for the web version. Remove both before launch.
+4. Open **Authentication → Emails → Templates**, and put these links in the place of `{{ .ConfirmationURL }}`:
 
-4. To test these links in Expo Go, start the app with `npx expo start --go --tunnel`. Supabase rejects redirects to an IP address, which is what Expo Go uses without a tunnel. Development and production builds don't need this.
+   | Template | Link |
+   | --- | --- |
+   | Confirm signup | `https://SITE/auth/callback?token_hash={{ .TokenHash }}&type=email&email={{ .Email }}` |
+   | Reset password | `https://SITE/auth/callback?token_hash={{ .TokenHash }}&type=recovery&email={{ .Email }}` |
 
-Links must be opened on the device that requested them. `dolphin://auth/callback` matches `"scheme": "dolphin"` in `dolphin-app/app.json`.
+   They work in every browser. The usual links only work in the one that asked for them, and opening one anywhere else uses it up: mail apps on phones often have a browser of their own. `email` can be left out, but with it the page says which account it is for, and takes no other. On a phone they open the website too, and whoever uses the app signs in there afterwards. Links that were sent before go on working.
+
+5. To test Google sign-in in Expo Go, start the app with `npx expo start --go --tunnel`. Supabase rejects redirects to an IP address, which is what Expo Go uses without a tunnel. Development and production builds don't need this.
+
+### Before real people sign in
+
+Look at each of these in the Supabase project that they will use:
+
+- **Authentication → Sign In / Providers:** Confirm email is on. Anonymous sign-ins are off. The server refuses them as well.
+- **Authentication → Attack Protection:** leave CAPTCHA off for now. The app cannot answer one yet, and nobody could sign in.
+- **Authentication → Rate Limits:** raise how often sessions can be renewed. It is 150 times in 5 minutes for one address, and mobile networks in India put many people behind one.
+- **Authentication → Emails → SMTP Settings:** your own mail service, see step 5 of [Enable Email + Password Authentication](#3-enable-email--password-authentication).
+- **Database → Settings:** Enforce SSL is on.
+- **Data API:** off, because nothing uses it. Whether or not it is, run [deploy/close-data-api.sql](deploy/close-data-api.sql) once.
 
 ## 7. Fill in Environment Variables
 

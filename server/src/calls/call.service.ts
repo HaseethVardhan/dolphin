@@ -39,6 +39,7 @@ import { MemoryService } from "../memory/memory.service.ts";
 import { isSummaryTask } from "../memory/memory-jobs.service.ts";
 import type { MemoryItem } from "../memory/memory.types.ts";
 import { type WhatWasRead, whatWasRead } from "../memory/outside-words.ts";
+import { watch } from "../pulse/pulse.ts";
 import { uuidOf } from "../uuid-of.ts";
 import { answersTo, describeCards, nameOf } from "./call-cards.ts";
 import { EARLIER_MESSAGES, toCallContext, toChatNote } from "./call-context.ts";
@@ -153,6 +154,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   ) {}
 
   onApplicationBootstrap(): void {
+    watch("calls", () => this.calls.size);
     this.memory.beforeDeletion((userId) => this.drop(userId));
     void this.recover();
     this.timer = setInterval(() => {

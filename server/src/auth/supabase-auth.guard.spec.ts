@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, it } from "node:test";
+import { before, describe, it } from "node:test";
 import type { ExecutionContext } from "@nestjs/common";
 import {
+  type ForbiddenException,
   InternalServerErrorException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -12,8 +13,10 @@ import {
   createLocalJWKSet,
   exportJWK,
   generateKeyPair,
+  type JWTPayload,
   SignJWT,
 } from "jose";
+import { startSignIn } from "../testing/sign-in.ts";
 import type { AuthenticatedRequest } from "./decorators/current-user.decorator.ts";
 import {
   extractBearerToken,
@@ -273,9 +276,41 @@ describe("verifySupabaseAccessToken", () => {
   });
 });
 
+describe("who counts as a user of Dolphin", () => {
+  const id = "33333333-3333-4333-8333-333333333333";
+  let verify: (claims: JWTPayload) => Promise<unknown>;
+
+  before(async () => {
+    const { publicKey, privateKey } = await generateKeyPair("ES256");
+    const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), kid: "k", alg: "ES256" }] });
+    const exp = Math.floor(Date.now() / 1000) + 300;
+    verify = async (claims) => {
+      const token = await new SignJWT({ sub: id, iss: TEST_ISSUER, aud: "authenticated", exp, ...claims })
+        .setProtectedHeader({ alg: "ES256", kid: "k" })
+        .sign(privateKey);
+      return verifySupabaseAccessToken(token, { supabaseUrl: TEST_SUPABASE_URL, jwks });
+    };
+  });
+
+  it("lets in who signed in with Supabase", async () => {
+    const claims = { role: "authenticated", is_anonymous: false, email: "a@example.com" };
+    assert.deepEqual(await verify(claims), { id, email: "a@example.com" });
+  });
+
+  for (const [who, claims] of Object.entries({
+    "an anonymous user": { is_anonymous: true, role: "authenticated" },
+    "another app that a user signed in to": { client_id: "other-app", role: "authenticated" },
+    "another role": { role: "service_role" },
+    "somebody without a proper id": { sub: "user-1" },
+    "a token that never runs out": { exp: undefined },
+  })) {
+    it(`refuses ${who}`, () => assert.rejects(verify(claims), UnauthorizedException));
+  }
+});
+
 describe("SupabaseAuthGuard", () => {
+  const guard = new SupabaseAuthGuard({ whyOf: () => null });
   it("rejects missing Authorization header with 401", async () => {
-    const guard = new SupabaseAuthGuard();
     const request: AuthenticatedRequest = { headers: {} };
 
     await assert.rejects(
@@ -289,7 +324,6 @@ describe("SupabaseAuthGuard", () => {
     delete process.env.SUPABASE_URL;
 
     try {
-      const guard = new SupabaseAuthGuard();
       const request: AuthenticatedRequest = {
         headers: { authorization: "Bearer some.token.value" },
       };
@@ -303,5 +337,39 @@ describe("SupabaseAuthGuard", () => {
         process.env.SUPABASE_URL = previousUrl;
       }
     }
+  });
+
+  it("does not ask again who it is when the gate knows", async () => {
+    const request: AuthenticatedRequest = { headers: {}, user: { id: "u", email: null } };
+    assert.equal(await guard.canActivate(createMockContext(request)), true);
+  });
+
+  it("keeps out who is blocked or deleted, although their token is good", async () => {
+    const signIn = await startSignIn();
+    const [blocked, deleted] = ["44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555"];
+    const strict = new SupabaseAuthGuard({
+      whyOf: (id) => (id === blocked ? "blocked" : id === deleted ? "deleted" : null),
+    });
+    await assert.rejects(strict.verify(await signIn.signToken(blocked)), (error: ForbiddenException) => {
+      assert.equal(error.getStatus(), 403);
+      assert.equal((error.getResponse() as { code: string }).code, "blocked");
+      return true;
+    });
+    await assert.rejects(strict.verify(await signIn.signToken(deleted)), UnauthorizedException);
+    signIn.stop();
+  });
+
+  it("still knows good tokens when Supabase has been away for longer than the keys were fresh", async (test) => {
+    const signIn = await startSignIn();
+    const id = "66666666-6666-4666-8666-666666666666";
+    const token = await signIn.signToken(id, "5h");
+    const patient = new SupabaseAuthGuard({ whyOf: () => null });
+    await patient.verify(token);
+
+    signIn.stop();
+    const realNow = Date.now;
+    test.mock.method(Date, "now", () => realNow() + 60 * 60_000);
+    assert.equal((await patient.verify(token)).id, id);
+    assert.equal((await patient.verify(token)).id, id);
   });
 });

@@ -134,6 +134,31 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     assert.equal(requests.length, 0);
   });
 
+  it("puts nobody through who was blocked, and does not let the app call again and again", async () => {
+    const { LockedOut } = await import("../auth/locked-out.ts");
+    await chat.db.orm.public.UserProfile.create({ id: userId, blockedAt: new Date() });
+    await server.app.get(LockedOut, { strict: false }).look();
+    assert.equal((await (await phone()).closed()).code, 4001);
+  });
+
+  it("keeps a place for others when one network calls and says nothing", async () => {
+    const knock = (from: string) => new WebSocket(`${server.url.replace("http", "ws")}/calls`, { headers: { "x-forwarded-for": `1.1.1.1, ${from}` } });
+    const opened = (socket: WebSocket) => new Promise<boolean>((resolve) => socket.once("open", () => resolve(true)).once("error", () => resolve(false)));
+    const silent = Array.from({ length: 50 }, () => knock("203.0.113.7"));
+    assert.ok((await Promise.all(silent.map(opened))).every(Boolean));
+
+    const [one, other] = [knock("203.0.113.7"), knock("203.0.113.8")];
+    assert.deepEqual(await Promise.all([opened(one), opened(other)]), [false, true]);
+    // Its places are free again once those are gone.
+    for (const socket of [...silent, other]) socket.terminate();
+    await eventually(async () => {
+      const again = knock("203.0.113.7");
+      const isOpen = await opened(again);
+      again.terminate();
+      return isOpen;
+    }, "a free place");
+  });
+
   it("does not say that the user is signed out when it cannot check that", async () => {
     const { SUPABASE_URL } = process.env;
     process.env.SUPABASE_URL = "http://127.0.0.1:1";

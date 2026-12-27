@@ -3,6 +3,7 @@ import type { Duplex } from "node:stream";
 
 import {
   type BeforeApplicationShutdown,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -15,6 +16,8 @@ import { z } from "zod";
 
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
 import { Buckets } from "../gate/buckets.ts";
+import { addressOf, networkOf } from "../gate/network.ts";
+import { watch } from "../pulse/pulse.ts";
 import { type Caller, CallService } from "./call.service.ts";
 import { voiceOf, voiceSchema } from "./voices.ts";
 
@@ -26,6 +29,8 @@ const SIGN_IN_MS = 8_000;
 const GOODBYE_MS = 1_000;
 /** Lines of people who have not said yet who they are. */
 const MOST_STRANGERS = 2_000;
+/** Of them, from one network. A mobile network can have thousands of users, and each is a stranger for less than a second. */
+const MOST_FROM_ONE_NETWORK = 50;
 const PING_MS = 15_000;
 /** The app takes a line without a message for longer than three of these for dead. */
 const BEAT_MS = 2_000;
@@ -63,7 +68,8 @@ export class CallGateway implements OnApplicationBootstrap, BeforeApplicationShu
   private readonly logger = new Logger(CallGateway.name);
   private readonly lines = new WebSocketServer({ noServer: true, maxPayload: MOST_BYTES, perMessageDeflate: false });
   private server: Server | null = null;
-  private strangers = 0;
+  /** How many there are of each network. */
+  private readonly strangers = new Map<string, number>();
 
   constructor(
     @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
@@ -74,6 +80,7 @@ export class CallGateway implements OnApplicationBootstrap, BeforeApplicationShu
   onApplicationBootstrap(): void {
     this.server = this.host.httpAdapter.getHttpServer() as Server;
     this.server.on("upgrade", this.onUpgrade);
+    watch("lines", () => this.lines.clients.size);
   }
 
   beforeApplicationShutdown(): void {
@@ -83,23 +90,32 @@ export class CallGateway implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   private readonly onUpgrade = (request: IncomingMessage, connection: Duplex, head: Buffer): void => {
-    const refusal = request.url?.split("?")[0] !== PATH ? "404 Not Found" : this.strangers >= MOST_STRANGERS ? "503 Service Unavailable" : null;
+    const network = networkOf(addressOf(request));
+    const refusal = request.url?.split("?")[0] !== PATH ? "404 Not Found" : this.areTooMany(network) ? "503 Service Unavailable" : null;
     if (refusal) {
       // Nobody else listens any more, and an error that nobody hears ends the server.
       connection.on("error", () => connection.destroy());
       connection.end(`HTTP/1.1 ${refusal}\r\nConnection: close\r\n\r\n`);
       return;
     }
-    this.lines.handleUpgrade(request, connection, head, (socket) => this.answer(socket));
+    this.lines.handleUpgrade(request, connection, head, (socket) => this.answer(socket, network));
   };
 
-  private answer(socket: WebSocket): void {
+  private areTooMany(network: string): boolean {
+    const all = [...this.strangers.values()].reduce((sum, count) => sum + count, 0);
+    return all >= MOST_STRANGERS || (this.strangers.get(network) ?? 0) >= MOST_FROM_ONE_NETWORK;
+  }
+
+  private answer(socket: WebSocket, network: string): void {
     socket.on("error", (error) => this.logger.warn(`A line broke: ${error.message}`));
-    this.strangers += 1;
+    this.strangers.set(network, (this.strangers.get(network) ?? 0) + 1);
     let isStranger = true;
     const noLongerStrange = () => {
-      if (isStranger) this.strangers -= 1;
+      if (!isStranger) return;
       isStranger = false;
+      const left = (this.strangers.get(network) ?? 1) - 1;
+      if (left > 0) this.strangers.set(network, left);
+      else this.strangers.delete(network);
     };
     const timeout = setTimeout(() => signOut(socket, "No sign-in"), SIGN_IN_MS);
     socket.once("message", (data, isBinary) => {
@@ -149,7 +165,7 @@ export class CallGateway implements OnApplicationBootstrap, BeforeApplicationShu
       if (message.type === "report") this.logger.log(`The microphone of call ${start.data.callId}: ${JSON.stringify(message).slice(0, LONGEST_REPORT)}`);
     });
     const user = await this.guard.verify(start.data.token).catch((error: unknown) => {
-      if (error instanceof UnauthorizedException) return null;
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) return null;
       // Nobody can tell right now, so the app calls again.
       throw error;
     });

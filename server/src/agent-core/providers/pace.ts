@@ -123,3 +123,8 @@ function rankOf(turn: Waiting, now: number): number {
 function isOverdue({ priority, since }: Waiting, now: number): boolean {
   return now - since >= RULES[priority].patienceMs;
 }
+
+/** How often this server has asked the model in the last minute. */
+export function inLastMinute(): number {
+  return asked.filter(({ at }) => at > Date.now() - MINUTE_MS).length;
+}
