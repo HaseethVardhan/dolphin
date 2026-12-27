@@ -25,6 +25,8 @@ export type Saved = "saved" | "lost" | "waiting";
 export interface CallProgress {
   said: ModelMessage[];
   seconds: number;
+  /** Set once Dolphin has looked into another app of the user, so that nothing of it goes into memory. */
+  sourceConnectionId: string | null;
 }
 
 /**
@@ -75,8 +77,8 @@ export class CallStore {
    * until no reply is being written, because only the latest message can be an open one. `mayAdd` is asked
    * while nobody else can change the chat: once the user has deleted everything, the call must not come back.
    */
-  save({ userId, id, runId }: CallKey, { said, seconds }: CallProgress, mayAdd: () => boolean): Promise<Saved> {
-    const values = { ...toColumns({ steps: said }), callSeconds: Math.round(seconds), leaseExpiresAt: leaseEnd() };
+  save({ userId, id, runId }: CallKey, { said, seconds, sourceConnectionId }: CallProgress, mayAdd: () => boolean): Promise<Saved> {
+    const values = { ...toColumns({ steps: said }), callSeconds: Math.round(seconds), sourceConnectionId, leaseExpiresAt: leaseEnd() };
     return changeForUser(this.prisma, userId, async (tx) => {
       const { ChatMessage } = tx.orm.public;
       if ((await ChatMessage.where({ id, userId, runId }).updateAndCount(values)) > 0) return "saved";

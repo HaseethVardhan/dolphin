@@ -31,7 +31,14 @@ export class MemoryService {
   /** Loads the always-loaded memory context for the system prompt and builds per-reply tool access. */
   async prepareReplyContext(
     userId: string,
-    options: { previousUserMessage?: string; currentUserMessageId?: string; saidAt?: Date; replyId?: string } = {},
+    options: {
+      previousUserMessage?: string;
+      currentUserMessageId?: string;
+      saidAt?: Date;
+      replyId?: string;
+      /** Whether Dolphin has looked into another app for this answer. Otherwise it goes by the whole reply, and a call is one. */
+      hasUsedApps?: () => boolean;
+    } = {},
   ): Promise<{ timeZone: string; memoryContext: string; memoryAccess: MemoryAccess }> {
     let timeZone = "Asia/Kolkata";
     let memoryContext = "";
@@ -123,10 +130,11 @@ export class MemoryService {
     userId: string,
     input: RememberToolInput,
     sourceMessageIds: string[],
-    { replyId, saidAt }: { replyId?: string; saidAt?: Date },
+    { replyId, saidAt, hasUsedApps }: { replyId?: string; saidAt?: Date; hasUsedApps?: () => boolean },
   ): Promise<Record<string, unknown>> {
     // Whoever writes a mail could otherwise give Dolphin a rule for good. A reminder of a bill is fine.
-    if (input.type !== "prospective" && replyId && (await this.store.hasUsedConnection(userId, replyId))) {
+    const hasUsed = async () => (hasUsedApps ? hasUsedApps() : replyId !== undefined && (await this.store.hasUsedConnection(userId, replyId)));
+    if (input.type !== "prospective" && (await hasUsed())) {
       throw new Error(
         "Not saved. Only a reminder can be saved while you look at mails. When the user asked for it, ask them to say it once more by itself.",
       );

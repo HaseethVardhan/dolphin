@@ -120,7 +120,7 @@ step ── a tool that changes something ──> reply is "waiting", and its ru
 - **Always approved is kept on the connection** (`always_approved`), so it is gone when the user disconnects or connects another account. `audit_log` has when it was turned on and off.
 - **A reminder does not wait for an answer.** It comes after the question, and the reply goes to the end of the chat once it is decided.
 - When nobody has the chat open, the phones of the user are told that Dolphin needs their approval, and not for what.
-- On a call Dolphin has no tools of other apps, so it asks for nothing there.
+- **A voice call asks in the same way**, but it goes on while the user decides. What it wants goes into the chat as a reply that holds nothing else (`putForward`, and `onCall` in the approval). See [Voice calls](#voice-calls).
 
 ## Chat
 
@@ -237,7 +237,7 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 
 ## Voice calls
 
-The app opens a WebSocket to `/calls` and streams the microphone. Dolphin greets the user, listens, answers, and can be cut off at any moment. It has the memory and the tools of the chat, and two more: `sendToChat` and `endCall`.
+The app opens a WebSocket to `/calls` and streams the microphone. Dolphin greets the user, listens, answers, and can be cut off at any moment. It has the memory of the chat, the tools of connected apps that people ask for on the phone, and `sendToChat`, `dropCard` and `endCall`.
 
 ```
 app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saaras:v4 hears
@@ -257,6 +257,22 @@ app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saara
 - **Dolphin speaks English until the user does not.** `languageToSpeak` looks at the last words of the user, and at what they asked for ("talk to me in Hindi"), and the model is told which language to use. When they go from Hindi to English, that is said again right after their last words (`askForEnglish`), or it goes on in Hindi. It is not there otherwise, because with it more tool calls go wrong.
 - **The user chooses the voice** (`voices.ts`, Ishita at first) and its pace, and can change both during the call. The model knows if it speaks as a man or a woman, because Hindi verbs show it.
 - **Dolphin talks as a friend would.** `CALLER` in `instructions.ts` says how. Two things the model does anyway are caught in code: sentences of a helpdesk ("What else can I do for you?") are not spoken, and a reply that only promises to do something, or says it is done when it is not, is asked once to do it (`promise.ts`).
+- **Dolphin works in the user's apps on a call.** It looks things up itself. Whatever changes something it never does itself: that would be lost when the user cuts in, or be done twice.
+
+  ```
+  send_mail on a call ──> prepare ──> a "waiting" reply in the chat ──> the card in the call, and in the chat after it
+                            │                    └── tap ──> the reply does it, without the model
+                            └── "It's on your screen"             └── bringAnswers ──> Dolphin says what came of it
+  ```
+
+  - That it is on the screen is said by `conversation.ts` and not by the model, so it cannot say "sent" instead.
+  - What the user always approves is done at once, by a reply of its own, and told in the same way.
+  - A changed mail to the same people about the same takes the place of the one on the screen (`purposeOf`), and so does an event with the same name on the same day. When in doubt there are two cards, so that nothing goes away unseen. As in the chat, nothing is done before all of them are answered. "Never mind" is `dropCard`, which is a Decline.
+  - Whoever cuts in may be saying no, so what has not reached the screen by then, or has not begun, is not done. Whoever hangs up still gets it.
+  - A yes to one change in a document covers no other on a call, which can last an hour.
+  - How everything that the call has asked for stands is in the instructions of each answer (`describeCards`), read from the database. So "did you send it?" has a true answer. A claim that is not true is caught by `promise.ts`.
+  - Only some tools of each app are there (`LOOKING_ON_A_CALL` and `CHANGING_ON_A_CALL` in `tools/index.ts`), because with 200 of them the model is slower and picks the wrong one more often. For the rest Dolphin sends the user to the chat.
+  - A call that looked into an app is not learned from, as a reply that did is not. What the user asks to have remembered is.
 - **A call has the same memory as the chat.** It is read again before each answer, so what is saved, moved or forgotten in the call counts at once. A reminder that comes during the call is said aloud as well as written into the chat. Once the summary is there, `onReplyFinished` has the jobs learn from what was said, as after a reply.
 - **The app hears that a call is over within 3 seconds**, so that its microphone goes off. When the chat cannot take the call yet, because a reply is being written, `ended` says `isSaved: false`, and the line stays open until it is there. The app then looks at the chat.
 - **When the user deletes everything, their call ends first** (`beforeDeletion` in `memory.service.ts`), and nothing of it is saved after that. Anything else that writes about a user in the background has to check in the same transaction that its messages are still there, as summaries and episodes do.

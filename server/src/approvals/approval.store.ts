@@ -1,13 +1,21 @@
+import { randomUUID } from "node:crypto";
+
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 
-import type { ToolOutput } from "../agent-core/index.ts";
-import type { MessageRow } from "../chat/chat-message.ts";
-import { closeWaiting, latestMessage } from "../chat/chat.store.ts";
+import type { ToolCall, ToolOutput } from "../agent-core/index.ts";
+import { type MessageRow, progressOf } from "../chat/chat-message.ts";
+import { closeWaiting, latestMessage, stopReply } from "../chat/chat.store.ts";
 import { leaseEnd, type RunKey, toStored } from "../chat/run-lease.ts";
 import { allowAlways } from "../connectors/connection.service.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { changeForUser } from "../prisma/user-lock.ts";
-import { type Approval, approvalsOf, type Decision, decided, isPending } from "./approval.ts";
+import { type Approval, approvalsOf, type Decision, decided, isOfCall, isPending, superseded } from "./approval.ts";
+
+/** Something that a voice call wants to do, and what the user is asked about it, or has agreed to for good. */
+export interface Wanted {
+  call: ToolCall;
+  approval: Approval;
+}
 
 /**
  * What the user was asked and what they said, on the reply that asked. Everything here waits for the lock of the
@@ -49,6 +57,72 @@ export class ApprovalStore {
     });
   }
 
+  /**
+   * Puts what a voice call wants to do into the chat, as a reply that holds nothing else. What the user has to agree to
+   * waits there, together with what this or an earlier call has asked before, because there is one waiting reply at most.
+   * What they allow for good is a reply of its own that goes on as `runId`, and is given back. `closed` is what the chat
+   * itself had asked, and what is over now, as when the user writes something else. Null while a reply is being written,
+   * because only the latest message can be an open one. `mayAdd` is asked while nobody else can change the chat.
+   */
+  putForward(userId: string, wanted: Wanted[], runId: string, mayAdd: () => boolean): Promise<{ agreed: MessageRow | null; closed: Approval[] } | null> {
+    return changeForUser(this.prisma, userId, async (tx) => {
+      const { ChatMessage } = tx.orm.public;
+      if (!mayAdd()) throw new Error("The user does not want it any more, so nothing was done.");
+      const latest = await latestMessage(tx, userId);
+      if (latest?.status === "working") return null;
+      if (latest?.status === "paused") await stopReply(tx, latest);
+
+      const asked = wanted.filter(({ approval }) => isPending(approval));
+      const closed: Approval[] = [];
+      if (asked.length > 0) {
+        let before: MessageRow | null = null;
+        for (const reply of await ChatMessage.where({ userId, status: "waiting" }).all()) {
+          const approvals = approvalsOf(reply);
+          if (isOfCall(approvals) && approvals.some(isPending)) {
+            before = reply;
+            continue;
+          }
+          closed.push(...approvals.filter(isPending));
+          await closeWaiting(tx, reply);
+        }
+        const held = superseded(before ? approvalsOf(before) : [], asked.map(({ approval }) => approval));
+        const values = { ...toMessage(asked, before), approvals: toStored([...held, ...asked.map(({ approval }) => approval)]) };
+        if (before) await ChatMessage.where({ id: before.id }).updateAndCount(values);
+        else await ChatMessage.create({ id: randomUUID(), userId, role: "assistant", status: "waiting", ...values });
+      }
+
+      const agreed = wanted.filter(({ approval }) => !isPending(approval));
+      if (agreed.length === 0) return { agreed: null, closed };
+      return {
+        closed,
+        agreed: await ChatMessage.create({
+          id: randomUUID(),
+          userId,
+          role: "assistant",
+          status: "working",
+          ...toMessage(agreed, null),
+          approvals: toStored(agreed.map(({ approval }) => approval)),
+          runId,
+          leaseExpiresAt: leaseEnd(),
+        }),
+      };
+    });
+  }
+
+  /**
+   * The replies that hold what a voice call has asked for, oldest first. `since` is when it began. One of them can be from
+   * an earlier call, whose question was still open.
+   */
+  async ofCall(userId: string, callId: string, since: Date): Promise<Pick<MessageRow, "id" | "status" | "approvals" | "updatedAt">[]> {
+    const replies = await this.prisma.db.orm.public.ChatMessage.where({ userId, role: "assistant" })
+      .where((m) => m.updatedAt.gte(since))
+      .where((m) => m.approvals.isNotNull())
+      .select("id", "status", "approvals", "updatedAt")
+      .orderBy((m) => m.position.asc())
+      .all();
+    return replies.filter((reply) => isOfCall(approvalsOf(reply), callId));
+  }
+
   /** Notes that it is about to be done. False when the run lost the reply, and then it must not be. */
   start(userId: string, { id: replyId, runId }: RunKey, id: string): Promise<boolean> {
     return this.change(userId, { id: replyId, runId, status: "working" }, id, (approval) =>
@@ -82,4 +156,15 @@ export class ApprovalStore {
       return (await orm.public.ChatMessage.where({ id: reply.id }).updateAndCount({ approvals })) > 0;
     });
   }
+}
+
+/** All calls stand in one message, because the user is asked about those of the last step. It has content of the apps in it. */
+function toMessage(wanted: Wanted[], before: MessageRow | null) {
+  const [step] = before ? progressOf(before).steps : [];
+  const earlier = step?.role === "assistant" && typeof step.content !== "string" ? step.content : [];
+  const calls = wanted.map(({ call }) => ({ type: "tool-call" as const, toolCallId: call.callId, toolName: call.tool, input: call.input }));
+  return {
+    steps: toStored([{ role: "assistant", content: [...earlier, ...calls] }]),
+    sourceConnectionId: wanted[0]?.approval.connectionId ?? null,
+  };
 }

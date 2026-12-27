@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { CHANGING_ON_A_CALL, LOOKING_ON_A_CALL } from "../agent-core/index.ts";
 import { cardOf, questionOf, targetOf, whenOf } from "./cards.ts";
 import { ACTIONS, actionOf, isAction, toolsThatAsk } from "./policy.ts";
 
@@ -22,6 +23,11 @@ describe("what Dolphin asks about", () => {
         assert.doesNotMatch(questionOf({ tool, input }, action), /May Dolphin/, tool);
       }
     }
+  });
+
+  it("asks on a call for all that changes something there, and for nothing else", () => {
+    for (const tool of CHANGING_ON_A_CALL) assert.ok(actionOf(tool, {}), tool);
+    for (const tool of LOOKING_ON_A_CALL) assert.equal(actionOf(tool, {}), null, tool);
   });
 
   it("knows what is more than it looks", () => {

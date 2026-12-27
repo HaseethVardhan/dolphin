@@ -48,6 +48,15 @@ export interface Approval {
   target: string | null;
   /** Who the user saw that a mail goes to. */
   recipients: string[];
+  /** Only for what Dolphin wants to do on a voice call. */
+  onCall?: {
+    /** The message of the call. */
+    id: string;
+    /** What it is for, so that a changed one takes the place of the one before it. See `purposeOf`. */
+    purpose: string;
+  };
+  /** The user had said yes to it, and went on with something else before it was done. */
+  wasApproved?: boolean;
   /** Asked about although the user allows this kind of thing for good. */
   isException: boolean;
   /** `cancelled`: the user went on with something else. */
@@ -164,7 +173,7 @@ export function closed(steps: ModelMessage[], approvals: Approval[]): ModelMessa
 export function cancelled(approvals: Approval[]): Approval[] {
   const decidedAt = new Date().toISOString();
   return approvals.map((approval) => {
-    if (approval.status === "approved" && approval.startedAt === null) return { ...approval, status: "cancelled", decidedAt };
+    if (approval.status === "approved" && approval.startedAt === null) return { ...approval, status: "cancelled", wasApproved: true, decidedAt };
     if (approval.status !== "pending") return approval;
     return { ...approval, status: isPending(approval) ? "cancelled" : "expired", decidedAt };
   });
@@ -189,6 +198,37 @@ export function decided(approvals: Approval[], id: string, decision: Decision): 
 /** The same for a call that asks for exactly the same. */
 export function keyOf(input: unknown): string {
   return createHash("sha256").update(JSON.stringify(input) ?? "").digest("base64url");
+}
+
+/** Whether a reply only holds what a voice call asked for. Dolphin goes on with it on the line, and not in the chat. */
+export function isOfCall(approvals: Approval[], callId?: string): boolean {
+  return approvals.some(({ onCall }) => onCall !== undefined && (callId === undefined || onCall.id === callId));
+}
+
+/**
+ * The same for something and for the same with a change in it: a mail to the same people about the same, or an event with
+ * that name on that day. When in doubt they are two things, because one more card can be seen and one that is gone cannot.
+ */
+export function purposeOf({ tool, input }: ToolCall, recipients: string[]): string {
+  const { threadId, messageId, eventId, subject, summary, startDatetime, startDate } = (input ?? {}) as Record<string, unknown>;
+  const day = String(startDatetime ?? startDate ?? "").slice(0, 10);
+  const name = String(subject ?? summary ?? "").trim().toLowerCase();
+  const about = [...recipients.map((address) => address.toLowerCase()).sort(), eventId, threadId ?? messageId, name, day].filter(Boolean);
+  return JSON.stringify([tool, ...(about.length > 0 ? about : [keyOf(input)])]);
+}
+
+/** Nothing of it has begun: the user has not answered, or has said yes while something beside it still waits. */
+export function isOnHold(approval: Approval): boolean {
+  return isPending(approval) || (approval.status === "approved" && approval.startedAt === null && approval.output === null);
+}
+
+/** A changed one takes the place of the one before it, also when the user has said yes to that already. */
+export function superseded(approvals: Approval[], by: Approval[]): Approval[] {
+  const purposes = new Set(by.map(({ onCall }) => onCall?.purpose));
+  const decidedAt = new Date().toISOString();
+  return approvals.map((approval) =>
+    isOnHold(approval) && purposes.has(approval.onCall?.purpose) ? { ...approval, status: "cancelled", decidedAt } : approval,
+  );
 }
 
 /** What this reply has asked about already, in the same words. */

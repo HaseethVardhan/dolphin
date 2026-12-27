@@ -30,8 +30,9 @@ import {
   CARRY_OUT_MS,
   isPending,
   keyOf,
+  purposeOf,
 } from "./approval.ts";
-import { ApprovalStore } from "./approval.store.ts";
+import { ApprovalStore, type Wanted } from "./approval.store.ts";
 import { cardOf, targetOf } from "./cards.ts";
 import { type Action, actionOf } from "./policy.ts";
 
@@ -44,6 +45,9 @@ export interface AskingRun extends RunKey {
   progress: ReplyProgress;
   approvals: Approval[];
 }
+
+/** What was agreed to and done so far decides what has to be asked. */
+type Asking = Pick<AskingRun, "userId" | "progress" | "approvals">;
 
 /**
  * Stands between Dolphin and the apps of the user. Reading is free. Whatever changes something is asked about
@@ -64,7 +68,7 @@ export class ApprovalService {
   ) {}
 
   /** Whether the user has to agree to a call first. When that cannot be found out, they do. */
-  async isNeeded(run: AskingRun, call: ToolCall, plugins: Plugins): Promise<boolean> {
+  async isNeeded(run: Asking, call: ToolCall, plugins: Plugins): Promise<boolean> {
     const action = actionOf(call.tool, call.input);
     if (!action) return false;
     try {
@@ -97,6 +101,39 @@ export class ApprovalService {
     run.approvals = [...run.approvals, ...asked];
     run.progress = { ...run.progress, steps: withOutputs(run.progress.steps, outputs) };
     return run.approvals.some(isPending);
+  }
+
+  /**
+   * The same for a voice call, which goes on while the user decides. Gives what to put into the chat (`putForward`), and
+   * for each call whether it is asked about, agreed to for good, or why it cannot be done. `before` is all that the call
+   * has asked for so far. What is on its way already, in the same words, is not put there again.
+   */
+  async prepare({ userId, before }: { userId: string; before: Approval[] }, onCallId: string, calls: ToolCall[], plugins: Plugins, timeZone?: string) {
+    // A call can last an hour, so a yes to one change in a document covers no other.
+    const run: Asking = { userId, approvals: [], progress: { steps: [], text: "" } };
+    const wanted: Wanted[] = [];
+    const results: ("asked" | "agreed" | ToolOutput)[] = [];
+    for (const call of calls) {
+      const same = askedBefore([...before, ...wanted.map(({ approval }) => approval)], call);
+      if (same && (isPending(same) || (same.status === "approved" && same.output === null))) {
+        results.push(isPending(same) ? "asked" : "agreed");
+        continue;
+      }
+      // The model gives every call the same id now and then, and these end up in one step.
+      const own = { ...call, callId: randomUUID(), step: 0 };
+      const question = await this.questionFor(run, own, plugins, timeZone);
+      if ("type" in question) {
+        results.push(question);
+        continue;
+      }
+      const onCall = { id: onCallId, purpose: purposeOf(call, question.recipients) };
+      const isAsked = await this.isNeeded(run, call, plugins);
+      const isAlways = !isAsked && question.isException;
+      const agreed = { status: "approved" as const, isAlways, isException: false, decidedAt: question.askedAt };
+      wanted.push({ call: own, approval: { ...question, onCall, ...(!isAsked && agreed) } });
+      results.push(isAsked ? "asked" : "agreed");
+    }
+    return { wanted, results };
   }
 
   /**
@@ -146,7 +183,7 @@ export class ApprovalService {
     return (preview?.strangers.length ?? 0) > 0;
   }
 
-  private async questionFor(run: AskingRun, call: OpenCall, plugins: Plugins, timeZone?: string): Promise<Approval | ToolOutput> {
+  private async questionFor(run: Pick<Asking, "userId">, call: OpenCall, plugins: Plugins, timeZone?: string): Promise<Approval | ToolOutput> {
     const { tool, input, callId, step } = call;
     const action = actionOf(tool, input);
     const connection = action && (await this.connections.find(run.userId, action.app));
@@ -248,7 +285,7 @@ function answerFromBefore(before: Approval | undefined): ToolOutput | null {
  * Editing a document takes many small steps, and the user agreed to edit this one, or to make it. That holds until
  * the reply is over. Deleting data is asked about by itself.
  */
-function isCovered({ approvals, progress }: AskingRun, { input }: ToolCall, { app, id }: Action): boolean {
+function isCovered({ approvals, progress }: Asking, { input }: ToolCall, { app, id }: Action): boolean {
   if ((app !== "google_docs" && app !== "google_sheets") || id !== "edit") return false;
   const target = targetOf(input);
   if (!target) return false;

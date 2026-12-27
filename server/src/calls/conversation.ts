@@ -22,6 +22,12 @@ export type CallState = "listening" | "thinking" | "speaking";
 /** `goodbye`: Dolphin hung up because the user said so. */
 export type EndReason = "goodbye" | "silence" | "trouble";
 
+/**
+ * What Dolphin does and says. `asked`: something that it wants to do went to the user's screen, or is done right away
+ * because they allow it for good. What came of it is told later.
+ */
+export type Thought = AgentEvent | { type: "asked"; isAgreed: boolean };
+
 /** The app at the other end of the line. */
 export interface Phone {
   show: (state: CallState) => void;
@@ -40,7 +46,7 @@ export interface Parts {
   openEars: (onHeard: (heard: Heard) => void, onLost: (why: string) => void) => Ears;
   openMouth: (voice: Voice, onSound: (sound: Buffer) => void, onSaid: () => void, onLost: (why: string) => void) => Mouth;
   /** Writes what Dolphin says next. */
-  think: (said: ModelMessage[], style: SpeakingStyle, signal: AbortSignal) => AsyncIterable<AgentEvent>;
+  think: (said: ModelMessage[], style: SpeakingStyle, signal: AbortSignal) => AsyncIterable<Thought>;
   /** Something is under way that the user may be waiting for without a word. */
   isBusy: () => boolean;
   /** `said` has changed. */
@@ -389,6 +395,13 @@ export class Conversation {
     for await (const event of this.parts.think([...this.said], this.style(), signal)) {
       if (signal.aborted) return;
       if (event.type === "failed") return this.fail(turn, event.failure.message);
+      if (event.type === "asked") {
+        sayWhatIsWhole(true);
+        // Not left to the model, which would now and then say that it is done.
+        if (!event.isAgreed) this.say(turn, lineFor("onScreen", this.language));
+        else if (!turn.words) this.say(turn, lineFor("onIt", this.language));
+        continue;
+      }
       // A finished step takes its text along.
       if (event.type === "step") sayWhatIsWhole(true);
       turn.progress = advance(turn.progress, event);

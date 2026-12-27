@@ -11,9 +11,9 @@ import {
 import { waitUntil } from "@prisma/compute";
 
 import { classifyFailure, estimateTokens, isNearlyFull, openCalls, runAgent } from "../agent-core/index.ts";
-import { type Approval, approvalsOf, type Decision } from "../approvals/approval.ts";
+import { type Approval, approvalsOf, type Decision, isOfCall } from "../approvals/approval.ts";
 import { ApprovalService } from "../approvals/approval.service.ts";
-import { ApprovalStore } from "../approvals/approval.store.ts";
+import { ApprovalStore, type Wanted } from "../approvals/approval.store.ts";
 import { PluginService } from "../connectors/plugin.service.ts";
 import { AttachmentService } from "../files/attachment.service.ts";
 import { JobService } from "../jobs/job.service.ts";
@@ -123,6 +123,21 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       const row = await this.decisions.decide(userId, id, approvalId, decision, runId);
       await this.stopLostRuns(userId);
       return this.startIfOurs(row, runId);
+    });
+  }
+
+  /**
+   * Puts what Dolphin wants to do on a voice call in front of the user, and does at once what they allow for good.
+   * Gives what the chat had asked and is over now. Null while a reply is being written, and then it can be tried again.
+   */
+  putForward(userId: string, wanted: Wanted[], mayAdd: () => boolean): Promise<{ closed: Approval[] } | null> {
+    return this.change(userId, async () => {
+      const runId = randomUUID();
+      const put = await this.decisions.putForward(userId, wanted, runId, mayAdd);
+      if (!put) return null;
+      await this.stopLostRuns(userId);
+      if (put.agreed) await this.startIfOurs(put.agreed, runId);
+      return { closed: put.closed };
     });
   }
 
@@ -253,6 +268,11 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
         if (openCalls(run.progress.steps).length > 0) {
           if (await this.approvals.ask(run, plugins, timeZone)) outcome = { status: "waiting" };
           continue;
+        }
+        // The call that asked for it hears what came of it, and says so.
+        if (isOfCall(run.approvals)) {
+          outcome = { status: "finished" };
+          break;
         }
         const events = runAgent({
           history,

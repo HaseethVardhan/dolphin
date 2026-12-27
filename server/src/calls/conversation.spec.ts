@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import type { ModelMessage } from "ai";
 
 import type { AgentEvent, SpeakingStyle } from "../agent-core/index.ts";
-import { Conversation, type EndReason } from "./conversation.ts";
+import { Conversation, type EndReason, type Thought } from "./conversation.ts";
 import type { Heard } from "./sarvam.ts";
 
 /** One second of sound for each sentence, in the format of the voice. */
@@ -17,7 +17,7 @@ const VOICE = { speaker: "shubh", isWoman: false, pace: 1 };
  * The voice and the ears of Sarvam, the model and the app, all played by the test. Dolphin begins with the
  * first of its replies, unless `said` is empty, because then it says hello.
  */
-function call({ replies = [] as AgentEvent[][], isBusy = false, said = [{ role: "user", content: "Hi" }], sound = SECOND, toolMs = 0 }: { replies?: AgentEvent[][]; isBusy?: boolean; said?: ModelMessage[]; sound?: Buffer; toolMs?: number } = {}) {
+function call({ replies = [] as Thought[][], isBusy = false, said = [{ role: "user", content: "Hi" }], sound = SECOND, toolMs = 0 }: { replies?: Thought[][]; isBusy?: boolean; said?: ModelMessage[]; sound?: Buffer; toolMs?: number } = {}) {
   const log: string[] = [];
   const asked: ModelMessage[][] = [];
   const styles: SpeakingStyle[] = [];
@@ -172,6 +172,34 @@ describe("Conversation", () => {
     await pass(2_500);
     assert.deepEqual(log.filter((line) => line.startsWith("says")), ["says Done, it is in your chat."]);
     assert.equal(last(conversation.said), "Done, it is in your chat.");
+  });
+
+  it("says itself that something is on the screen, in the language of the call", async () => {
+    const wants = (words: string, isAgreed: boolean): Thought[] => [
+      { type: "text", text: words },
+      { type: "step", messages: [{ role: "assistant", content: words }], usage },
+      { type: "asked", isAgreed },
+    ];
+    const { conversation, log, hear } = call({ replies: [wants("Writing it now.", false), wants("", false), wants("", true), wants("Sending it.", true)] });
+    const spoken = () => log.filter((entry) => entry.startsWith("says "));
+    conversation.start();
+    await pass(3_500);
+    assert.equal(spoken()[0], "says Writing it now.");
+    assert.match(spoken()[1] ?? "", /screen/);
+    assert.match(String(last(conversation.said)), /^Writing it now\. .*approve/);
+    log.length = 0;
+    hear(...say("ரவிக்கும் அனுப்பு"));
+    await pass(3_500);
+    assert.match(spoken().join(), /\p{Script=Tamil}.*screen/u);
+    log.length = 0;
+    // What they allow for good is only on its way, and is not said twice.
+    hear(...say("And tell Priya."));
+    await pass(3_500);
+    assert.deepEqual(spoken(), ["says Okay, on it."]);
+    log.length = 0;
+    hear(...say("And Meera."));
+    await pass(3_500);
+    assert.deepEqual(spoken(), ["says Sending it."]);
   });
 
   it("goes quiet when the user taps", async () => {

@@ -12,23 +12,43 @@ import { waitUntil } from "@prisma/compute";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
 
-import { advance, type ReplyProgress, runAgent, type SpeakingStyle } from "../agent-core/index.ts";
+import {
+  advance,
+  isHidden,
+  openCalls,
+  type Plugins,
+  type ReplyProgress,
+  runAgent,
+  type SpeakingStyle,
+  type ToolOutput,
+  WAITING_FOR_APPROVAL,
+  withOutputs,
+} from "../agent-core/index.ts";
+import { type Approval, approvalsOf, isOnHold, isPending } from "../approvals/approval.ts";
+import { ApprovalService } from "../approvals/approval.service.ts";
+import { ApprovalStore, type Wanted } from "../approvals/approval.store.ts";
+import { actionOf } from "../approvals/policy.ts";
 import { type MessageRow, progressOf } from "../chat/chat-message.ts";
+import { ChatService } from "../chat/chat.service.ts";
 import { ChatStore } from "../chat/chat.store.ts";
 import { saveEnd } from "../chat/run-lease.ts";
+import { PluginService } from "../connectors/plugin.service.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { lastTextOf } from "../jobs/reports.ts";
 import { MemoryService } from "../memory/memory.service.ts";
 import type { MemoryItem } from "../memory/memory.types.ts";
 import { uuidOf } from "../uuid-of.ts";
+import { answersTo, describeCards, nameOf } from "./call-cards.ts";
 import { EARLIER_MESSAGES, toCallContext, toChatNote } from "./call-context.ts";
 import { type CallKey, CallStore, type Saved } from "./call.store.ts";
-import { Conversation, type EndReason, type Phone } from "./conversation.ts";
+import { Conversation, type EndReason, type Phone, type Thought } from "./conversation.ts";
 import { isWordsOfUser, transcriptOf } from "./transcript.ts";
 import { canSpeak, openEars, openMouth } from "./sarvam.ts";
 import type { Voice } from "./voices.ts";
 
 const TICK_MS = 3_000;
+/** The user has just tapped, and waits to hear that it is done. */
+const LOOK_AT_CARDS_EVERY_MS = 700;
 const LOOK_FOR_ABANDONED_EVERY_MS = 10_000;
 /** A tunnel, or a lift. The line stays open for the user until then. */
 const COMES_BACK_WITHIN_MS = 20_000;
@@ -84,6 +104,13 @@ interface LiveCall extends CallKey {
   /** Since when the user can type in the chat while they talk. */
   readonly calledAt: Date;
   timer: NodeJS.Timeout | undefined;
+  /** Something that this call has asked for is not decided or done yet. */
+  hasCards: boolean;
+  /** How often something was asked for, to notice that it happened while we looked. */
+  cardsPut: number;
+  cardTimer: NodeJS.Timeout | undefined;
+  /** An app that Dolphin has looked into. See `CallProgress`. */
+  sourceConnectionId: string | null;
   release: () => void;
   /** Once it is, it only goes away when the user deletes it. */
   isInChat: boolean;
@@ -112,6 +139,10 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(ChatStore) private readonly chat: ChatStore,
     @Inject(JobService) private readonly jobs: JobService,
     @Inject(MemoryService) private readonly memory: MemoryService,
+    @Inject(ChatService) private readonly replies: ChatService,
+    @Inject(PluginService) private readonly plugins: PluginService,
+    @Inject(ApprovalService) private readonly approvals: ApprovalService,
+    @Inject(ApprovalStore) private readonly cards: ApprovalStore,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -256,7 +287,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
         openEars,
         openMouth,
         think: (said, style, signal) => this.think(call, said, style, signal),
-        isBusy: () => call.isBusy,
+        isBusy: () => call.isBusy || call.hasCards,
         onChange: () => void this.save(call).catch((error: unknown) => this.warn(call, error)),
         onOver: (reason) => void this.end(call, reason),
         warn: (problem) => this.warn(call, problem),
@@ -281,6 +312,11 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
       known: new Set(),
       calledAt: row?.createdAt ?? new Date(),
       timer: setInterval(() => void this.tick(call), TICK_MS),
+      // One that a lost server put there may still wait.
+      hasCards: row !== null,
+      cardsPut: 0,
+      cardTimer: setInterval(() => void this.bringAnswers(call), LOOK_AT_CARDS_EVERY_MS),
+      sourceConnectionId: row?.sourceConnectionId ?? null,
       release,
       isInChat: row !== null,
       isDeleted: false,
@@ -288,10 +324,11 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     return call;
   }
 
-  private async *think(call: LiveCall, said: ModelMessage[], style: SpeakingStyle, signal: AbortSignal) {
+  private async *think(call: LiveCall, said: ModelMessage[], style: SpeakingStyle, signal: AbortSignal): AsyncGenerator<Thought> {
     const { userId } = call;
+    let hasUsedApps = false;
     // All of it anew each time, because something may have been saved or forgotten since. A call goes on without it.
-    const [before, typed, memory] = await Promise.all([
+    const [before, typed, memory, connected, cards] = await Promise.all([
       this.store.chatBefore(userId, call.calledAt, EARLIER_MESSAGES).catch(() => ({ summary: null, rows: [] })),
       this.store.chatSince(userId, call.id, call.calledAt).catch(() => []),
       // It leaves out when it was said, which is now.
@@ -299,45 +336,183 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
         currentUserMessageId: call.id,
         replyId: call.id,
         previousUserMessage: said.filter(isWordsOfUser).map(({ content }) => String(content)).at(-2),
+        hasUsedApps: () => hasUsedApps,
       }),
+      this.plugins.connectedTo(userId).catch(() => ({})),
+      this.cardsOf(call).catch(() => []),
     ]);
     const note = toChatNote(typed, call.known);
     const context = toCallContext(before.summary, before.rows.filter(({ id }) => id !== call.id));
     const history = [...context, ...(note ? [note] : []), ...said];
-    let jobsBeforeStep = call.jobs;
-    const events = runAgent({
-      role: "caller",
-      history,
-      style,
-      userId,
-      ...memory,
+    const plugins = this.plugins.open(connected, {
+      requestId: call.id,
+      timeZone: memory.timeZone,
+      userMessages: [
+        ...[...before.rows, ...typed].filter(({ role }) => role === "user").map(({ text }) => text),
+        ...said.filter(isWordsOfUser).map(({ content }) => String(content)),
+      ],
+      lastReply: transcriptOf(said).split("\n").filter((line) => line.startsWith("Dolphin: ")).at(-1),
+      approvedRecipients: [...before.rows, ...typed]
+        .flatMap(approvalsOf)
+        .flatMap(({ status, recipients }) => (status === "approved" ? recipients : [])),
       signal,
-      limits: LIMITS,
-      desk: () => {
-        const desk = this.jobs.deskFor(call, call.jobs);
-        return {
-          ...desk,
-          start: async (jobs) => {
-            // Longer work belongs to a message of the chat, and a call is one only once it is saved.
-            await this.putInChat(call);
-            await desk.start(jobs);
-            // Counted at once: when the user cuts in now, what they ask for next is something new.
-            call.jobs += jobs.length;
-            call.isBusy = true;
-          },
-        };
-      },
-      line: {
-        sendToChat: (text) => this.sendToChat(call, text),
-        endCall: () => call.conversation.hangUp(),
+      onUse: async (connectionId) => {
+        hasUsedApps = true;
+        call.sourceConnectionId = connectionId;
       },
     });
-    for await (const event of events) {
-      // A step that is tried again finds what it has started already.
-      if (event.type === "retrying") call.jobs = jobsBeforeStep;
-      if (event.type === "step") jobsBeforeStep = call.jobs;
-      yield event;
+
+    // Whoever cuts in may be saying no. Whoever hangs up still wants what they have asked for.
+    let isWithdrawn = false;
+    signal.addEventListener("abort", () => (isWithdrawn = this.calls.get(userId) === call), { once: true });
+
+    let progress: ReplyProgress = { steps: [], text: "" };
+    let jobsBeforeStep = call.jobs;
+    // Once around for each time that it wants to do something, and has more to say than that.
+    while (true) {
+      const events = runAgent({
+        role: "caller",
+        history,
+        progress,
+        style,
+        userId,
+        ...memory,
+        ...plugins,
+        // It never changes anything here: that would be lost when the user cuts in, or be done twice.
+        needsApproval: async ({ tool, input }) => actionOf(tool, input) !== null,
+        signal,
+        limits: LIMITS,
+        desk: () => {
+          const desk = this.jobs.deskFor(call, call.jobs);
+          return {
+            ...desk,
+            describe: async () => [await desk.describe(), describeCards(await this.cardsOf(call).catch(() => cards))].filter(Boolean).join(" "),
+            start: async (jobs) => {
+              // Longer work belongs to a message of the chat, and a call is one only once it is saved.
+              await this.putInChat(call);
+              await desk.start(jobs);
+              // Counted at once: when the user cuts in now, what they ask for next is something new.
+              call.jobs += jobs.length;
+              call.isBusy = true;
+            },
+          };
+        },
+        line: {
+          sendToChat: (text) => this.sendToChat(call, text),
+          endCall: () => call.conversation.hangUp(),
+          dropCard: (id) => this.dropCards(call, id),
+          cards: outcomeOf(cards),
+        },
+      });
+      let isAsking = false;
+      for await (const event of events) {
+        // A step that is tried again finds what it has started already.
+        if (event.type === "retrying") call.jobs = jobsBeforeStep;
+        if (event.type === "step") jobsBeforeStep = call.jobs;
+        if (event.type === "waiting") continue;
+        if (event.type !== "step" || openCalls(event.messages).length === 0) {
+          progress = advance(progress, event);
+          yield event;
+          continue;
+        }
+        if (isWithdrawn) return;
+        // Only now, with a result for each call: whoever cuts in would leave one without, and the model cannot read that.
+        const put = await this.putOnScreen(call, event.messages, { plugins, timeZone: memory.timeZone, isWithdrawn: () => isWithdrawn });
+        const step = { ...event, messages: put.messages };
+        progress = advance(progress, step);
+        // First, because after a goodbye nothing more is heard than the step.
+        if (put.asked) yield put.asked;
+        yield step;
+        if (put.asked) return;
+        isAsking = true;
+      }
+      if (!isAsking) return;
     }
+  }
+
+  /**
+   * Puts what Dolphin wants to do in the user's apps on their screen, and gives the step with a result for each call.
+   * `asked` when there is nothing else in the step that it has to speak of.
+   */
+  private async putOnScreen(
+    call: LiveCall,
+    step: ModelMessage[],
+    { plugins, timeZone, isWithdrawn }: { plugins: Plugins; timeZone: string; isWithdrawn: () => boolean },
+  ): Promise<{ messages: ModelMessage[]; asked: Extract<Thought, { type: "asked" }> | null }> {
+    const calls = openCalls(step);
+    let results: ("asked" | "agreed" | ToolOutput)[];
+    let replaced: string[] = [];
+    let closed: string[] = [];
+    try {
+      const before = (await this.cardsOf(call)).flatMap(approvalsOf);
+      const prepared = await this.approvals.prepare({ userId: call.userId, before }, call.id, calls, plugins, timeZone);
+      const { wanted } = prepared;
+      results = prepared.results;
+      const purposes = new Set(wanted.map(({ approval }) => approval.onCall?.purpose));
+      replaced = before.filter((one) => isOnHold(one) && purposes.has(one.onCall?.purpose)).map(nameOf);
+      if (wanted.length > 0) closed = (await this.putForward(call, wanted, isWithdrawn)).map(nameOf);
+    } catch (error) {
+      this.warn(call, error);
+      results = calls.map(() => ({ type: "error-text", value: NOT_PUT }));
+    }
+    const onScreen = { ...ON_SCREEN, ...(replaced.length > 0 && { tookThePlaceOf: replaced }), ...(closed.length > 0 && { tookOffTheirScreen: closed }) };
+    const outputs = calls.map((one, index) => {
+      const result = results[index] ?? "asked";
+      const output: ToolOutput = typeof result === "string" ? { type: "json", value: result === "agreed" ? UNDER_WAY : onScreen } : result;
+      return { call: one, output };
+    });
+    const messages = withOutputs(step, outputs);
+    // What went wrong, what it has looked up in the same step, and what is off the screen now is still to be said.
+    const hasMore =
+      closed.length > 0 ||
+      results.some((result) => typeof result !== "string") ||
+      messages.some(
+        ({ role, content }) =>
+          role === "tool" &&
+          content.some((part) => part.type === "tool-result" && !isHidden(part.toolName) && !calls.some(({ callId }) => callId === part.toolCallId)),
+      );
+    return { messages, asked: hasMore ? null : { type: "asked", isAgreed: results.every((result) => result === "agreed") } };
+  }
+
+  /** Gives what the chat had asked, and what is off the screen now. */
+  private async putForward(call: LiveCall, wanted: Wanted[], isWithdrawn: () => boolean): Promise<Approval[]> {
+    // As with longer work, so that the chat has the call before what came of it.
+    await this.putInChat(call);
+    const mayAdd = () => !call.isDeleted && !isWithdrawn();
+    for (let attempt = 1; attempt <= CHAT_TRIES && mayAdd(); attempt += 1) {
+      const put = await this.replies.putForward(call.userId, wanted, mayAdd);
+      if (put) {
+        call.cardsPut += 1;
+        call.hasCards = true;
+        call.caller?.onChatChange();
+        return put.closed;
+      }
+      await delay(CHAT_AGAIN_MS);
+    }
+    throw new Error("Nothing was put on the screen: the chat is busy, or the user went on with something else");
+  }
+
+  private cardsOf(call: LiveCall) {
+    return this.cards.ofCall(call.userId, call.id, call.calledAt);
+  }
+
+  /** The user said on the line that they do not want it, which is the same as a tap on Decline. */
+  private async dropCards(call: LiveCall, id?: string): Promise<string[]> {
+    const dropped: string[] = [];
+    for (const reply of await this.cardsOf(call)) {
+      for (const approval of approvalsOf(reply)) {
+        if (!isPending(approval) || (id && approval.id !== id)) continue;
+        const after = await this.replies.decide(call.userId, reply.id, approval.id, "decline");
+        const now = after.role === "assistant" && after.approvals?.find((one) => one.id === approval.id);
+        // A tap on Approve can have come first.
+        if (!now || now.status !== "declined") continue;
+        // They have just said it, so it is not brought up again.
+        call.known.add(approval.id);
+        dropped.push(`[${approval.id}] ${nameOf(approval)}`);
+      }
+    }
+    if (dropped.length > 0) call.caller?.onChatChange();
+    return dropped;
   }
 
   private async sendToChat(call: LiveCall, text: string): Promise<void> {
@@ -421,6 +596,36 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     call.isBusy = open.length > 0;
   }
 
+  /** Tells the user what came of the things that they have approved or declined on their screen. */
+  private async bringAnswers(call: LiveCall): Promise<void> {
+    if (!call.hasCards || this.calls.get(call.userId) !== call) return;
+    const { cardsPut } = call;
+    try {
+      let isOpen = false;
+      for (const reply of await this.cardsOf(call)) {
+        const approvals = approvalsOf(reply);
+        if (reply.status === "working" || (reply.status === "waiting" && approvals.some(isPending))) {
+          isOpen = true;
+          continue;
+        }
+        // In one go: the user has answered them one after the other, and nothing is done before the last.
+        // What they said no to on the line is in what `dropCard` gave, with its id, also when another server had this call then.
+        const said = JSON.stringify(call.conversation.said);
+        const news = approvals.filter(({ id }) => !call.known.has(id) && !said.includes(`[${id}]`));
+        if (news.length === 0) continue;
+        for (const { id } of news) call.known.add(id);
+        call.caller?.onChatChange();
+        const event = answersTo(news);
+        // The server that had this call before may have said it already.
+        const isKnown = reply.updatedAt < call.newsSince || call.conversation.said.some(({ content }) => content === event);
+        if (event && !isKnown) call.conversation.tell({ event });
+      }
+      if (call.cardsPut === cardsPut) call.hasCards = isOpen;
+    } catch (error) {
+      this.warn(call, error);
+    }
+  }
+
   /** Says a reminder aloud that has just come into the chat, because the user is on the line and may not see it. */
   private async bringReminders(call: LiveCall): Promise<void> {
     for (const item of await this.memory.remindedSince(call.userId, call.newsSince)) {
@@ -435,7 +640,8 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   /** A call in which the user said nothing leaves no trace. */
   private async save(call: LiveCall): Promise<Saved> {
     if (!hasWords(call)) return "saved";
-    const progress = { said: call.conversation.said, seconds: this.secondsOf(call) };
+    const { sourceConnectionId } = call;
+    const progress = { said: call.conversation.said, seconds: this.secondsOf(call), sourceConnectionId };
     const saved = await this.store.save(call, progress, () => !call.isInChat && !call.isDeleted);
     if (saved === "saved") call.isInChat = true;
     return saved;
@@ -444,6 +650,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   private forget(call: LiveCall): void {
     if (this.calls.get(call.userId) === call) this.calls.delete(call.userId);
     clearInterval(call.timer);
+    clearInterval(call.cardTimer);
     call.conversation.close();
     call.release();
   }
@@ -462,6 +669,12 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     await Promise.race([saving, delay(TELLS_WITHIN_MS, undefined, { ref: false })]);
     call.caller?.onEnd(reason, seconds, isSaved);
     if (!isSaved) void saving.then(() => call.caller?.onSaved());
+    // Their phone may be in their pocket, and nothing is done before they answer.
+    if (!call.caller && call.hasCards) void this.remindOfCards(call).catch((error: unknown) => this.warn(call, error));
+  }
+
+  private async remindOfCards(call: LiveCall): Promise<void> {
+    await this.approvals.notify(call.userId, (await this.cardsOf(call)).flatMap(approvalsOf));
   }
 
   private async saveEndOf(call: LiveCall, seconds: number): Promise<void> {
@@ -518,6 +731,22 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   private warn(call: LiveCall, problem: unknown): void {
     this.logger.warn(`Call ${call.id}: ${String(problem)}`);
   }
+}
+
+/** What the model is told of a call that waits for the user. The words that they hear are ours (`asked`). */
+const ON_SCREEN = {
+  status: WAITING_FOR_APPROVAL,
+  note: "It is on their screen, and not done. It is done when they tap Approve, and a note in brackets tells you so.",
+};
+const UNDER_WAY = { status: "under_way", note: "It is being done right now. A note in brackets tells you how it went." };
+const NOT_PUT = "The chat is busy, so nothing was put on their screen and nothing was done. Tell them, and try again when they ask.";
+
+function outcomeOf(cards: { approvals: unknown }[]): { isWaiting: boolean; isDone: boolean } {
+  const approvals = cards.flatMap(approvalsOf);
+  return {
+    isWaiting: approvals.some((approval) => isPending(approval) || (approval.status === "approved" && approval.output === null)),
+    isDone: approvals.some(({ output }) => output !== null && !output.type.startsWith("error")),
+  };
 }
 
 function hasWords({ conversation }: LiveCall): boolean {

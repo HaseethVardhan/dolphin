@@ -1,4 +1,7 @@
 /** Everything about words that are heard or said, and nothing about sound. */
+import { NAMES_ON_A_CALL } from "../agent-core/index.ts";
+
+const TOOL_NAMES = new RegExp(String.raw`[[(<*_\x60]*\b(?:${NAMES_ON_A_CALL.join("|")})\b[\])>*_\x60]*(?:\([^)]*\))?`, "gu");
 
 /** After these a person usually goes on, so the end of what they said is not the end of their turn. */
 const UNFINISHED =
@@ -80,7 +83,7 @@ export function toSpeech(text: string): string {
   return text
     .replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))*\)/gu, "$1")
     .replace(/https?:\/\/\S+/gu, "")
-    .replace(/[[(<*_`]*\b(?:endCall|sendToChat|startWork|stopWork|searchWeb|readWebPages|search_memory|update_reminder)\b[\])>*_`]*(?:\([^)]*\))?/gu, "")
+    .replace(TOOL_NAMES, "")
     .replace(/^\s*(?:#{1,6}|[-*•]|\d+[.)])\s+/gmu, "")
     .replace(/[*_`~|<>[\]{}]+/gu, " ")
     .replace(/\p{Extended_Pictographic}|\u{FE0F}|\u{200D}|[\u{1F3FB}-\u{1F3FF}]/gu, "")
@@ -121,6 +124,23 @@ const LINES = {
   almostThere: {
     "hi-IN": ["बस, हो ही गया।", "थोड़ा सा और।"],
     "en-IN": ["Almost there.", "Still looking, one moment."],
+  },
+  onScreen: {
+    "hi-IN": ["तुम्हारी screen पर है। एक बार देखकर approve कर दो।", "Screen पर देखो, सब ठीक हो तो approve दबा दो।"],
+    "bn-IN": ["তোমার screen-এ আছে। একবার দেখে approve করে দাও।"],
+    "ta-IN": ["உங்க screen-ல இருக்கு. பார்த்துட்டு approve பண்ணுங்க."],
+    "te-IN": ["మీ screen మీద ఉంది. ఒకసారి చూసి approve చేయండి."],
+    "mr-IN": ["तुझ्या screen वर आहे. एकदा बघून approve कर."],
+    "gu-IN": ["તમારી screen પર છે. એક વાર જોઈને approve કરી દો."],
+    "kn-IN": ["ನಿಮ್ಮ screen ಮೇಲೆ ಇದೆ. ಒಮ್ಮೆ ನೋಡಿ approve ಮಾಡಿ."],
+    "ml-IN": ["നിങ്ങളുടെ screen-ൽ ഉണ്ട്. ഒന്ന് നോക്കി approve ചെയ്യൂ."],
+    "pa-IN": ["ਤੁਹਾਡੀ screen ਤੇ ਹੈ। ਇੱਕ ਵਾਰ ਵੇਖ ਕੇ approve ਕਰ ਦਿਓ।"],
+    "od-IN": ["ଆପଣଙ୍କ screen ରେ ଅଛି। ଥରେ ଦେଖି approve କରନ୍ତୁ।"],
+    "en-IN": ["It's on your screen. Have a look, and tap approve.", "Have a look at your screen, and approve it if it's right."],
+  },
+  onIt: {
+    "hi-IN": ["ठीक है, अभी हो जाएगा।"],
+    "en-IN": ["Okay, on it."],
   },
   trouble: {
     "hi-IN": ["Sorry, line थोड़ी अटक गई। फिर से बोलो?"],
