@@ -1,6 +1,6 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { type ReactNode, useCallback, useEffect } from 'react';
-import { AccessibilityInfo, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Linking, useWindowDimensions, View } from 'react-native';
 
 import { CallApproval } from '@/components/call/call-approval';
 import { useCallClock } from '@/components/call/call-clock';
@@ -12,6 +12,7 @@ import type { IconName } from '@/components/ui/icon-paths';
 import { Press, Swap, TravelDot } from '@/components/ui/motion';
 import { cn, FOCUS_RING, HOVER } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
+import { onVisible } from '@/lib/call/on-visible';
 import type { CallState } from '@/lib/call/session';
 import { useCall } from '@/providers/call-provider';
 
@@ -22,6 +23,11 @@ const APPROVAL_WIDTH = 368;
 const ASKING = {
   title: 'Talk with Dolphin',
   text: 'Your voice goes to Dolphin and to Sarvam AI, which turns it into words. Dolphin remembers what you talked about, but keeps no recording.',
+};
+
+const DEAF = {
+  title: 'Dolphin cannot hear you',
+  text: 'Nothing comes from the microphone. Check that it is on, and that no other app is using it.',
 };
 
 /** What the label under Dolphin becomes, or null while there is nothing about a call. */
@@ -40,18 +46,18 @@ export function CallPill() {
   const { state, isAsking, isTuning, session, agree, dismiss, card } = useCall();
   const { width } = useWindowDimensions();
   const isOn = state !== null && state.phase !== 'ended';
-  const news = isAsking
-    ? ASKING.title
-    : (state?.problem?.title ?? (state?.phase === 'reconnecting' ? 'Reconnecting' : null));
 
   useEffect(() => {
     if (!isOn) return;
-    activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
-    return () => void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
+    const stayAwake = () => void activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
+    stayAwake();
+    // A browser lets the screen go dark again once the user has looked at something else.
+    const stop = onVisible(stayAwake);
+    return () => {
+      stop();
+      void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
+    };
   }, [isOn]);
-  useEffect(() => {
-    if (news) AccessibilityInfo.announceForAccessibility(news);
-  }, [news]);
 
   if (isAsking) {
     return (
@@ -63,16 +69,21 @@ export function CallPill() {
   }
   if (!state) return null;
   if (state.problem) {
+    const { title, advice, next } = state.problem;
     return (
-      <Card title={state.problem.title} text={state.problem.advice}>
+      <Card title={title} text={advice}>
         <Button title="Close" variant="ghost" onPress={dismiss} />
-        <Button title="Call again" variant="primary" onPress={session.start} />
+        {next === 'settings' ? (
+          <Button title="Open settings" variant="primary" onPress={() => void Linking.openSettings()} />
+        ) : next ? null : (
+          <Button title="Call again" variant="primary" onPress={session.start} />
+        )}
       </Card>
     );
   }
   if (!isOn) {
     return (
-      <View className="h-[34px] justify-center px-4">
+      <View className="min-h-[34px] justify-center px-4">
         <Text variant="status">Call ended</Text>
       </View>
     );
@@ -85,7 +96,22 @@ export function CallPill() {
       </View>
     );
   }
-  if (!isTuning) return <Live state={state} />;
+  if (!isTuning) {
+    return (
+      <View>
+        <Live state={state} />
+        {state.isDeaf && !state.isMuted ? (
+          <Card {...DEAF}>
+            <Button title="Try again" variant="primary" onPress={() => void session.listenAgain()} />
+          </Card>
+        ) : state.takesTurns ? (
+          <Text variant="note" tone="soft" className="px-4 pb-2.5 text-center">
+            Tap Dolphin to cut in
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
   return (
     <View style={{ width: Math.min(CARD_WIDTH, width - 24) }}>
       <Live state={state} />
@@ -109,7 +135,7 @@ function Live({ state: { phase, isMuted, startedAt } }: { state: CallState }) {
     <View
       accessibilityLabel="Voice call with Dolphin"
       role="group"
-      className="h-[46px] flex-row items-center gap-1.5 pl-4 pr-[5px]">
+      className="min-h-[46px] flex-row items-center gap-1.5 pl-4 pr-[5px]">
       <View className="w-[18px] items-center">
         {isWaiting || phase === 'thinking' ? (
           <TravelDot />
@@ -117,7 +143,7 @@ function Live({ state: { phase, isMuted, startedAt } }: { state: CallState }) {
           <VoiceBars getLevel={getLevel} className={phase === 'speaking' ? 'bg-foreground' : 'bg-control'} />
         )}
       </View>
-      <Text variant="label" className="mr-1 min-w-[42px] grow tabular-nums">
+      <Text variant="label" maxFontSizeMultiplier={1.4} className="mr-1 min-w-[42px] grow tabular-nums">
         {phase === 'connecting' ? 'Calling' : phase === 'reconnecting' ? 'Reconnecting' : clock}
       </Text>
       <Control
@@ -178,8 +204,12 @@ function Control({ icon, label, surface, tone, isOn, onPress }: ControlProps) {
 function Card({ title, text, children }: { title: string; text?: string; children: ReactNode }) {
   const { width } = useWindowDimensions();
 
+  useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(title);
+  }, [title]);
+
   return (
-    // Browsers read it out when it appears. The announcement above is only for phones.
+    // Browsers read it out when it appears. The announcement is only for phones.
     <View
       accessibilityLabel={title}
       role="alert"

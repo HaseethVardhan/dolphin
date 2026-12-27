@@ -22,12 +22,9 @@ const LEAST_HEIGHT = 96;
 /** What Dolphin asks for during a call, or what came of it, right under the controls of the call. */
 export function CallApproval({ card }: { card: CallCard }) {
   return (
-    <View>
-      <View className="mx-3.5 h-px bg-border" />
-      <FadeIn key={`${card.is} ${card.approval.id}`}>
-        {card.is === 'asking' ? <Asking {...card} /> : <Decided approval={card.approval} />}
-      </FadeIn>
-    </View>
+    <FadeIn key={`${card.is} ${card.approval.id}`}>
+      {card.is === 'asking' ? <Asking {...card} /> : <Decided approval={card.approval} />}
+    </FadeIn>
   );
 }
 
@@ -72,7 +69,7 @@ function Decided({ approval }: { approval: Approval }) {
         : ({ icon: 'minus', tone: 'text-control' } as const);
 
   return (
-    <View role="status" aria-label={what} className="h-11 flex-row items-center gap-2 px-4">
+    <View role="status" aria-label={what} className="min-h-11 flex-row items-center gap-2 px-4">
       <View className="w-[18px] items-center">
         <Swap id={state}>
           {outcome === 'running' ? <TravelDot /> : <Icon name={mark.icon} size={16} className={mark.tone} />}

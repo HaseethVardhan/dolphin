@@ -77,7 +77,7 @@ export function VoiceList() {
                       className={id === picked ? 'text-primary-foreground' : 'text-soft-foreground'}
                     />
                   </View>
-                  <Text variant="title" className="w-[72px]">
+                  <Text variant="title" className="min-w-[72px]">
                     {name}
                   </Text>
                   <Text variant="small" tone="soft" className="flex-1">
@@ -121,7 +121,7 @@ export function VoiceChips() {
                   {...pressOnSpace(() => setPreference('voice', id))}
                   className={cn('flex-1 rounded-full', FOCUS_RING)}
                   surfaceClassName={cn(
-                    'h-9 items-center justify-center rounded-full',
+                    'min-h-9 items-center justify-center rounded-full py-1.5',
                     id === picked ? 'bg-primary' : 'bg-muted web:hover:bg-accent',
                     HOVER,
                   )}>

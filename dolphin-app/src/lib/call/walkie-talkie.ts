@@ -54,15 +54,22 @@ export function createWalkieTalkie(
     else listenSoon(BREATH_MS);
   };
 
+  const play = (sound: ArrayBuffer) => {
+    if (isClosed || sound.byteLength === 0) return;
+    waiting.push(new Uint8Array(sound));
+    if (isSpeaking) return;
+    clearTimeout(timer);
+    if (size() >= MOST_GATHERED) void speak();
+    else timer = setTimeout(() => void speak(), GATHER_MS);
+  };
+
   return {
-    play: (sound) => {
-      if (isClosed || sound.byteLength === 0) return;
-      waiting.push(new Uint8Array(sound));
-      if (isSpeaking) return;
-      clearTimeout(timer);
-      if (size() >= MOST_GATHERED) void speak();
-      else timer = setTimeout(() => void speak(), GATHER_MS);
-    },
+    takesTurns: true,
+    settings: { device: 'expoGo', rate: null, cancelsEcho: false, suppressesNoise: null, controlsGain: null },
+    play,
+    // Two sounds at once are too much for it.
+    chime: play,
+    listenAgain: () => radio.listen(),
     hold: () => {
       isHeld = true;
     },
