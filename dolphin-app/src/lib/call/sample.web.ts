@@ -8,3 +8,8 @@ export async function playSample(source: number): Promise<void> {
   playing = new Audio(Asset.fromModule(source).uri);
   await playing.play();
 }
+
+/** For a call, which would hear it. */
+export function stopSample(): void {
+  playing?.pause();
+}

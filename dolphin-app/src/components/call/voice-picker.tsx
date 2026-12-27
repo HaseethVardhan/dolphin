@@ -2,11 +2,12 @@ import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { Icon } from '@/components/ui/icon';
 import { Press } from '@/components/ui/motion';
+import { pressOnSpace } from '@/components/ui/press-on-space';
 import { Segmented } from '@/components/ui/segmented';
 import { cn, FOCUS_RING, FOCUS_RING_INSET, HOVER } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 import { playSample } from '@/lib/call/sample';
-import { PACES, VOICES } from '@/lib/call/voices';
+import { PACES, type VoiceId, VOICES } from '@/lib/call/voices';
 import { setPreference, usePreference } from '@/lib/preferences';
 import { useCall } from '@/providers/call-provider';
 
@@ -36,6 +37,12 @@ export function VoiceList() {
   const { state } = useCall();
   const isOnCall = state !== null && state.phase !== 'ended';
 
+  function pick(id: VoiceId, sample: number) {
+    setPreference('voice', id);
+    // On a call Dolphin itself says how it sounds now.
+    if (!isOnCall) playSample(sample).catch(console.warn);
+  }
+
   return (
     <View className="gap-4">
       <View aria-label="Dolphin’s voice" role="radiogroup" className="gap-4">
@@ -52,11 +59,8 @@ export function VoiceList() {
                   accessibilityLabel={`${name}. ${about}`}
                   accessibilityRole="radio"
                   aria-checked={id === picked}
-                  onPress={() => {
-                    setPreference('voice', id);
-                    // On a call Dolphin itself says how it sounds now.
-                    if (!isOnCall) playSample(sample).catch(console.warn);
-                  }}
+                  onPress={() => pick(id, sample)}
+                  {...pressOnSpace(() => pick(id, sample))}
                   className={cn(
                     'min-h-11 flex-row items-center gap-3 rounded-xl px-2 py-1.5 active:bg-accent web:hover:bg-accent',
                     FOCUS_RING_INSET,
@@ -114,6 +118,7 @@ export function VoiceChips() {
                   accessibilityRole="radio"
                   aria-checked={id === picked}
                   onPress={() => setPreference('voice', id)}
+                  {...pressOnSpace(() => setPreference('voice', id))}
                   className={cn('flex-1 rounded-full', FOCUS_RING)}
                   surfaceClassName={cn(
                     'h-9 items-center justify-center rounded-full',
