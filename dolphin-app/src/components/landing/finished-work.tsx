@@ -48,17 +48,16 @@ export function FinishedWork() {
       className="mx-auto grid w-full max-w-6xl grid-cols-1 scroll-mt-16 gap-x-20 px-5 pb-24 pt-20 sm:pt-28 lg:pt-44 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:pb-32">
       <div className="lg:order-last">
         <SectionHeading lines={['This is what', 'comes back.']}>
-          Four real tasks, given to Dolphin on 26 December 2026. The replies are its own, cut shorter to
-          fit.
+          Four tasks across your apps and languages. Ask once, and the work comes back finished.
         </SectionHeading>
         <div
           ref={tabsRef}
           role="tablist"
-          aria-label="Finished tasks"
+          aria-label="Example tasks"
           aria-orientation="vertical"
           onKeyDown={handleKeyDown}
           className="mt-10 border-t border-border lg:mt-14">
-          {FINISHED_TASKS.map(({ id, label, seconds }, at) => (
+          {FINISHED_TASKS.map(({ id, label, language, seconds }, at) => (
             <button
               key={id}
               id={`tab-${id}`}
@@ -68,14 +67,29 @@ export function FinishedWork() {
               aria-controls="finished-task"
               tabIndex={at === index ? 0 : -1}
               onClick={() => setIndex(at)}
-              className="task-tab flex h-14 w-full cursor-pointer items-center justify-between gap-6 border-b border-border text-left text-[18px] font-medium tracking-[-0.015em] text-soft-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground aria-selected:text-foreground">
-              {label}
-              <span className="text-[14px] font-normal tabular-nums tracking-normal text-soft-foreground">
+              className="task-tab flex min-h-14 w-full cursor-pointer items-center justify-between gap-4 border-b border-border py-3 text-left text-[17px]/[22px] font-medium tracking-[-0.015em] text-soft-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-foreground aria-selected:text-foreground sm:gap-6 sm:text-[18px]/[24px]">
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span>{label}</span>
+                <span className="text-[13px]/[18px] font-normal tracking-normal text-soft-foreground">
+                  {language}
+                </span>
+              </span>
+              <span className="shrink-0 whitespace-nowrap text-[14px] font-normal tabular-nums tracking-normal text-soft-foreground">
                 {seconds} seconds
               </span>
             </button>
           ))}
         </div>
+        <p className="mt-4 text-[14px]/[22px] text-soft-foreground">
+          Just a few examples — plus Marathi, Tamil, Gujarati, Kannada, Malayalam, Punjabi and Odia
+          across{' '}
+          <a
+            href="#words"
+            className="underline decoration-border-strong underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
+            ten Indian languages and English
+          </a>
+          .
+        </p>
       </div>
       <div ref={stageRef} className="relative isolate mt-20 sm:mt-28 lg:mt-1.5">
         {isSeen ? (

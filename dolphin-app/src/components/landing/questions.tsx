@@ -28,11 +28,6 @@ const QUESTIONS = [
       'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. You can delete all of it in Settings. To answer you, recent messages are sent to the AI model that writes the reply. When it searches the web, the search words go to a search service.',
   },
   {
-    question: 'Are the examples on this page real?',
-    answer:
-      'Yes. Dolphin did each of them on 26 and 27 December 2026, and we only cut its words shorter. The ones at the top were done in accounts that we made for testing, so nobody’s mail is shown.',
-  },
-  {
     question: 'Can it be wrong?',
     answer:
       'Yes. It is an AI, and it can make mistakes, so check anything that matters. You can always ask it to try again.',

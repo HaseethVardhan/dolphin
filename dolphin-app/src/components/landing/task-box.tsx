@@ -6,8 +6,13 @@ import { Icon } from '@/components/ui/icon';
 import { cn } from '@/components/ui/styles';
 import { keepFirstTask } from '@/lib/first-task';
 
+interface TaskBoxProps {
+  className?: string;
+  placeholder?: string;
+}
+
 /** Takes the first task before there is an account. It waits in the message box of the chat. */
-export function TaskBox({ className }: { className?: string }) {
+export function TaskBox({ className, placeholder = 'What do you need done?' }: TaskBoxProps) {
   const router = useRouter();
   const { isSignedIn, href } = useStart();
   const [task, setTask] = useState('');
@@ -31,7 +36,7 @@ export function TaskBox({ className }: { className?: string }) {
           autoComplete="off"
           enterKeyHint="go"
           maxLength={2000}
-          placeholder="What do you need done?"
+          placeholder={placeholder}
           className="h-11 min-w-0 flex-1 bg-transparent text-[17px] text-foreground outline-none placeholder:text-muted-foreground"
         />
         <button

@@ -108,7 +108,7 @@ function Chat({ example }: { example: Example }) {
         </div>
       </div>
       {isDone ? (
-        <div className="deliver absolute -left-7 top-[326px] w-[236px] rounded-[20px] border border-border bg-card p-4 text-[14px]/[20px] shadow-float lg:-left-40 lg:w-[264px]">
+        <div className="deliver absolute -left-7 top-[326px] w-[236px] rounded-[20px] border border-border bg-card p-4 text-[14px]/[20px] shadow-float lg:-left-20 lg:w-[264px] xl:-left-40">
           <p className="mb-2.5 flex items-center gap-2.5 font-medium">
             <AppLogo app={example.app} />
             <span className="min-w-0 truncate">{titleOf(example.result)}</span>
@@ -122,14 +122,22 @@ function Chat({ example }: { example: Example }) {
 
 interface HeroPhoneProps {
   ref: Ref<HTMLDivElement>;
+  id?: string;
+  labelledBy?: string;
   example: Example;
   className?: string;
 }
 
 /** The app on a phone that lies in the sea. The finished thing comes out of it. */
-export function HeroPhone({ ref, example, className }: HeroPhoneProps) {
+export function HeroPhone({ ref, id, labelledBy, example, className }: HeroPhoneProps) {
   return (
-    <div ref={ref} role="group" aria-label={`Example of a task in ${example.app}`} className={cn('phone w-[296px] sm:w-[312px]', className)}>
+    <div
+      ref={ref}
+      id={id}
+      role={labelledBy ? 'tabpanel' : 'group'}
+      aria-labelledby={labelledBy}
+      aria-label={labelledBy ? undefined : `Example of a task in ${example.app}`}
+      className={cn('phone w-[296px] sm:w-[312px]', className)}>
       <div className="afloat relative size-full rounded-t-[48px] bg-foreground p-[9px] shadow-float dark:bg-border-strong">
         <Chat key={example.app} example={example} />
       </div>

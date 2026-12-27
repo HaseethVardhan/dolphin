@@ -257,6 +257,24 @@ export class Nightfall implements Scene {
     return { x: x + surge * size, depth, heave: heave * 6 * size, tilt, size };
   }
 
+  /** Where the three leaping helper dolphins peak (left to right), in stage pixels, for synced UI labels. */
+  getHelperAnchors(): { x: number; y: number }[] {
+    const { width, horizon, isWide, progress } = this;
+    if (width <= 0 || horizon <= 0) return [];
+    const away = smooth(0.04, 0.52, progress);
+    const back = smooth(0.66, 0.98, progress);
+    const boatX = width * (back > 0 ? mix(0.67, isWide ? 0.4 : 0.42, back) : mix(isWide ? 0.3 : 0.26, 0.67, away));
+    const size = isWide ? 1 : 0.62;
+    const surface = horizon + 18;
+    const anchorBoatX = Math.min(boatX, width * 0.7);
+    const padX = Math.min(92, width * 0.14);
+    const ordered = [HELPERS[0], HELPERS[2], HELPERS[1]];
+    return ordered.map(({ x, height }) => ({
+      x: Math.max(padX, Math.min(width - padX, anchorBoatX + (x + 75) * size)),
+      y: Math.max(120, surface + (12 - height) * size - 34),
+    }));
+  }
+
   /** A big task is done in parts, side by side. */
   private paintHelpers(
     context: CanvasRenderingContext2D,
