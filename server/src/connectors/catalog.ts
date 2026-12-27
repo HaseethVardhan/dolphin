@@ -9,6 +9,7 @@ export const CONNECTORS = {
   google_sheets: { name: "Google Sheets", toolkit: "googlesheets" },
   google_maps: { name: "Google Maps", toolkit: "google_maps" },
   github: { name: "GitHub", toolkit: "github" },
+  linkedin: { name: "LinkedIn", toolkit: "linkedin" },
 } as const;
 
 export type ConnectorId = keyof typeof CONNECTORS;

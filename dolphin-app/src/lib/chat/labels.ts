@@ -412,6 +412,82 @@ const TOOL_LABELS: Record<string, (subject: string | null) => StepLabels> = {
       subject ? `Downloaded artifact in ${subject}` : 'Downloaded workflow artifact',
       'download workflow artifact',
     ),
+  linkedin_who_am_i: () =>
+    labels('Checking LinkedIn account', 'Checked LinkedIn account', 'check LinkedIn account'),
+  linkedin_get_my_info: () =>
+    labels('Reading your LinkedIn profile', 'Read your LinkedIn profile', 'read your LinkedIn profile'),
+  linkedin_get_person: (subject) =>
+    labels(
+      subject ? `Reading LinkedIn profile ${subject}` : 'Reading LinkedIn profile',
+      subject ? `Read LinkedIn profile ${subject}` : 'Read LinkedIn profile',
+      'read LinkedIn profile',
+    ),
+  linkedin_get_company_info: () =>
+    labels('Checking LinkedIn company info', 'Checked LinkedIn company info', 'check LinkedIn company info'),
+  linkedin_create_post: (subject) =>
+    labels(
+      subject ? `Publishing LinkedIn post “${subject}”` : 'Publishing LinkedIn post',
+      subject ? `Published LinkedIn post “${subject}”` : 'Published LinkedIn post',
+      'publish LinkedIn post',
+    ),
+  linkedin_create_article_share: (subject) =>
+    labels(
+      subject ? `Sharing “${subject}” on LinkedIn` : 'Sharing link on LinkedIn',
+      subject ? `Shared “${subject}” on LinkedIn` : 'Shared link on LinkedIn',
+      'share link on LinkedIn',
+    ),
+  linkedin_create_video_post: (subject) =>
+    labels(
+      subject ? `Publishing LinkedIn video “${subject}”` : 'Publishing LinkedIn video',
+      subject ? `Published LinkedIn video “${subject}”` : 'Published LinkedIn video',
+      'publish LinkedIn video',
+    ),
+  linkedin_upload_image: (subject) =>
+    labels(
+      subject ? `Uploading image ${subject} to LinkedIn` : 'Uploading image to LinkedIn',
+      subject ? `Uploaded image ${subject} to LinkedIn` : 'Uploaded image to LinkedIn',
+      'upload image to LinkedIn',
+    ),
+  linkedin_upload_video: (subject) =>
+    labels(
+      subject ? `Uploading video ${subject} to LinkedIn` : 'Uploading video to LinkedIn',
+      subject ? `Uploaded video ${subject} to LinkedIn` : 'Uploaded video to LinkedIn',
+      'upload video to LinkedIn',
+    ),
+  linkedin_upload_document: (subject) =>
+    labels(
+      subject ? `Uploading document ${subject} to LinkedIn` : 'Uploading document to LinkedIn',
+      subject ? `Uploaded document ${subject} to LinkedIn` : 'Uploaded document to LinkedIn',
+      'upload document to LinkedIn',
+    ),
+  linkedin_create_comment: () =>
+    labels('Commenting on LinkedIn post', 'Commented on LinkedIn post', 'comment on LinkedIn post'),
+  linkedin_delete_comment: () =>
+    labels('Deleting LinkedIn comment', 'Deleted LinkedIn comment', 'delete LinkedIn comment'),
+  linkedin_delete_post: () =>
+    labels('Deleting LinkedIn post', 'Deleted LinkedIn post', 'delete LinkedIn post'),
+  linkedin_get_post_content: () =>
+    labels('Reading LinkedIn post', 'Read LinkedIn post', 'read LinkedIn post'),
+  linkedin_list_reactions: () =>
+    labels('Checking LinkedIn reactions', 'Checked LinkedIn reactions', 'check LinkedIn reactions'),
+  linkedin_get_share_stats: (subject) =>
+    labels(
+      subject ? `Checking share stats for ${subject}` : 'Checking LinkedIn share stats',
+      subject ? `Checked share stats for ${subject}` : 'Checked LinkedIn share stats',
+      'check LinkedIn share stats',
+    ),
+  linkedin_get_network_size: (subject) =>
+    labels(
+      subject ? `Checking follower count for ${subject}` : 'Checking LinkedIn follower count',
+      subject ? `Checked follower count for ${subject}` : 'Checked LinkedIn follower count',
+      'check LinkedIn follower count',
+    ),
+  linkedin_get_org_page_stats: (subject) =>
+    labels(
+      subject ? `Checking page stats for ${subject}` : 'Checking LinkedIn page stats',
+      subject ? `Checked page stats for ${subject}` : 'Checked LinkedIn page stats',
+      'check LinkedIn page stats',
+    ),
 };
 const MAIL_CHANGES: Record<string, StepLabels> = {
   archive: labels('Archiving mail', 'Archived mail', 'archive mail'),

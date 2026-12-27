@@ -8,6 +8,7 @@ import { GoogleDocsLogo } from '@/components/google-docs-logo';
 import { GoogleDriveLogo } from '@/components/google-drive-logo';
 import { GoogleMapsLogo } from '@/components/google-maps-logo';
 import { GoogleSheetsLogo } from '@/components/google-sheets-logo';
+import { LinkedInLogo } from '@/components/linkedin-logo';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import type { IconName } from '@/components/ui/icon-paths';
@@ -42,6 +43,10 @@ const ABOUT: Record<ConnectorId, { logo: ReactNode; does: string }> = {
   github: {
     logo: <GitHubLogo />,
     does: 'Repos, issues, pull requests and workflows',
+  },
+  linkedin: {
+    logo: <LinkedInLogo />,
+    does: 'Profiles, posts, comments and page stats',
   },
 };
 
@@ -124,7 +129,14 @@ function Detail({ connector: { id, status, account } }: Pick<ConnectorRowProps, 
   }
   const [text, tone] =
     status === 'reconnect'
-      ? ([id === 'github' ? 'GitHub has signed Dolphin out' : 'Google has signed Dolphin out', 'warning'] as const)
+      ? ([
+          id === 'github'
+            ? 'GitHub has signed Dolphin out'
+            : id === 'linkedin'
+              ? 'LinkedIn has signed Dolphin out'
+              : 'Google has signed Dolphin out',
+          'warning',
+        ] as const)
       : ([status === 'unavailable' ? 'Not set up on this server' : ABOUT[id].does, 'muted'] as const);
   return (
     <Text variant="note" tone={tone} numberOfLines={2}>

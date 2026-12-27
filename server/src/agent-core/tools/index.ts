@@ -6,6 +6,13 @@ import { calendarQueryOf, calendarTitleOf, calendarTools } from "./calendar.ts";
 import { docsSubjectOf, docsTools } from "./docs.ts";
 import { driveSubjectOf, driveTools } from "./drive.ts";
 import { githubQueryOf, githubRepoOf, githubTitleOrRepoOf, githubTools } from "./github.ts";
+import {
+  linkedinArticleTitleOf,
+  linkedinCommentaryOf,
+  linkedinFileNameOf,
+  linkedinSubjectOf,
+  linkedinTools,
+} from "./linkedin.ts";
 import { mapsRouteSubjectOf, mapsSubjectOf, mapsTools } from "./maps.ts";
 import { sheetsSubjectOf, sheetsTools } from "./sheets.ts";
 import { forget, forgetSubjectOf } from "./forget.ts";
@@ -38,6 +45,7 @@ export const agentTools = {
   ...sheetsTools,
   ...mapsTools,
   ...githubTools,
+  ...linkedinTools,
 } satisfies ToolSet;
 
 export type ToolName = keyof typeof agentTools;
@@ -61,6 +69,8 @@ export const SHEETS_TOOLS = Object.keys(sheetsTools) as (keyof typeof sheetsTool
 export const MAPS_TOOLS = Object.keys(mapsTools) as (keyof typeof mapsTools)[];
 /** Only while the user has their GitHub connected. */
 export const GITHUB_TOOLS = Object.keys(githubTools) as (keyof typeof githubTools)[];
+/** Only while the user has their LinkedIn connected. */
+export const LINKEDIN_TOOLS = Object.keys(linkedinTools) as (keyof typeof linkedinTools)[];
 /** Only while the user is on a voice call. */
 export const LINE_TOOLS: ToolName[] = ["sendToChat", "endCall"];
 
@@ -265,6 +275,24 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   github_rerun_job: githubRepoOf,
   github_list_workflow_run_artifacts: githubRepoOf,
   github_download_artifact: githubRepoOf,
+  linkedin_who_am_i: () => null,
+  linkedin_get_my_info: () => null,
+  linkedin_get_person: linkedinSubjectOf("person_id"),
+  linkedin_get_company_info: linkedinSubjectOf("role"),
+  linkedin_create_post: linkedinCommentaryOf,
+  linkedin_create_article_share: linkedinArticleTitleOf,
+  linkedin_create_video_post: linkedinCommentaryOf,
+  linkedin_upload_image: linkedinFileNameOf,
+  linkedin_upload_video: linkedinFileNameOf,
+  linkedin_upload_document: linkedinFileNameOf,
+  linkedin_create_comment: () => null,
+  linkedin_delete_comment: () => null,
+  linkedin_delete_post: () => null,
+  linkedin_get_post_content: () => null,
+  linkedin_list_reactions: () => null,
+  linkedin_get_share_stats: linkedinSubjectOf("organizational_entity"),
+  linkedin_get_network_size: linkedinSubjectOf("organization_id"),
+  linkedin_get_org_page_stats: linkedinSubjectOf("organization"),
 };
 
 /** The input is what the model wrote, so it can be anything. */

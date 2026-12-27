@@ -29,6 +29,7 @@ const NOT_ASKED_YET: ShownConnector[] = [
   { id: 'google_docs', name: 'Google Docs', status: 'unknown', account: null, newMailAlerts: false },
   { id: 'google_sheets', name: 'Google Sheets', status: 'unknown', account: null, newMailAlerts: false },
   { id: 'github', name: 'GitHub', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'linkedin', name: 'LinkedIn', status: 'unknown', account: null, newMailAlerts: false },
 ];
 
 const PENDING_CONNECTOR_KEY = 'dolphin.pending_connector';
@@ -166,7 +167,9 @@ export default function ConnectionsScreen() {
             advice:
               id === 'github'
                 ? 'GitHub did not confirm it. To be sure, revoke Composio under Applications in your GitHub Settings.'
-                : 'Google did not confirm it. To be sure, remove Composio under Security in your Google Account.',
+                : id === 'linkedin'
+                  ? 'LinkedIn did not confirm it. To be sure, remove Composio under Permitted services in your LinkedIn Settings.'
+                  : 'Google did not confirm it. To be sure, remove Composio under Security in your Google Account.',
           },
           canReload: false,
         });
