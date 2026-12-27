@@ -1,0 +1,1635 @@
+[
+  {
+    "id": "table.account_deletions",
+    "label": "Create table \"account_deletions\"",
+    "summary": "Creates table \"account_deletions\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "account_deletions"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"account_deletions\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletions\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"account_deletions\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"account_deletions\"",
+        "sql": "CREATE TABLE \"public\".\"account_deletions\" (\n  \"created_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"done_at\" timestamptz(3),\n  \"is_account\" bool NOT NULL,\n  \"tries\" int4 DEFAULT 0 NOT NULL,\n  \"try_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"user_id\" uuid NOT NULL,\n  \"vendor_connection_ids\" text[] DEFAULT '{}' NOT NULL,\n  PRIMARY KEY (\"user_id\"),\n  CONSTRAINT \"account_deletions_vendor_connection_ids_elem_not_null_454a94bc\" CHECK (array_position(\"vendor_connection_ids\", NULL) IS NULL)\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"account_deletions\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletions\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"account_deletions\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.reported_replies",
+    "label": "Create table \"reported_replies\"",
+    "summary": "Creates table \"reported_replies\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "reported_replies"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"reported_replies\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"reported_replies\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"reported_replies\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"reported_replies\"",
+        "sql": "CREATE TABLE \"public\".\"reported_replies\" (\n  \"created_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"reason\" text NOT NULL,\n  \"reply_id\" uuid NOT NULL,\n  \"user_id\" uuid NOT NULL,\n  PRIMARY KEY (\"reply_id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"reported_replies\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"reported_replies\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"reported_replies\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.service_settings",
+    "label": "Create table \"service_settings\"",
+    "summary": "Creates table \"service_settings\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "service_settings"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"service_settings\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"service_settings\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"service_settings\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"service_settings\"",
+        "sql": "CREATE TABLE \"public\".\"service_settings\" (\n  \"id\" text NOT NULL,\n  \"updated_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"value\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"service_settings\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"service_settings\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"service_settings\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.usage",
+    "label": "Create table \"usage\"",
+    "summary": "Creates table \"usage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "usage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"usage\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"usage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"usage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"usage\"",
+        "sql": "CREATE TABLE \"public\".\"usage\" (\n  \"day\" date NOT NULL,\n  \"kind\" text NOT NULL,\n  \"updated_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"used\" int8 DEFAULT '0'::int8 NOT NULL,\n  \"user_id\" uuid NOT NULL,\n  PRIMARY KEY (\"user_id\", \"day\", \"kind\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"usage\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"usage\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"usage\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.attachments.scan_job",
+    "label": "Add column \"scan_job\" to \"attachments\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "scan_job",
+        "table": "attachments"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"scan_job\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "attachments",
+          "scan_job"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"scan_job\" on \"attachments\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"scan_job\"",
+        "sql": "ALTER TABLE \"public\".\"attachments\" ADD COLUMN \"scan_job\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"scan_job\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "attachments",
+          "scan_job"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"scan_job\" on \"attachments\""
+        }
+      },
+      {
+        "description": "verify column \"scan_job\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "attachments",
+          "scan_job",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.connections.mail_tried_at",
+    "label": "Add column \"mail_tried_at\" to \"connections\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "mail_tried_at",
+        "table": "connections"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"mail_tried_at\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "mail_tried_at"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"mail_tried_at\" on \"connections\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"mail_tried_at\"",
+        "sql": "ALTER TABLE \"public\".\"connections\" ADD COLUMN \"mail_tried_at\" timestamptz(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"mail_tried_at\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "mail_tried_at"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"mail_tried_at\" on \"connections\""
+        }
+      },
+      {
+        "description": "verify column \"mail_tried_at\" has type \"timestamp(3) with time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "connections",
+          "mail_tried_at",
+          "timestamp(3) with time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.episode_progress.facts_up_to",
+    "label": "Add column \"facts_up_to\" to \"episode_progress\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "facts_up_to",
+        "table": "episode_progress"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"facts_up_to\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "episode_progress",
+          "facts_up_to"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"facts_up_to\" on \"episode_progress\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"facts_up_to\"",
+        "sql": "ALTER TABLE \"public\".\"episode_progress\" ADD COLUMN \"facts_up_to\" int8"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"facts_up_to\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "episode_progress",
+          "facts_up_to"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"facts_up_to\" on \"episode_progress\""
+        }
+      },
+      {
+        "description": "verify column \"facts_up_to\" has type \"bigint\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "episode_progress",
+          "facts_up_to",
+          "bigint"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.reminders.failures",
+    "label": "Add column \"failures\" to \"reminders\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "failures",
+        "table": "reminders"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"failures\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "reminders",
+          "failures"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"failures\" on \"reminders\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"failures\"",
+        "sql": "ALTER TABLE \"public\".\"reminders\" ADD COLUMN \"failures\" int4 DEFAULT 0 NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"failures\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "reminders",
+          "failures"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"failures\" on \"reminders\""
+        }
+      },
+      {
+        "description": "verify column \"failures\" has type \"integer\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "reminders",
+          "failures",
+          "integer"
+        ]
+      },
+      {
+        "description": "verify column \"failures\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "reminders",
+          "failures",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.reminders.last_reply_id",
+    "label": "Add column \"last_reply_id\" to \"reminders\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "last_reply_id",
+        "table": "reminders"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"last_reply_id\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "reminders",
+          "last_reply_id"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"last_reply_id\" on \"reminders\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"last_reply_id\"",
+        "sql": "ALTER TABLE \"public\".\"reminders\" ADD COLUMN \"last_reply_id\" uuid"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"last_reply_id\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "reminders",
+          "last_reply_id"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"last_reply_id\" on \"reminders\""
+        }
+      },
+      {
+        "description": "verify column \"last_reply_id\" has type \"uuid\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "reminders",
+          "last_reply_id",
+          "uuid"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.user_profiles.agreed_at",
+    "label": "Add column \"agreed_at\" to \"user_profiles\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "agreed_at",
+        "table": "user_profiles"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"agreed_at\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "agreed_at"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"agreed_at\" on \"user_profiles\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"agreed_at\"",
+        "sql": "ALTER TABLE \"public\".\"user_profiles\" ADD COLUMN \"agreed_at\" timestamptz(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"agreed_at\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "agreed_at"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"agreed_at\" on \"user_profiles\""
+        }
+      },
+      {
+        "description": "verify column \"agreed_at\" has type \"timestamp(3) with time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "agreed_at",
+          "timestamp(3) with time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.user_profiles.blocked_at",
+    "label": "Add column \"blocked_at\" to \"user_profiles\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "blocked_at",
+        "table": "user_profiles"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"blocked_at\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "blocked_at"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"blocked_at\" on \"user_profiles\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"blocked_at\"",
+        "sql": "ALTER TABLE \"public\".\"user_profiles\" ADD COLUMN \"blocked_at\" timestamptz(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"blocked_at\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "blocked_at"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"blocked_at\" on \"user_profiles\""
+        }
+      },
+      {
+        "description": "verify column \"blocked_at\" has type \"timestamp(3) with time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "blocked_at",
+          "timestamp(3) with time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.user_profiles.hides_words",
+    "label": "Add column \"hides_words\" to \"user_profiles\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "hides_words",
+        "table": "user_profiles"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"hides_words\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "hides_words"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"hides_words\" on \"user_profiles\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"hides_words\"",
+        "sql": "ALTER TABLE \"public\".\"user_profiles\" ADD COLUMN \"hides_words\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"hides_words\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "hides_words"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"hides_words\" on \"user_profiles\""
+        }
+      },
+      {
+        "description": "verify column \"hides_words\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "hides_words",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"hides_words\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles",
+          "hides_words",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.account_deletions.account_deletions_open_6e2217fc",
+    "label": "Create index \"account_deletions_open_6e2217fc\" on \"account_deletions\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "account_deletions_open_6e2217fc",
+        "table": "account_deletions"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"account_deletions_open_6e2217fc\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletions_open_6e2217fc\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"account_deletions_open_6e2217fc\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"account_deletions_open_6e2217fc\"",
+        "sql": "CREATE INDEX \"account_deletions_open_6e2217fc\" ON \"public\".\"account_deletions\" (\"try_at\") WHERE ((done_at IS NULL))",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"account_deletions_open_6e2217fc\" exists on \"account_deletions\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NOT NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"account_deletions_open_6e2217fc\"",
+          "i",
+          "I",
+          "\"public\".\"account_deletions\"",
+          "btree",
+          "[\"try_at\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.chat_messages.chat_messages_replaced_8fcbb784",
+    "label": "Create index \"chat_messages_replaced_8fcbb784\" on \"chat_messages\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "chat_messages_replaced_8fcbb784",
+        "table": "chat_messages"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"chat_messages_replaced_8fcbb784\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"chat_messages_replaced_8fcbb784\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"chat_messages_replaced_8fcbb784\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"chat_messages_replaced_8fcbb784\"",
+        "sql": "CREATE INDEX \"chat_messages_replaced_8fcbb784\" ON \"public\".\"chat_messages\" (\"created_at\") WHERE ((status = 'replaced'))",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"chat_messages_replaced_8fcbb784\" exists on \"chat_messages\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NOT NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"chat_messages_replaced_8fcbb784\"",
+          "i",
+          "I",
+          "\"public\".\"chat_messages\"",
+          "btree",
+          "[\"created_at\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.reported_replies.reported_replies_user_id_created_at_idx_b562028f",
+    "label": "Create index \"reported_replies_user_id_created_at_idx_b562028f\" on \"reported_replies\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "reported_replies_user_id_created_at_idx_b562028f",
+        "table": "reported_replies"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"reported_replies_user_id_created_at_idx_b562028f\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"reported_replies_user_id_created_at_idx_b562028f\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"reported_replies_user_id_created_at_idx_b562028f\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"reported_replies_user_id_created_at_idx_b562028f\"",
+        "sql": "CREATE INDEX \"reported_replies_user_id_created_at_idx_b562028f\" ON \"public\".\"reported_replies\" (\"user_id\", \"created_at\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"reported_replies_user_id_created_at_idx_b562028f\" exists on \"reported_replies\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"reported_replies_user_id_created_at_idx_b562028f\"",
+          "i",
+          "I",
+          "\"public\".\"reported_replies\"",
+          "btree",
+          "[\"user_id\",\"created_at\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.usage.usage_day_kind_idx_6fa40857",
+    "label": "Create index \"usage_day_kind_idx_6fa40857\" on \"usage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "usage_day_kind_idx_6fa40857",
+        "table": "usage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"usage_day_kind_idx_6fa40857\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"usage_day_kind_idx_6fa40857\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"usage_day_kind_idx_6fa40857\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"usage_day_kind_idx_6fa40857\"",
+        "sql": "CREATE INDEX \"usage_day_kind_idx_6fa40857\" ON \"public\".\"usage\" (\"day\", \"kind\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"usage_day_kind_idx_6fa40857\" exists on \"usage\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"usage_day_kind_idx_6fa40857\"",
+          "i",
+          "I",
+          "\"public\".\"usage\"",
+          "btree",
+          "[\"day\",\"kind\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.account_deletions",
+    "label": "Enable row-level security on \"account_deletions\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "account_deletions"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"account_deletions\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "account_deletions"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"account_deletions\"",
+        "sql": "ALTER TABLE \"public\".\"account_deletions\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"account_deletions\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "account_deletions"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.attachments",
+    "label": "Enable row-level security on \"attachments\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "attachments"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"attachments\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "attachments"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"attachments\"",
+        "sql": "ALTER TABLE \"public\".\"attachments\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"attachments\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "attachments"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.audit_log",
+    "label": "Enable row-level security on \"audit_log\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "audit_log"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"audit_log\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "audit_log"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"audit_log\"",
+        "sql": "ALTER TABLE \"public\".\"audit_log\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"audit_log\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "audit_log"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.chat_messages",
+    "label": "Enable row-level security on \"chat_messages\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "chat_messages"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"chat_messages\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"chat_messages\"",
+        "sql": "ALTER TABLE \"public\".\"chat_messages\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"chat_messages\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "chat_messages"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.chat_summaries",
+    "label": "Enable row-level security on \"chat_summaries\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "chat_summaries"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"chat_summaries\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "chat_summaries"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"chat_summaries\"",
+        "sql": "ALTER TABLE \"public\".\"chat_summaries\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"chat_summaries\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "chat_summaries"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.connection_attempts",
+    "label": "Enable row-level security on \"connection_attempts\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "connection_attempts"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"connection_attempts\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "connection_attempts"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"connection_attempts\"",
+        "sql": "ALTER TABLE \"public\".\"connection_attempts\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"connection_attempts\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "connection_attempts"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.connections",
+    "label": "Enable row-level security on \"connections\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "connections"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"connections\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "connections"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"connections\"",
+        "sql": "ALTER TABLE \"public\".\"connections\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"connections\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "connections"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.episode_progress",
+    "label": "Enable row-level security on \"episode_progress\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "episode_progress"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"episode_progress\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "episode_progress"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"episode_progress\"",
+        "sql": "ALTER TABLE \"public\".\"episode_progress\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"episode_progress\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "episode_progress"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.forgotten_memories",
+    "label": "Enable row-level security on \"forgotten_memories\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "forgotten_memories"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"forgotten_memories\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "forgotten_memories"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"forgotten_memories\"",
+        "sql": "ALTER TABLE \"public\".\"forgotten_memories\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"forgotten_memories\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "forgotten_memories"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.jobs",
+    "label": "Enable row-level security on \"jobs\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "jobs"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"jobs\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "jobs"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"jobs\"",
+        "sql": "ALTER TABLE \"public\".\"jobs\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"jobs\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "jobs"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.memories",
+    "label": "Enable row-level security on \"memories\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "memories"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"memories\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "memories"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"memories\"",
+        "sql": "ALTER TABLE \"public\".\"memories\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"memories\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "memories"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.presence",
+    "label": "Enable row-level security on \"presence\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "presence"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"presence\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "presence"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"presence\"",
+        "sql": "ALTER TABLE \"public\".\"presence\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"presence\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "presence"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.push_tokens",
+    "label": "Enable row-level security on \"push_tokens\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "push_tokens"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"push_tokens\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "push_tokens"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"push_tokens\"",
+        "sql": "ALTER TABLE \"public\".\"push_tokens\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"push_tokens\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "push_tokens"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.reminders",
+    "label": "Enable row-level security on \"reminders\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "reminders"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"reminders\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "reminders"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"reminders\"",
+        "sql": "ALTER TABLE \"public\".\"reminders\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"reminders\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "reminders"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.reported_replies",
+    "label": "Enable row-level security on \"reported_replies\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "reported_replies"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"reported_replies\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "reported_replies"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"reported_replies\"",
+        "sql": "ALTER TABLE \"public\".\"reported_replies\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"reported_replies\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "reported_replies"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.service_settings",
+    "label": "Enable row-level security on \"service_settings\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "service_settings"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"service_settings\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "service_settings"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"service_settings\"",
+        "sql": "ALTER TABLE \"public\".\"service_settings\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"service_settings\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "service_settings"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.subtasks",
+    "label": "Enable row-level security on \"subtasks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "subtasks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"subtasks\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "subtasks"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"subtasks\"",
+        "sql": "ALTER TABLE \"public\".\"subtasks\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"subtasks\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "subtasks"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.usage",
+    "label": "Enable row-level security on \"usage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "usage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"usage\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "usage"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"usage\"",
+        "sql": "ALTER TABLE \"public\".\"usage\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"usage\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "usage"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.user_profiles",
+    "label": "Enable row-level security on \"user_profiles\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "user_profiles"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"user_profiles\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"user_profiles\"",
+        "sql": "ALTER TABLE \"public\".\"user_profiles\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"user_profiles\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "user_profiles"
+        ]
+      }
+    ]
+  }
+]
