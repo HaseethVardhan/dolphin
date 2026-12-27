@@ -17,6 +17,7 @@ All paths below are from the root of the repository.
 | `dolphin-app` | `cd dolphin-app && npx tsc --noEmit && npx expo lint && npm test` | 20 s | nothing |
 | `src/jobs`, `chat.store.ts`, locks, leases | `eval:stress`, below | 10 s | nothing |
 | Instructions, or the descriptions of tools | `cd server && npm run eval:routing -- 3` | 90 s | model only |
+| Which tools of the apps are offered, or how they are described | `cd server && npm run eval:tools` | 30 s | about 1 rupee |
 | `src/chat/summary.ts`, or the instructions of the summarizer | `cd server && npm run eval:compaction -- 3` | 2 min | model only |
 | `src/memory`, or what the model is told about memory | `cd server && npm run eval:memory -- 3` | 1 min | model only |
 | Instructions of helpers or of answers, the web tools | `cd server && npm run eval:answers -- /tmp/answers.md`, then **read the file** | 3 min | about $0.40 |
