@@ -39,7 +39,8 @@ export function SiteFooter() {
         </nav>
       </div>
       <div className="flex flex-col gap-2 border-t border-border pt-6 text-[13px] sm:flex-row sm:justify-between">
-        <p>© {new Date().getFullYear()} Dolphin</p>
+        {/* Without a year: the page is written when it is deployed, and drawn all over when it says another one then. */}
+        <p>© Dolphin</p>
         <p>
           The painting at sign in is{' '}
           <a className={`${LINK} underline underline-offset-4`} href={PAINTINGS.pourville.href} rel="noreferrer" target="_blank">
