@@ -44,6 +44,8 @@ interface ThreadProps extends Pick<
   top: number;
   dock: Dock;
   onAwayFromEnd: (isAway: boolean) => void;
+  /** Gives a message that did not get through back to the message box. */
+  onEdit: (id: string) => void;
 }
 
 const NEAR_END = 64;
@@ -68,6 +70,7 @@ export function Thread({
   top,
   dock,
   onAwayFromEnd,
+  onEdit,
 }: ThreadProps) {
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const isFollowingRef = useRef(true);
@@ -319,6 +322,7 @@ export function Thread({
           isConnectionLost={isConnectionLost && item.id === latestReplyId}
           session={session}
           getDrop={getDrop}
+          onEdit={onEdit}
           onHeight={handleRowHeight}
         />
       )}
@@ -362,6 +366,7 @@ interface RowProps {
   isConnectionLost: boolean;
   session: ChatSession;
   getDrop: () => number;
+  onEdit: (id: string) => void;
   onHeight: (id: string, height: number) => void;
 }
 
@@ -375,6 +380,7 @@ const Row = memo(function Row({
   isConnectionLost,
   session,
   getDrop,
+  onEdit,
   onHeight,
 }: RowProps) {
   const isMarked = previousDate ? isLater(message.createdAt, previousDate) : isStart;
@@ -390,7 +396,7 @@ const Row = memo(function Row({
       ) : null}
       <RowBoundary text={message.text}>
         {message.role === 'user' ? (
-          <UserMessageView message={message} session={session} getDrop={getDrop} />
+          <UserMessageView message={message} session={session} getDrop={getDrop} onEdit={onEdit} />
         ) : (
           <AssistantMessageView
             message={message}

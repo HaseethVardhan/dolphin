@@ -1,5 +1,14 @@
-import { type ComponentRef, memo, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Platform, Pressable, TextInput, type TextInputKeyPressEvent, View } from 'react-native';
+import {
+  type ComponentRef,
+  memo,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
+import { AppState, Platform, Pressable, TextInput, type TextInputKeyPressEvent, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { DraftFiles } from '@/components/chat/draft-files';
@@ -12,12 +21,20 @@ import { cn, FOCUS_RING, HOVER } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 import { MOST_FILES } from '@/lib/attachments/file-kind';
 import { FILE_SOURCES, type FileSource, PickError } from '@/lib/attachments/pick';
-import type { Attachment, ReplyStatus } from '@/lib/chat/types';
+import { keepDraft, readDraft } from '@/lib/chat/kept';
+import type { Attachment, ReplyStatus, UserMessage } from '@/lib/chat/types';
 import { forgetFirstTask, readFirstTask } from '@/lib/first-task';
 import { HAS_KEYBOARD } from '@/lib/touch';
 import { useDraft, useDraftState } from '@/providers/attachments-provider';
 
+export interface ComposerHandle {
+  /** Puts a message back that did not get through. */
+  putBack: (message: UserMessage) => void;
+}
+
 interface ComposerProps {
+  ref?: Ref<ComposerHandle>;
+  userId: string;
   isReady: boolean;
   replyStatus: ReplyStatus | null;
   onSend: (text: string, attachments: Attachment[]) => void;
@@ -33,6 +50,8 @@ const MAX_LENGTH = 20_000;
 /** The button is 36px in 8px of space, so its curve runs along the corner of the glass. */
 const RADIUS = 26;
 const LINE_HEIGHT = 40;
+/** After the last letter. Writing with each one would be work for nothing. */
+const KEEP_AFTER_MS = 400;
 
 /**
  * iOS puts all the extra room of a line height above the text, and Android none of it around the
@@ -48,6 +67,8 @@ export const MESSAGE_BOX_ID = 'message-box';
 
 /** Remembered, because the screen renders again with each word of a reply. */
 export const Composer = memo(function Composer({
+  ref,
+  userId,
   isReady,
   replyStatus,
   onSend,
@@ -59,8 +80,8 @@ export const Composer = memo(function Composer({
 }: ComposerProps) {
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const isMotionReduced = useReducedMotion();
-  // A visitor can type their first task before they have an account.
-  const [text, setText] = useState(readFirstTask);
+  // A visitor can type their first task before they have an account, and a page can be gone before it is sent.
+  const [text, setText] = useState(() => [readFirstTask(), readDraft(userId)].filter(Boolean).join('\n\n'));
   const [isFocused, setIsFocused] = useState(false);
   const [height, setHeight] = useState(LINE_HEIGHT);
   const draft = useDraft();
@@ -77,9 +98,30 @@ export const Composer = memo(function Composer({
 
   useEffect(forgetFirstTask, []);
 
+  useEffect(() => {
+    const timer = setTimeout(() => keepDraft(userId, text), KEEP_AFTER_MS);
+    // Nobody may ask us again before the page or the app is gone.
+    const leaving = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') keepDraft(userId, text);
+    });
+    return () => {
+      clearTimeout(timer);
+      leaving.remove();
+    };
+  }, [userId, text]);
+
+  useImperativeHandle(ref, () => ({
+    putBack: ({ text: before, attachments = [] }) => {
+      setText((now) => [before, now].filter((one) => one.trim()).join('\n\n'));
+      draft.putBack(attachments);
+      inputRef.current?.focus();
+    },
+  }), [draft]);
+
   function deliver() {
     onSend(trimmedText, draft.take());
     setText('');
+    keepDraft(userId, '');
     setIsPicking(false);
   }
 
@@ -158,7 +200,7 @@ export const Composer = memo(function Composer({
   const problem =
     excess > 0
       ? `Too long to send. Shorten it by ${excess.toLocaleString()} characters.`
-      : failed > 0
+      : failed > 0 && !notice
         ? `${failed === 1 ? 'A file' : `${failed} files`} did not upload. Try again, or remove it.`
         : notice;
 

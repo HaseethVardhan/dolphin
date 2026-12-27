@@ -1,4 +1,5 @@
 import type { ConnectorId } from '@/lib/connectors/api';
+import type { Message } from '@/lib/message';
 
 /** Something Dolphin did, in words. */
 export interface AgentStep {
@@ -81,8 +82,13 @@ export interface UserMessage {
   role: 'user';
   text: string;
   createdAt: string;
-  /** Set until the server has the message. */
-  delivery?: 'sending' | 'failed';
+  /**
+   * Set until the server has the message. `failed`: it did not get there. `held`: the user has to wait before it can go.
+   * `refused`: the server does not take it as it is.
+   */
+  delivery?: 'sending' | 'failed' | 'held' | 'refused';
+  /** Why it is held or refused. */
+  problem?: Message;
   attachments?: Attachment[];
   /** Only for a voice call, which has no text. */
   call?: { seconds: number; isLive: boolean };

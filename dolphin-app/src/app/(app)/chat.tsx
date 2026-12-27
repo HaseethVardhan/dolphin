@@ -1,11 +1,11 @@
 import { usePathname } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, useWindowDimensions, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Composer } from '@/components/chat/composer';
+import { Composer, type ComposerHandle } from '@/components/chat/composer';
 import { EmptyState } from '@/components/chat/empty-state';
 import { Thread, type ThreadHandle } from '@/components/chat/thread';
 import { KeyboardDock } from '@/components/keyboard/keyboard';
@@ -14,8 +14,9 @@ import { useStageHeight } from '@/components/shell/dolphin-stage';
 import { Alert } from '@/components/ui/alert';
 import { Button, IconButton } from '@/components/ui/button';
 import { Fade } from '@/components/ui/fade';
-import { Appear, TravelDot } from '@/components/ui/motion';
+import { Appear } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
+import { Waiting } from '@/components/ui/waiting';
 import { useShortcut } from '@/hooks/use-shortcut';
 import { latestReplyOf } from '@/lib/chat/changes';
 import { useAuth } from '@/providers/auth-provider';
@@ -41,7 +42,7 @@ export function generateMetadata(): Metadata {
 export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const { isReady, loadError, messages, notice, session, ...thread } = useChat();
 
   const { state: callState, call, session: callSession } = useCall();
@@ -49,6 +50,7 @@ export default function ChatScreen() {
   const stageHeight = useStageHeight();
   const bottomPadding = Math.max(insets.bottom, IS_WEB ? 16 : 12);
   const threadRef = useRef<ThreadHandle>(null);
+  const composerRef = useRef<ComposerHandle>(null);
   const [isAwayFromEnd, setIsAwayFromEnd] = useState(false);
   const [dockHeight, setDockHeight] = useState(0);
   const sharedDockHeight = useSharedValue(0);
@@ -60,6 +62,22 @@ export default function ChatScreen() {
     }),
     [bottomPadding, dockHeight, sharedDockHeight],
   );
+  const handleAwayFromEnd = useCallback(
+    (isAway: boolean) => {
+      setIsAwayFromEnd(isAway);
+      session.setReadingBack(isAway);
+    },
+    [session],
+  );
+  const handleEdit = useCallback(
+    (id: string) => {
+      const message = session.takeBack(id);
+      if (message) composerRef.current?.putBack(message);
+    },
+    [session],
+  );
+  /** The session is over, so nothing is left to do but this. The login shows once it is gone from here too. */
+  const signInAgain = <Button title="Sign in" variant="primary" onPress={() => void signOut()} />;
   const latestReply = latestReplyOf(messages);
   const replyStatus = latestReply?.status ?? null;
   const replyId = latestReply?.id;
@@ -103,7 +121,8 @@ export default function ChatScreen() {
           dock={dock}
           messages={messages}
           session={session}
-          onAwayFromEnd={setIsAwayFromEnd}
+          onAwayFromEnd={handleAwayFromEnd}
+          onEdit={handleEdit}
           {...thread}
         />
       ) : (
@@ -113,13 +132,13 @@ export default function ChatScreen() {
               <Alert
                 tone="destructive"
                 message={loadError}
-                action={<Button title="Try again" icon="retry" onPress={session.open} />}
+                action={
+                  loadError.isSignedOut ? signInAgain : <Button title="Try again" icon="retry" onPress={session.open} />
+                }
               />
             </View>
           ) : (
-            <View accessibilityLabel="Loading your chat">
-              <TravelDot />
-            </View>
+            <Waiting label="Loading your chat" />
           )}
         </View>
       )}
@@ -149,10 +168,12 @@ export default function ChatScreen() {
           ) : null}
           {notice ? (
             <View className="pb-3">
-              <Alert tone="destructive" message={notice} />
+              <Alert tone="destructive" message={notice} action={notice.isSignedOut ? signInAgain : undefined} />
             </View>
           ) : null}
           <Composer
+            ref={composerRef}
+            userId={user?.id ?? ''}
             isReady={isReady}
             replyStatus={replyStatus}
             onSend={session.send}

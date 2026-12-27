@@ -38,6 +38,7 @@ function createDraft(change: Partial<MockTools> = {}) {
     })),
     remove: mock.fn<DraftTools['remove']>(async () => {}),
     keep: mock.fn<DraftTools['keep']>(),
+    known: mock.fn<DraftTools['known']>((id) => `kept:${id}`),
     forget: mock.fn<DraftTools['forget']>(),
     ...change,
   };
@@ -124,15 +125,45 @@ describe('AttachmentDraft', () => {
   });
 
   it('takes away what the server refuses', async () => {
-    const refuse = (status: number) => () => Promise.reject(new ChatError(status === 429 ? 'unreachable' : 'rejected', '', status));
-    for (const [status, words] of [[415, /cannot be read/], [429, /a lot of files today/]] as const) {
-      const { draft, tools } = createDraft({ upload: mock.fn<DraftTools['upload']>(refuse(status)) });
+    for (const [status, words] of [[415, /cannot be read/], [413, /too large/]] as const) {
+      const refuse = () => Promise.reject(new ChatError('rejected', '', status));
+      const { draft, tools } = createDraft({ upload: mock.fn<DraftTools['upload']>(refuse) });
       draft.add([picked('a.bin')]);
       await settled(draft);
       assert.deepEqual(names(draft), []);
       assert.match(draft.getState().notice ?? '', words);
       assert.equal(tools.upload.mock.callCount(), 1);
     }
+  });
+
+  it('keeps a file that is over the limit of the day, and says until when', async () => {
+    const words = { title: 'That is enough files for today', advice: 'You can send more at 12:00 am.' };
+    const { draft, tools } = createDraft();
+    tools.upload.mock.mockImplementationOnce(() =>
+      Promise.reject(new ChatError('limited', '', 429, { words })),
+    );
+    draft.add([picked('a.pdf')]);
+    await settled(draft);
+    assert.equal(draft.getState().files[0].status, 'failed');
+    assert.equal(draft.getState().notice, 'That is enough files for today. You can send more at 12:00 am.');
+    assert.equal(tools.upload.mock.callCount(), 1);
+
+    draft.retry('id-1');
+    await settled(draft);
+    assert.equal(draft.getState().files[0].status, 'ready');
+    assert.equal(draft.getState().notice, null);
+  });
+
+  it('takes the files of a message back that is changed', async () => {
+    const { draft, tools } = createDraft();
+    draft.add([picked('a.pdf')]);
+    await settled(draft);
+    const sent = draft.take();
+    draft.putBack(sent);
+    draft.putBack(sent);
+    assert.deepEqual(draft.getState().files.map(({ id, status, uri }) => [id, status, uri]), [['id-1', 'ready', 'kept:id-1']]);
+    assert.deepEqual(draft.take().map(({ id }) => id), ['id-1']);
+    assert.equal(tools.upload.mock.callCount(), 1);
   });
 
   it('tries again by itself, and then when the user says so, without preparing it twice', async (context) => {

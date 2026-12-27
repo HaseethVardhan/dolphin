@@ -29,6 +29,7 @@ function create(api: AttachmentApi, userId: string): Attachments {
     upload: api.upload,
     remove: api.remove,
     keep: pictures.keep,
+    known: (id) => pictures.known(id)?.uri ?? null,
     forget: forgetUri,
   });
   return { draft, pictures };

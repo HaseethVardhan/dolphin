@@ -7,9 +7,9 @@ import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 
 import type { ChatApi } from '@/lib/chat/api';
 import { ChatError, noSessionError } from '@/lib/chat/errors';
-import { approvalIn, askingReplyOf } from '@/lib/chat/changes';
-import { ChatSession } from '@/lib/chat/session';
-import type { Approval, AssistantMessage, ChatMessage, ReplyEvent } from '@/lib/chat/types';
+import { approvalIn, askingReplyOf, type Unsent } from '@/lib/chat/changes';
+import { ChatSession, type Keeper } from '@/lib/chat/session';
+import type { Approval, AssistantMessage, ChatMessage, ReplyEvent, UserMessage } from '@/lib/chat/types';
 
 const TEST = { timeout: 5_000 };
 const lost = () => Promise.reject(new ChatError('unreachable'));
@@ -64,6 +64,11 @@ function createApi(change: Partial<MockApi> = {}): MockApi {
 
 let nextId = 0;
 
+/** What the server was asked, without the signal that ends it. */
+const askedOf = (mocked: Mock<(...args: never[]) => unknown>, index = 0) =>
+  (mocked.mock.calls[index].arguments as unknown[]).filter((one) => !(one instanceof AbortSignal));
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function open(api: ChatApi): ChatSession {
   const session = new ChatSession(api, () => `id-${(nextId += 1)}`);
   session.open();
@@ -85,6 +90,8 @@ function until(session: ChatSession, isMet: (state: ReturnType<typeof session.ge
 const isReady = (state: { isReady: boolean }) => state.isReady;
 const textIs = (text: string) => ({ messages }: { messages: ChatMessage[] }) =>
   messages.some((message) => message.text === text);
+const sentAs = (delivery: UserMessage['delivery']) => ({ messages }: { messages: ChatMessage[] }) =>
+  messages.some((message) => message.role === 'user' && message.delivery === delivery);
 const lastReply = (messages: ChatMessage[]) => messages.at(-1) as AssistantMessage;
 const lastIs = (status: string) => ({ messages }: { messages: ChatMessage[] }) =>
   lastReply(messages)?.status === status;
@@ -150,7 +157,7 @@ describe('ChatSession', () => {
     const file = { id: 'f', name: 'a.pdf', kind: 'pdf' as const, size: 1, width: null, height: null };
     session.send('', [file]);
     const { messages } = await until(session, (state) =>
-      state.messages.some((message) => message.role === 'user' && message.delivery === 'failed'),
+      state.messages.some((message) => message.role === 'user' && message.delivery === 'refused'),
     );
     const unsent = messages.find((message) => message.role === 'user');
     assert.deepEqual(unsent?.role === 'user' && unsent.attachments, [file]);
@@ -170,7 +177,7 @@ describe('ChatSession', () => {
     await until(session, lastIs('finished'));
 
     assert.equal(api.send.mock.callCount(), 2);
-    assert.deepEqual(api.send.mock.calls[0].arguments, api.send.mock.calls[1].arguments);
+    assert.deepEqual(askedOf(api.send), askedOf(api.send, 1));
   });
 
   it('keeps a message that could not be sent, and sends it when asked', TEST, async () => {
@@ -180,19 +187,19 @@ describe('ChatSession', () => {
 
     session.send('Hi');
     const { messages } = await until(session, (state) => state.messages.length === 1);
-    assert.equal(messages[0].role === 'user' && messages[0].delivery, 'failed');
+    assert.equal(messages[0].role === 'user' && messages[0].delivery, 'refused');
 
     api.send.mock.mockImplementation(async (message) => {
       api.loadPage.mock.mockImplementation(async () => ({
         messages: [question(message.id, message.text), reply(message.replyId, { text: 'Hello' })],
         nextBefore: null,
       }));
-      return createApi().send(message);
+      return createApi().send(message, new AbortController().signal);
     });
     session.sendAgain(messages[0].id);
     const after = await until(session, lastIs('finished'));
     assert.deepEqual(after.messages.map(({ text }) => text), ['Hi', 'Hello']);
-    assert.deepEqual(api.send.mock.calls[0].arguments, api.send.mock.calls[1].arguments);
+    assert.deepEqual(askedOf(api.send), askedOf(api.send, 1));
   });
 
   it('reconnects to a reply after the connection drops, without repeating text', TEST, async () => {
@@ -291,7 +298,7 @@ describe('ChatSession', () => {
     await until(failed, isReady);
     failed.retry();
     await until(failed, lastIs('finished'));
-    assert.deepEqual(failedApi.act.mock.calls[0].arguments, ['r', 'resume']);
+    assert.deepEqual(askedOf(failedApi.act), ['r', 'resume']);
 
     const finishedApi = createApi({ loadPage: mock.fn(page(reply('r', { text: 'First' }))) });
     const finished = open(finishedApi);
@@ -318,7 +325,7 @@ describe('ChatSession', () => {
   it('adds older pages in front and keeps them when it catches up', TEST, async () => {
     const api = createApi({
       loadPage: mock.fn<ChatApi['loadPage']>(async (before) =>
-        before === undefined
+        before === null
           ? { messages: [question('c'), question('d')], nextBefore: 3 }
           : { messages: [question('a'), question('b')], nextBefore: null },
       ),
@@ -343,7 +350,7 @@ describe('ChatSession', () => {
     api.loadPage.mock.mockImplementationOnce(async () => { throw new ChatError('signed-out'); });
     const session = open(api);
     const failed = await until(session, ({ loadError }) => loadError !== null);
-    assert.equal(failed.loadError?.title, 'You were signed out');
+    assert.equal(failed.loadError?.title, 'Please sign in again');
 
     session.open();
     await until(session, isReady);
@@ -381,7 +388,7 @@ describe('ChatSession', () => {
     });
     session.pause();
     await until(session, () => api.act.mock.callCount() === 1);
-    assert.deepEqual(api.act.mock.calls[0].arguments, ['r', 'pause']);
+    assert.deepEqual(askedOf(api.act), ['r', 'pause']);
     session.close();
   });
 
@@ -424,6 +431,219 @@ describe('ChatSession', () => {
     assert.deepEqual(session.getState().messages, page.messages);
     assert.equal(api.act.mock.callCount(), 0);
     session.close();
+  });
+
+  it('gives the reason of the server, asks only once, and hands the message back', TEST, async () => {
+    const words = { title: 'Not all of these files are there any more.' };
+    const api = createApi({
+      send: mock.fn<ChatApi['send']>(() => Promise.reject(new ChatError('rejected', '', 409, { words }))),
+    });
+    const session = open(api);
+    await until(session, isReady);
+    session.send('Read this');
+    const { messages } = await until(session, sentAs('refused'));
+    const [refused] = messages;
+    assert.deepEqual(refused.role === 'user' && refused.problem, words);
+    assert.equal(api.send.mock.callCount(), 1);
+
+    assert.equal(session.takeBack(refused.id)?.text, 'Read this');
+    assert.deepEqual(session.getState().messages, []);
+    assert.equal(session.takeBack(refused.id), null);
+    session.close();
+  });
+
+  it('keeps a message for later when the day is used up', TEST, async () => {
+    const words = { title: 'That is all for today', advice: 'You can write again at 12:00 am.' };
+    const api = createApi();
+    api.send.mock.mockImplementationOnce(() => Promise.reject(new ChatError('limited', '', 429, { words })));
+    const session = open(api);
+    await until(session, isReady);
+    session.send('Plan my week');
+    const { messages } = await until(session, sentAs('held'));
+    assert.deepEqual(messages[0].role === 'user' && messages[0].problem, words);
+    await wait(50);
+    assert.equal(api.send.mock.callCount(), 1);
+
+    session.sendAgain(messages[0].id);
+    const after = await until(session, lastIs('finished'));
+    assert.equal(after.messages[0].role === 'user' && after.messages[0].problem, undefined);
+    assert.deepEqual(askedOf(api.send), askedOf(api.send, 1));
+    session.close();
+  });
+
+  it('gets a message through while the server starts again', TEST, async () => {
+    const api = createApi();
+    for (const call of [0, 1]) api.send.mock.mockImplementationOnce(lost, call);
+    const session = open(api);
+    await until(session, isReady);
+    session.send('Hi');
+    await until(session, ({ isConnectionLost }) => isConnectionLost);
+    const { messages, isConnectionLost } = await until(session, lastIs('finished'));
+    assert.equal(messages[0].role === 'user' && messages[0].delivery, undefined);
+    assert.equal(isConnectionLost, false);
+    session.close();
+  });
+
+  it('sends what the user wrote just before they left the app, once they are back', TEST, async () => {
+    const api = createApi();
+    let cut = () => {};
+    api.send.mock.mockImplementationOnce(
+      () => new Promise((_, reject) => { cut = () => reject(new ChatError('unreachable')); }),
+    );
+    const session = open(api);
+    await until(session, isReady);
+    session.send('Book a cab');
+    await wait(5);
+    session.close();
+    cut();
+    await wait(50);
+    assert.equal(api.send.mock.callCount(), 1);
+
+    session.open();
+    await until(session, lastIs('finished'));
+    assert.equal(api.send.mock.callCount(), 2);
+    session.close();
+  });
+
+  it('does not wait for a request from before the app was away', TEST, async () => {
+    const hangs = (signal: AbortSignal) =>
+      new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new ChatError('unreachable')));
+      });
+    const api = createApi();
+    api.loadPage.mock.mockImplementationOnce((_before, signal) => hangs(signal));
+    api.send.mock.mockImplementationOnce((_message, signal) => hangs(signal));
+    const session = open(api);
+    await wait(5);
+    session.close();
+    session.open();
+    await until(session, isReady);
+
+    session.send('Hi');
+    await wait(5);
+    session.close();
+    session.open();
+    await until(session, lastIs('finished'));
+    session.close();
+  });
+
+  it('says that it is on our side when the server has trouble', TEST, async () => {
+    const api = createApi();
+    api.loadPage.mock.mockImplementation(() => Promise.reject(new ChatError('rejected', '', 502)));
+    const session = open(api);
+    const { loadError } = await until(session, (state) => state.loadError !== null);
+    assert.equal(loadError?.title, 'Your chat could not be loaded');
+    session.close();
+  });
+
+  it('forgets old pages in a chat that has grown for weeks, unless the user reads there', TEST, async () => {
+    const all = Array.from({ length: 400 }, (_, index) => question(`m${index}`));
+    for (const isReadingBack of [false, true]) {
+      const api = createApi({
+        loadPage: mock.fn<ChatApi['loadPage']>(async (before) =>
+          before === null
+            ? { messages: all.slice(-50), nextBefore: 350 }
+            : { messages: all.slice(0, 350), nextBefore: null },
+        ),
+      });
+      const session = open(api);
+      await until(session, isReady);
+      await session.loadOlder();
+      assert.equal(session.getState().messages.length, 400);
+      session.setReadingBack(isReadingBack);
+      session.open();
+      await until(session, () => api.loadPage.mock.callCount() === 3);
+      await wait(5);
+      const { messages, nextBefore } = session.getState();
+      assert.deepEqual([messages.length, nextBefore], isReadingBack ? [400, null] : [50, 350]);
+      session.close();
+    }
+  });
+
+  describe('what is kept while the app is closed', () => {
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const unsent = (id: string, minutes: number, change: Partial<UserMessage> = {}): Unsent => ({
+      message: { id, role: 'user', text: id, createdAt: minutesAgo(minutes), delivery: 'sending', ...change },
+      reply: reply(`${id}-reply`, { status: 'working' }),
+      isAgain: false,
+    });
+    function createKeeper(...list: Unsent[]) {
+      const kept = new Map(list.map((one) => [one.message.id, one]));
+      const keeper: Keeper = {
+        read: () => [...kept.values()],
+        keep: (one) => void kept.set(one.message.id, one),
+        forget: (id) => void kept.delete(id),
+      };
+      return { kept, keeper };
+    }
+
+    it('goes out by itself in its order, when it is not too old', TEST, async () => {
+      const { kept, keeper } = createKeeper(unsent('first', 2), unsent('second', 1), unsent('old', 60));
+      const api = createApi();
+      const session = new ChatSession(api, () => `id-${(nextId += 1)}`, keeper);
+      session.open();
+      await until(session, () => api.send.mock.callCount() === 2 && kept.size === 1);
+      assert.deepEqual(api.send.mock.calls.map(({ arguments: [{ id }] }) => id), ['first', 'second']);
+      const old = session.getState().messages.find(({ id }) => id === 'old');
+      assert.equal(old?.role === 'user' && old.delivery, 'failed');
+      session.close();
+    });
+
+    it('is dropped when the server has it already', TEST, async () => {
+      const { kept, keeper } = createKeeper(unsent('there', 1));
+      const api = createApi({
+        loadPage: mock.fn<ChatApi['loadPage']>(async () => ({
+          messages: [question('there'), reply('there-reply', { text: 'Hello' })],
+          nextBefore: null,
+        })),
+      });
+      const session = new ChatSession(api, () => 'id', keeper);
+      session.open();
+      const { messages } = await until(session, isReady);
+      assert.deepEqual(messages.map(({ id }) => id), ['there', 'there-reply']);
+      assert.equal(api.send.mock.callCount(), 0);
+      assert.equal(kept.size, 0);
+      session.close();
+    });
+
+    it('has a message until the server has it, and what became of it', TEST, async () => {
+      const { kept, keeper } = createKeeper();
+      const api = createApi();
+      const session = new ChatSession(api, () => `id-${(nextId += 1)}`, keeper);
+      session.open();
+      await until(session, isReady);
+      session.send('Hi');
+      assert.equal(kept.size, 1);
+      await until(session, lastIs('finished'));
+      assert.equal(kept.size, 0);
+
+      api.send.mock.mockImplementation(rejected);
+      session.send('No');
+      await until(session, sentAs('refused'));
+      assert.equal([...kept.values()][0].message.delivery, 'refused');
+      session.close();
+    });
+
+    it('is tried only once more by itself, however often the chat is opened', { timeout: 10_000 }, async (t) => {
+      const { keeper } = createKeeper(unsent('lost', 1));
+      const api = createApi({ send: mock.fn<ChatApi['send']>(lost) });
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+      const session = new ChatSession(api, () => 'id', keeper);
+      session.open();
+      const settle = async () => {
+        for (let turn = 0; turn < 50; turn += 1) await new Promise(setImmediate);
+      };
+      for (let second = 0; second < 90; second += 1) {
+        await settle();
+        t.mock.timers.tick(1_000);
+      }
+      const tries = api.send.mock.callCount();
+      assert.ok(tries > 3 && tries < 10, `${tries} tries`);
+      session.open();
+      await settle();
+      assert.equal(api.send.mock.callCount(), tries);
+      session.close();
+    });
   });
 
   describe('longer work', () => {
@@ -506,6 +726,35 @@ describe('ChatSession', () => {
       assert.equal(api.loadWork.mock.callCount(), 3);
     });
 
+    it('goes on asking after a request was refused', TEST, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const api = createApi({ loadWork: mock.fn<ChatApi['loadWork']>(() => Promise.reject(new ChatError('signed-out'))) });
+      const session = open(api);
+      while (api.loadWork.mock.callCount() < 1) await new Promise(setImmediate);
+      await new Promise(setImmediate);
+      api.loadWork.mock.mockImplementation(async () => ({ work: [internships], latestId: null, waitingId: null }));
+      t.mock.timers.tick(15_000);
+      await until(session, ({ work }) => work.length === 1);
+      session.close();
+    });
+
+    it('asks only once a minute while nobody sees the page', TEST, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const api = createApi({
+        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [internships], latestId: null, waitingId: null })),
+      });
+      const session = open(api);
+      session.setHidden(true);
+      await until(session, ({ work }) => work.length === 1);
+      await new Promise(setImmediate);
+      t.mock.timers.tick(59_000);
+      await new Promise(setImmediate);
+      assert.equal(api.loadWork.mock.callCount(), 1);
+      t.mock.timers.tick(1_000);
+      while (api.loadWork.mock.callCount() < 2) await new Promise(setImmediate);
+      session.close();
+    });
+
     it('shows a reminder that comes while the chat is open', TEST, async (t) => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       const page = { messages: [question('q'), reply('r', { text: 'Done.' })], nextBefore: null };
@@ -577,7 +826,7 @@ describe('ChatSession', () => {
       assert.equal(lastReply(messages).status, 'working');
       assert.deepEqual(statuses(lastReply(messages)), ['approved']);
       assert.equal(lastReply((await until(session, lastIs('finished'))).messages).text, 'Sent.');
-      assert.deepEqual(api.decide.mock.calls[0].arguments, ['r', 'a', 'approve']);
+      assert.deepEqual(askedOf(api.decide), ['r', 'a', 'approve']);
       session.close();
     });
 
@@ -649,6 +898,19 @@ describe('ChatSession', () => {
       });
       const session = open(api);
       await until(session, lastIs('finished'));
+      session.close();
+    });
+
+    it('does not load the chat again and again when two questions are open', TEST, async () => {
+      const other = reply('s', { status: 'waiting', approvals: [asked('b')] });
+      const api = createApi({
+        loadPage: pageOf(question('q'), waiting(asked('a')), other),
+        loadWork: news('s', 's'),
+      });
+      const session = open(api);
+      await until(session, isReady);
+      await wait(200);
+      assert.ok(api.loadPage.mock.callCount() <= 2, `${api.loadPage.mock.callCount()} pages`);
       session.close();
     });
 
