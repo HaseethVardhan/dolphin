@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CommandButton } from '@/components/shell/command-menu';
 import { MENU_BUTTON, MenuButton } from '@/components/shell/menu-button';
 import { MenuList } from '@/components/shell/menu-list';
 import { useInert } from '@/components/shell/use-inert';
@@ -86,6 +87,7 @@ export function MenuCard({ isOpen, isRoomy, onToggle, onClose, buttonRef }: Menu
             ]}>
             <View className="pb-2 pl-3 pt-1">
               <MenuList size={isRoomy ? 'sm' : 'md'} onNavigate={isRoomy ? undefined : onClose} />
+              <CommandButton />
             </View>
           </Animated.View>
         </View>

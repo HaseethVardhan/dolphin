@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { usePathname } from 'expo-router';
+import { type ComponentRef, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { FadeIn } from '@/components/chat/fade-in';
@@ -7,8 +8,11 @@ import { Button, TextLink } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Appear } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
+import { useApproveShortcut } from '@/hooks/use-approve-shortcut';
+import { shortcutLabel } from '@/hooks/use-shortcut';
 import { approvalLabelsOf } from '@/lib/chat/labels';
 import type { Approval, ApprovalCard as Card, Decision } from '@/lib/chat/types';
+import { useDraftState } from '@/providers/attachments-provider';
 
 /** Longer texts are folded, so that the buttons stay in sight. */
 const FOLDED_LINES = 6;
@@ -140,6 +144,12 @@ interface AnswerProps {
 /** "Always" is asked once more, because it is about everything of its kind from now on. */
 function Answer({ appName, scope, onDecide }: AnswerProps) {
   const [isAsking, setIsAsking] = useState(false);
+  const buttonsRef = useRef<ComponentRef<typeof View>>(null);
+  // The chat stays there while another screen shows.
+  const isShown = usePathname() === '/chat';
+  // With a file in the message box, the same keys send it.
+  const hasFiles = useDraftState().files.length > 0;
+  useApproveShortcut(buttonsRef, () => onDecide('approve'), isShown && !isAsking && !hasFiles);
 
   if (isAsking && scope) {
     return (
@@ -163,8 +173,13 @@ function Answer({ appName, scope, onDecide }: AnswerProps) {
   }
 
   return (
-    <View className="gap-2 sm:flex-row sm:items-center">
-      <Button title="Approve now" variant="primary" onPress={() => onDecide('approve')} />
+    <View ref={buttonsRef} className="gap-2 sm:flex-row sm:items-center">
+      <Button
+        title="Approve now"
+        variant="primary"
+        keys={shortcutLabel('approve')}
+        onPress={() => onDecide('approve')}
+      />
       <View className="flex-row gap-2 sm:flex-1">
         {scope ? (
           <View className="flex-1 sm:flex-none">

@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router/js-tabs';
 
 import { Attention } from '@/components/shell/attention';
+import { CommandMenu } from '@/components/shell/command-menu';
 import { DropZone } from '@/components/shell/drop-zone';
 import { Shell } from '@/components/shell/shell';
 import { TabNews } from '@/components/shell/tab-news';
@@ -36,6 +37,7 @@ export default function AppLayout() {
             </Shell>
             <DropZone />
             <Attention userId={user.id} />
+            <CommandMenu />
           </WelcomeGate>
         </AttachmentsProvider>
       </CallProvider>

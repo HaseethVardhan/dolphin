@@ -14,6 +14,7 @@ import { MOST_FILES } from '@/lib/attachments/file-kind';
 import { FILE_SOURCES, type FileSource, PickError } from '@/lib/attachments/pick';
 import type { Attachment, ReplyStatus } from '@/lib/chat/types';
 import { forgetFirstTask, readFirstTask } from '@/lib/first-task';
+import { HAS_KEYBOARD } from '@/lib/touch';
 import { useDraft, useDraftState } from '@/providers/attachments-provider';
 
 interface ComposerProps {
@@ -43,10 +44,7 @@ const CENTERED = Platform.OS !== 'web' && {
   textAlignVertical: 'center' as const,
 };
 
-const HAS_KEYBOARD =
-  Platform.OS === 'web' &&
-  typeof window !== 'undefined' &&
-  window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+export const MESSAGE_BOX_ID = 'message-box';
 
 /** Remembered, because the screen renders again with each word of a reply. */
 export const Composer = memo(function Composer({
@@ -199,6 +197,7 @@ export const Composer = memo(function Composer({
             ]}>
             <TextInput
               ref={inputRef}
+              nativeID={MESSAGE_BOX_ID}
               accessibilityLabel="Message Dolphin"
               autoFocus={HAS_KEYBOARD}
               multiline

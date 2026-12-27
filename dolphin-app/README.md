@@ -20,7 +20,7 @@ Application screens and navigation are in `src/app`.
 | `/tasks` | Reminders and scheduled tasks | Same |
 | `/memory` | What Dolphin remembers, to read and delete | Same |
 | `/connections` | Gmail, Calendar, Drive, Docs, Sheets, GitHub and LinkedIn, to connect and disconnect, and what is always approved | Same |
-| `/settings` | Account, notifications, voice, light or dark, whether Dolphin moves, and deleting everything | Same |
+| `/settings` | Account, notifications, voice, light or dark, shortcuts, whether Dolphin moves, and deleting everything | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
@@ -132,6 +132,21 @@ name, a voice, and on phones whether it may notify them. Then the empty chat gre
 - `public/manifest.webmanifest` lets an iPhone put Dolphin on its Home Screen, without which it shows none of a website.
 - A signed-out device gets nothing, also when it was signed out without a connection.
 - **The apps need a new build for them**, because their icon and permissions are in `app.json`.
+
+## Keyboard
+
+`src/lib/shortcuts.ts` has all shortcuts there are. ⌘ is Ctrl outside of Apple devices.
+
+| Keys | What they do |
+| --- | --- |
+| ⌘K | Every screen and command, and closes it again |
+| ⌘↵ | Approves the card that is in sight |
+| Esc | Pauses the reply, or closes the menu |
+| ⌘\ | Opens or closes the menu |
+
+- To add one, add it there and call `useShortcut` where it does its work. The settings list it by itself once it is in `keyboard-card.tsx`. Never use a letter alone: people type here, and screen readers use them.
+- ⌘↵ approves only what can be seen, and nothing in the first moment after a card came. A message that is being written goes first.
+- Only browsers have them. The apps are not told of the keys of a connected keyboard.
 
 ## Voice calls
 

@@ -18,6 +18,7 @@ import { MenuCard } from '@/components/shell/menu-card';
 import { MenuDragContext } from '@/components/shell/menu-drag';
 import { MenuSheet } from '@/components/shell/menu-sheet';
 import { useInert } from '@/components/shell/use-inert';
+import { useShortcut } from '@/hooks/use-shortcut';
 import { setPreference, usePreference } from '@/lib/preferences';
 import { HAS_TOUCH } from '@/lib/touch';
 
@@ -105,18 +106,18 @@ export function Shell({ children }: { children: ReactNode }) {
   }
   useEffect(() => progress.set(withTiming(0, SLIDE)), [pathname, progress]);
 
+  useShortcut('menu', () => setIsOpen(!isOpen));
+  useShortcut(
+    'close',
+    () => {
+      setIsOpen(false);
+      // What had it is out of reach now.
+      buttonRef.current?.focus();
+    },
+    isOpen && !isRoomy,
+  );
   useEffect(() => {
-    if (!isOpen || isRoomy) return;
-    if (Platform.OS === 'web') {
-      const closeOnEscape = ({ key }: KeyboardEvent) => {
-        if (key !== 'Escape') return;
-        setIsOpen(false);
-        // What had it is out of reach now.
-        buttonRef.current?.focus();
-      };
-      window.addEventListener('keydown', closeOnEscape);
-      return () => window.removeEventListener('keydown', closeOnEscape);
-    }
+    if (!isOpen || isRoomy || Platform.OS === 'web') return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       setIsOpen(false);
       return true;
