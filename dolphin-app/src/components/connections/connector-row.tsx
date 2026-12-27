@@ -135,15 +135,18 @@ function Disconnect({ onDisconnect }: { onDisconnect: () => Promise<void> }) {
 
   return (
     <View className="flex-row flex-wrap items-center gap-2">
-      <Text variant="note" tone="muted" numberOfLines={1} className="min-w-0 flex-1">
+      <Text variant="note" tone="muted" className="min-w-[84px] flex-1">
         {step === 'idle' ? 'Stop using this account' : 'Are you sure?'}
       </Text>
-      {step === 'sure' ? <Button title="Keep" variant="ghost" onPress={() => setStep('idle')} /> : null}
-      <Button
-        title="Disconnect"
-        busyTitle={step === 'busy' ? 'Disconnecting…' : undefined}
-        onPress={() => (step === 'idle' ? setStep('sure') : void confirm())}
-      />
+      <View className="flex-row gap-2">
+        <Button
+          title="Disconnect"
+          busyTitle={step === 'busy' ? 'Disconnecting…' : undefined}
+          onPress={() => (step === 'idle' ? setStep('sure') : void confirm())}
+        />
+        {/* It comes to where the other button was, so a double click keeps it. */}
+        {step === 'sure' ? <Button title="Keep" variant="ghost" onPress={() => setStep('idle')} /> : null}
+      </View>
     </View>
   );
 }
