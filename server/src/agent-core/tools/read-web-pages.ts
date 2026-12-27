@@ -71,8 +71,10 @@ export const readWebPages = tool({
   execute: async ({ urls, needsCurrent, lookFor }, { context: access, abortSignal, messages }) => {
     access.use();
     const known = knownText(messages);
-    const pages = [...new Set(urls.map((url) => toAddress(url) ?? url))].map((url, index) => {
-      const problem = problemWith(url, known);
+    // The full form of an address can look different from what the user wrote, as with a Hindi domain.
+    const written = new Map(urls.map((url) => [toAddress(url) ?? url, url.trim()]));
+    const pages = [...written].map(([url, asWritten], index) => {
+      const problem = problemWith(url, known) && problemWith(asWritten, known);
       // A refused address must not become known by being in our answer.
       return { url: problem ? `Address ${index + 1}` : url, problem };
     });
