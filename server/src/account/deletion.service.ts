@@ -7,6 +7,7 @@ import {
   type OnApplicationBootstrap,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { ModuleRef } from "@nestjs/core";
 import { waitUntil } from "@prisma/compute";
 
 import { LockedOut } from "../auth/locked-out.ts";
@@ -47,8 +48,8 @@ export class DeletionService implements OnApplicationBootstrap, BeforeApplicatio
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(PineconeService) private readonly pinecone: PineconeService,
-    @Inject(ComposioService) private readonly composio: ComposioService,
     @Inject(LockedOut) private readonly lockedOut: LockedOut,
+    @Inject(ModuleRef) private readonly modules: ModuleRef,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -170,9 +171,11 @@ export class DeletionService implements OnApplicationBootstrap, BeforeApplicatio
   }
 
   private async forgetConnection(userId: string, id: string): Promise<void> {
+    // Looked up here, because the module of the apps needs the one of the memories, and not the other way round.
+    const composio = this.modules.get(ComposioService, { strict: false });
     // Google and the others also list it. That it cannot be taken off there must not stop us.
-    await this.composio.revoke(id).catch(() => false);
-    await this.composio.forget(id);
+    await composio.revoke(id).catch(() => false);
+    await composio.forget(id);
     await changeForUser(this.prisma, userId, async ({ orm }) => {
       const row = await orm.public.AccountDeletion.first({ userId });
       const vendorConnectionIds = row?.vendorConnectionIds.filter((other) => other !== id) ?? [];

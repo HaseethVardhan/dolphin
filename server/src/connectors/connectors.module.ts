@@ -51,6 +51,6 @@ import { SheetsService } from "./sheets/sheets.service.ts";
     LinkedinService,
     PluginService,
   ],
-  exports: [ComposioService, ConnectionService, PluginService],
+  exports: [ConnectionService, PluginService],
 })
 export class ConnectorsModule {}
