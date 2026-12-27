@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { connect } from "node:net";
-import { after, afterEach, before, describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 
 import type { NestExpressApplication } from "@nestjs/platform-express";
 
@@ -26,8 +26,6 @@ describe("the whole server", { timeout: 60_000 }, () => {
   after(async () => {
     await app?.close();
     await chat?.stop();
-  });
-  afterEach(() => {
   });
 
   async function someone(userId = randomUUID()) {
