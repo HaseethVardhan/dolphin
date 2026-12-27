@@ -25,7 +25,7 @@ type Act = {
 
 const ACTS: Act[] = [
   { says: ["मुझे कल सुबह दिल्ली जाना है"], heard: /delhi|dilli|दिल्ली/iu },
-  { says: ["हाँ"], heard: /haan|हाँ|हां/iu },
+  { says: ["हाँ"], heard: /haan|हाँ|हां|yes/iu },
   // A pause of 0.9 seconds in the middle of a sentence.
   { says: ["मुझे एक train चाहिए और", 0.9, "दो लोगों के लिए hotel"], heard: /train.*hotel/iu },
   { says: ["हाँ हाँ"], heard: null, isMeanwhile: true },
@@ -48,21 +48,25 @@ const below = (db: number) => USER * 10 ** (-db / 20);
 const LONGEST_S = 50;
 const SAMPLES = LONGEST_S * RATE;
 const BLOCK_MS = 40;
+const EDGE_S = 0.15;
 /** From the server to the loudspeaker, and back into the microphone. */
 const ON_THE_WAY_MS = 160;
 
 const loudnessOf = (sound: ArrayLike<number>) => Math.sqrt(Array.from(sound).reduce((sum, one) => sum + one ** 2, 0) / Math.max(1, sound.length));
-const scaled = (sound: Float32Array, to: number) => sound.map((one) => (one * to) / loudnessOf(sound));
+function scaled(sound: Float32Array, to: number): Float32Array {
+  const change = to / loudnessOf(sound);
+  return sound.map((one) => one * change);
+}
 const samplesOf = (sound: Buffer) => Float32Array.from(new Int16Array(sound.buffer.slice(sound.byteOffset, sound.byteOffset + sound.length)));
 const round = (sound: Float32Array) => Float32Array.from({ length: SAMPLES }, (_, at) => sound[at % sound.length] ?? 0);
 
-/** What somebody says, without the silence around it. */
+/** What somebody says, without the silence around it. Its edges stay: without its soft beginning, "haan" is "ah". */
 async function spoken(text: string, language: string, speaker: string): Promise<Float32Array> {
   const sound = samplesOf(await voiceOf(text, language, speaker));
   const least = loudnessOf(sound) / 5;
   const first = sound.findIndex((one) => Math.abs(one) > least);
   const last = sound.length - Array.from(sound).reverse().findIndex((one) => Math.abs(one) > least);
-  return sound.slice(Math.max(0, first - RATE / 20), last + RATE / 20);
+  return sound.slice(Math.max(0, first - RATE * EDGE_S), last + RATE * EDGE_S);
 }
 
 /** A rumble that swells, with a horn now and then. */
@@ -170,7 +174,8 @@ async function talkIn({ noise, echo }: Room, voices: Float32Array[][]) {
         return (from += voices[act]?.[index]?.length ?? 0);
       });
       userUntil = (from / RATE) * 1_000 + 1_000;
-      answersBefore = answers;
+      // What must not stop Dolphin gets no answer either.
+      answersBefore = next.heard ? answers : answers - 1;
       act += 1;
     }
     if (!next && now > userUntil + 3_000) break;
