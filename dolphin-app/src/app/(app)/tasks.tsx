@@ -1,12 +1,12 @@
 import { useFocusEffect } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
 import { useCallback, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, View } from 'react-native';
 
 import { NotificationsHint } from '@/components/notifications/notifications-hint';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
+import { Button, TextLink } from '@/components/ui/button';
 import { TravelDot } from '@/components/ui/motion';
 import { type Status, StatusBadge } from '@/components/ui/status-badge';
 import { Text } from '@/components/ui/text';
@@ -17,9 +17,12 @@ import {
   type ReminderAction,
   type ReminderInfo,
 } from '@/lib/memory/api';
-import { describeWhen } from '@/lib/memory/repeat';
+import { describeWhen, isOpen } from '@/lib/memory/repeat';
 import { type Message, messageOf } from '@/lib/message';
 import { useAuth } from '@/providers/auth-provider';
+
+/** What is over is there to look something up, and hardly anyone does. */
+const MOST_OVER = 5;
 
 export function generateMetadata(): Metadata {
   return { title: 'Tasks · Dolphin', robots: { index: false } };
@@ -31,6 +34,7 @@ export default function TasksScreen() {
   /** Null until the server has said what there is. */
   const [items, setItems] = useState<MemoryItem[] | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [areAllShown, setAreAllShown] = useState(false);
   const [error, setError] = useState<{ message: Message; canReload: boolean } | null>(null);
   // What was asked for before the last change is out of date when it comes.
   const latestRef = useRef(0);
@@ -41,7 +45,7 @@ export default function TasksScreen() {
     try {
       const next = await listReminders(userId);
       if (turn !== latestRef.current) return;
-      setItems(next.sort(byWhatComesNext));
+      setItems(next);
       setError((current) => (current?.canReload ? null : current));
     } catch (cause) {
       if (turn !== latestRef.current) return;
@@ -52,7 +56,14 @@ export default function TasksScreen() {
   useFocusEffect(
     useCallback(() => {
       void load();
-      return () => setError(null);
+      // One can have come while the app was put away.
+      const appState = AppState.addEventListener('change', (next) => {
+        if (next === 'active') void load();
+      });
+      return () => {
+        appState.remove();
+        setError(null);
+      };
     }, [load]),
   );
 
@@ -76,8 +87,18 @@ export default function TasksScreen() {
     }
   }
 
+  const planned = (items ?? []).filter(({ reminder }) => reminder && isOpen(reminder)).sort(byTime);
+  const over = (items ?? []).filter(({ reminder }) => reminder && !isOpen(reminder)).sort(newestFirst);
+  const shownOver = areAllShown ? over : over.slice(0, MOST_OVER);
+  const cardOf = (item: MemoryItem) =>
+    item.reminder ? (
+      <TaskCard key={item.id} item={item} reminder={item.reminder} onAct={(action) => act(item.id, action)} />
+    ) : null;
+
   return (
-    <SectionScreen title="Tasks" intro="What Dolphin will do or remind you of.">
+    <SectionScreen
+      title="Tasks"
+      intro="What Dolphin reminds you of or brings up. To change one, tell Dolphin in the chat.">
       {error ? (
         <Alert
           tone="destructive"
@@ -92,72 +113,71 @@ export default function TasksScreen() {
             <TravelDot />
           </View>
         )
-      ) : items.length === 0 ? (
-        <View className="gap-1 rounded-[20px] border border-border bg-card p-5">
-          <Text variant="title">Nothing planned yet</Text>
-          <Text variant="small" tone="soft">
-            Say it in the chat or on a call, such as “Remind me to pay the electricity bill on Friday”.
-          </Text>
-        </View>
       ) : (
-        <View className="gap-3">
-          <View className="flex-row items-center justify-between">
-            <Text variant="small" tone="soft">
-              {items.length === 1 ? '1 task' : `${items.length} tasks`}
-            </Text>
-            <Button
-              title="Refresh"
-              busyTitle={isRefreshing ? 'Refreshing…' : undefined}
-              variant="ghost"
-              icon="retry"
-              onPress={() => void refresh()}
-            />
-          </View>
-          {userId && items.some(({ reminder }) => reminder && isOpen(reminder)) ? (
-            <NotificationsHint userId={userId} />
-          ) : null}
-          {items.map((item) =>
-            item.reminder ? (
-              <TaskCard
-                key={item.id}
-                item={item}
-                reminder={item.reminder}
-                onAct={(action) => act(item.id, action)}
+        <>
+          <View className="gap-3">
+            <View className="flex-row items-center justify-between">
+              <Text accessibilityRole="header" variant="title">
+                {planned.length > 0 ? `Coming up · ${planned.length}` : 'Coming up'}
+              </Text>
+              <Button
+                title="Refresh"
+                busyTitle={isRefreshing ? 'Refreshing…' : undefined}
+                variant="ghost"
+                icon="retry"
+                onPress={() => void refresh()}
               />
-            ) : null,
-          )}
-        </View>
+            </View>
+            {planned.length === 0 ? (
+              <View className="gap-1 rounded-[20px] border border-border bg-card p-5">
+                <Text variant="title">Nothing planned</Text>
+                <Text variant="small" tone="soft">
+                  Say “Remind me to pay the electricity bill on Friday” in the chat or on a call.
+                </Text>
+              </View>
+            ) : null}
+            {userId && planned.length > 0 ? <NotificationsHint userId={userId} /> : null}
+            {planned.map(cardOf)}
+          </View>
+
+          {over.length > 0 ? (
+            <View className="gap-3">
+              <Text accessibilityRole="header" variant="title">
+                Earlier
+              </Text>
+              {shownOver.map(cardOf)}
+              {over.length > shownOver.length ? (
+                <View className="items-start px-1 pt-1">
+                  <TextLink title={`Show all ${over.length}`} onPress={() => setAreAllShown(true)} />
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+        </>
       )}
     </SectionScreen>
   );
 }
 
-function isOpen({ status }: ReminderInfo): boolean {
-  return status === 'pending' || status === 'waiting_approval';
+/** The next one first, and those that wait for a topic last. */
+function byTime({ reminder: one }: MemoryItem, { reminder: other }: MemoryItem): number {
+  const timeOf = (reminder: MemoryItem['reminder']) =>
+    reminder?.dueAt ? Date.parse(reminder.dueAt) : Number.MAX_SAFE_INTEGER;
+  return timeOf(one) - timeOf(other);
 }
 
-/** What is still to come, the next one first. Then what is over, as the server has it: the newest first. */
-function byWhatComesNext({ reminder: one }: MemoryItem, { reminder: other }: MemoryItem): number {
-  if (!one || !other) return 0;
-  if (isOpen(one) !== isOpen(other)) return isOpen(one) ? -1 : 1;
-  if (!isOpen(one)) return 0;
-  const timeOf = ({ dueAt }: ReminderInfo) => (dueAt ? Date.parse(dueAt) : Number.MAX_SAFE_INTEGER);
-  return timeOf(one) - timeOf(other);
+function newestFirst({ reminder: one }: MemoryItem, { reminder: other }: MemoryItem): number {
+  const timeOf = (reminder: MemoryItem['reminder']) => Date.parse(reminder?.lastRunAt ?? reminder?.dueAt ?? '') || 0;
+  return timeOf(other) - timeOf(one);
 }
 
 /** Nothing for one that simply waits for its time. */
 function statusOf({ status, kind, lastRunAt }: ReminderInfo): Status | null {
-  switch (status) {
-    case 'pending':
-      return null;
-    case 'waiting_approval':
-      return { label: 'Needs approval', icon: 'alert', tone: 'warning' };
-    case 'cancelled':
-      return { label: 'Cancelled', icon: 'close', tone: 'neutral' };
-    case 'done':
-      // It was sent, which does not say that the user has done it.
-      return { label: kind === 'remind' && lastRunAt ? 'Reminded' : 'Done', icon: 'check', tone: 'success' };
-  }
+  if (status === 'cancelled') return { label: 'Cancelled', icon: 'close', tone: 'neutral' };
+  if (status !== 'done') return null;
+  // It was brought up in the chat, which does not say that anyone has done it.
+  if (lastRunAt) return { label: kind === 'task' ? 'Asked you' : 'Reminded', icon: 'check', tone: 'neutral' };
+  return { label: 'Done', icon: 'check', tone: 'success' };
 }
 
 interface TaskCardProps {
@@ -179,10 +199,9 @@ function TaskCard({ item, reminder, onAct }: TaskCardProps) {
     setIsAsking(false);
   }
 
-  const button = (action: ReminderAction, title: string, variant?: 'primary') => (
+  const button = (action: ReminderAction, title: string) => (
     <Button
       title={title}
-      variant={variant}
       busyTitle={busy === action ? 'Saving…' : undefined}
       disabled={busy !== null}
       onPress={() => void act(action)}
@@ -207,36 +226,41 @@ function TaskCard({ item, reminder, onAct }: TaskCardProps) {
         </Text>
       </View>
 
-      {!isOpen(reminder) ? null : isAsking ? (
+      {isOpen(reminder) ? (
         <View className="flex-row flex-wrap items-center gap-2 pt-1">
-          <Text variant="note" tone="muted" className="min-w-[84px] flex-1">
-            Are you sure?
-          </Text>
-          <View className="flex-row gap-2">
-            {/* First, so a double click on the button that asked never lands on the one that does it. */}
-            <Button
-              title="Keep"
-              variant="ghost"
-              disabled={busy !== null}
-              onPress={() => setIsAsking(false)}
-            />
-            {button('cancel', repeats ? 'Stop repeating' : 'Cancel it')}
+          {/* It is there all the time, so the question is read aloud when it comes. */}
+          <View accessibilityLiveRegion="polite" className={isAsking ? 'min-w-[84px] flex-1' : 'sr-only'}>
+            {isAsking ? (
+              <Text variant="note" tone="muted">
+                {repeats ? 'Stop it for good?' : 'Cancel it for good?'}
+              </Text>
+            ) : null}
           </View>
+          {isAsking ? (
+            <View className="flex-row gap-2">
+              {/* First, so a double click on the button that asked never lands on the one that does it. */}
+              <Button
+                title="Keep"
+                variant="ghost"
+                disabled={busy !== null}
+                onPress={() => setIsAsking(false)}
+              />
+              {button('cancel', repeats ? 'Yes, stop it' : 'Yes, cancel it')}
+            </View>
+          ) : (
+            <>
+              {repeats ? null : button('complete', 'Mark done')}
+              <Button
+                title={repeats ? 'Stop repeating' : 'Cancel'}
+                // Without a border it would look out of line on its own.
+                variant={repeats ? 'secondary' : 'ghost'}
+                disabled={busy !== null}
+                onPress={() => setIsAsking(true)}
+              />
+            </>
+          )}
         </View>
-      ) : (
-        <View className="flex-row flex-wrap items-center gap-2 pt-1">
-          {reminder.status === 'waiting_approval' ? button('approve', 'Approve', 'primary') : null}
-          {reminder.status === 'waiting_approval' && repeats ? button('skip', 'Skip this time') : null}
-          {repeats ? null : button('complete', 'Mark done')}
-          <Button
-            title={repeats ? 'Stop repeating' : 'Cancel'}
-            // Without a border it would look out of line on its own.
-            variant={repeats && reminder.status === 'pending' ? 'secondary' : 'ghost'}
-            disabled={busy !== null}
-            onPress={() => setIsAsking(true)}
-          />
-        </View>
-      )}
+      ) : null}
     </View>
   );
 }
