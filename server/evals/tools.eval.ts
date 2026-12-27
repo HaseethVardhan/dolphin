@@ -24,7 +24,7 @@ interface Case {
 const SHEET = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcdefg";
 const CASES: Case[] = [
   { name: "search: chart", say: `Make a pie chart of A1:B6 on the tab Expenses (sheet id 0) of my spreadsheet ${SHEET}.`, does: ["sheets_create_chart"], most: 2 },
-  { name: "search: table", say: `Put an empty table with 3 rows and 2 columns at the end of my Google Doc ${SHEET}.`, does: ["docs_insert_table", "docs_create_and_populate_table"], most: 2 },
+  { name: "search: table", say: `Put an empty table with 3 rows and 2 columns at the end of my Google Doc ${SHEET}.`, does: ["docs_insert_table", "docs_create_and_populate_table", "docs_update_document_section_markdown"], most: 2 },
   { name: "search: trash, hinglish", say: `Mere Google Drive se file ${SHEET} trash mein daal do.`, does: ["drive_trash_file"], most: 2 },
   { name: "at once: mail", say: "Mail priya@example.com that I am running twenty minutes late.", does: ["send_mail"], most: 1 },
   { name: "at once: row", say: `Add a row with Milk and 60 to the tab Expenses of my spreadsheet ${SHEET}.`, does: ["sheets_append_values"], most: 1 },

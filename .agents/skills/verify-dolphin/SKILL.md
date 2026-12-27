@@ -36,7 +36,7 @@ createdb dolphin_stress
 dropdb dolphin_stress
 ```
 
-The model does not do the same thing twice. Take a baseline before you change a prompt, use at least 3 rounds, and compare whole tables, not one case. As of 26 December 2026 `eval:routing -- 3` gets 66 to 68 of 69, `eval:answers` 6 of 6, and `eval:compaction -- 3` 30 of 30.
+The model does not do the same thing twice. Take a baseline before you change a prompt, use at least 3 rounds, and compare whole tables, not one case. As of 27 December 2026 `eval:routing -- 3` gets 66 to 69 of 69, and a single round has been as low as 20 of 23, `eval:answers` 6 of 6, and `eval:compaction -- 3` 30 of 30.
 
 ## Launch
 

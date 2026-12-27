@@ -118,7 +118,8 @@ export const APP_TOOLS_ON_A_CALL = [...LOOKING_ON_A_CALL, ...CHANGING_ON_A_CALL]
 export const USUAL_APP_TOOLS: ToolName[] = [
   ...APP_TOOLS_ON_A_CALL,
   ...MAIL_TOOLS,
-  "docs_update_document_markdown",
+  // Not the one that writes a document anew: the model would take it for every small change.
+  "docs_update_document_section_markdown",
   "sheets_create_spreadsheet",
   "sheets_update_values",
   "github_create_pull_request",
