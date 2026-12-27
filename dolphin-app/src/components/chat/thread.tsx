@@ -18,6 +18,7 @@ import {
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { AssistantMessageView, UserMessageView } from '@/components/chat/message';
+import { RowBoundary } from '@/components/chat/row-boundary';
 import { easeTo, type Glide, glideToEnd } from '@/components/chat/take-off';
 import { WorkLine } from '@/components/chat/work-line';
 import { type Dock, DockedScrollView, keyboardHeight } from '@/components/keyboard/keyboard';
@@ -387,16 +388,18 @@ const Row = memo(function Row({
           {timeLabel(new Date(message.createdAt), new Date(today))}
         </Text>
       ) : null}
-      {message.role === 'user' ? (
-        <UserMessageView message={message} session={session} getDrop={getDrop} />
-      ) : (
-        <AssistantMessageView
-          message={message}
-          isLatest={isLatest}
-          isConnectionLost={isConnectionLost}
-          session={session}
-        />
-      )}
+      <RowBoundary text={message.text}>
+        {message.role === 'user' ? (
+          <UserMessageView message={message} session={session} getDrop={getDrop} />
+        ) : (
+          <AssistantMessageView
+            message={message}
+            isLatest={isLatest}
+            isConnectionLost={isConnectionLost}
+            session={session}
+          />
+        )}
+      </RowBoundary>
     </View>
   );
 });

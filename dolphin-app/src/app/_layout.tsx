@@ -14,6 +14,8 @@ import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
 applyTheme();
 
+export { ErrorScreen as ErrorBoundary } from '@/components/error-screen';
+
 const COLOR_VARIABLES = [
   '--color-background',
   '--color-card',

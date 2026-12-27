@@ -11,6 +11,8 @@ import { AttachmentsProvider } from '@/providers/attachments-provider';
 import { CallProvider } from '@/providers/call-provider';
 import { ChatProvider } from '@/providers/chat-provider';
 
+export { ErrorScreen as ErrorBoundary } from '@/components/error-screen';
+
 /** The screens stay in place while another one shows, so the chat keeps its position and draft. */
 export default function AppLayout() {
   const { user } = useAuth();

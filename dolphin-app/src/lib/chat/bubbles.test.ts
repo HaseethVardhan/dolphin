@@ -125,3 +125,13 @@ describe('BubbleReader', () => {
     assert.deepEqual(cut('Here it is.\n\n| City | Ti'), ['words: Here it is.']);
   });
 });
+
+describe('text that no person would write', () => {
+  it('still becomes bubbles, whatever state the reply is in', () => {
+    for (const text of [`${'>'.repeat(20_000)} a`, `${'- '.repeat(20_000)}a`, '**a '.repeat(5_000), '['.repeat(20_000)]) {
+      for (const status of ['growing', 'cut-off', 'complete'] as const) {
+        assert.ok(read(text, [], status).length > 0);
+      }
+    }
+  });
+});

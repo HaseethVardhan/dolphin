@@ -77,6 +77,10 @@ the changes it has not confirmed on top. A change that fails is taken away again
   can be looked up beside the reply.
 - `src/lib/markdown` reads a reply while it grows. It closes what is half written, so stars, brackets and
   pipes never show, and reads finished blocks only once.
+- A reply stays in the chat for good, so nothing a model writes may stop the app. Read Markdown only with
+  `read-markdown.ts`, which survives any text. A message that still cannot be drawn shows its bare words (`row-boundary.tsx`), and a
+  page that cannot shows `error-screen.tsx`.
+- A link whose words name another address than its own says where it really leads (`links.ts`). Pictures in a reply are never loaded.
 - Before Dolphin changes something in a connected app, `approval-card.tsx` shows what exactly, with Approve now, Always
   approve and Decline. The server writes what is on it. There is one card at a time, and what was decided stays as one
   line in its place. "Always" says first what it means. Typing something else changes or ends it.
