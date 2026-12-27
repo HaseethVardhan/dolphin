@@ -25,6 +25,7 @@ import {
   type RunOutcome,
   saveEnd,
 } from "../chat/run-lease.ts";
+import { NotificationService } from "../notifications/notification.service.ts";
 import { describeWork } from "./describe-work.ts";
 import { type JobRow, JobStore, type SubtaskRow } from "./job.store.ts";
 import { briefing, reportOf, toWriterInput, WRAP_UP_AFTER_MS } from "./reports.ts";
@@ -58,6 +59,7 @@ export class JobService implements OnApplicationBootstrap, BeforeApplicationShut
   constructor(
     @Inject(JobStore) private readonly store: JobStore,
     @Inject(ChatStore) private readonly chat: ChatStore,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -131,8 +133,15 @@ export class JobService implements OnApplicationBootstrap, BeforeApplicationShut
   /** Trouble with the chat of one user must not hold up the others. */
   private async deliver(userId: string): Promise<void> {
     try {
-      for (const { id, createdAt } of await this.chat.deliver(userId)) {
+      for (const { job: { id, title, createdAt }, failure } of await this.chat.deliver(userId)) {
         this.logger.log(`Job ${id} is answered, ${secondsSince(createdAt)} s after it was started`);
+        this.notifications.tell(userId, {
+          kind: "answers",
+          title: failure === null ? "Your answer is ready" : "Dolphin could not finish",
+          body: title,
+          url: "/chat",
+          tag: id,
+        });
       }
     } catch (error) {
       this.logger.error(`Could not deliver an answer yet: ${String(error)}`);

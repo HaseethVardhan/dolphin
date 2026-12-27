@@ -101,14 +101,6 @@ export class MemoryService {
     return this.store.updateReminder(userId, id, action, options);
   }
 
-  registerPushToken(userId: string, token: string, platform: "android" | "ios") {
-    return this.store.savePushToken(userId, token, platform);
-  }
-
-  removePushToken(userId: string, token: string) {
-    return this.store.deletePushToken(userId, token);
-  }
-
   /** For what could write something of the user down again after it is deleted. It has to stop first. */
   beforeDeletion(stop: (userId: string) => Promise<void>): void {
     this.stops.push(stop);

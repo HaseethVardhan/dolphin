@@ -9,6 +9,8 @@ model UserProfile {
   id        Uuid      @id
   email     String?
   timezone  String    @default("Asia/Kolkata")
+  /// What they do not want to be notified of. See `NOTIFICATIONS`.
+  mutedNotifications String[] @default([]) @map("muted_notifications")
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @onCreate(now()) @onUpdate(now()) @map("updated_at")
 
@@ -308,11 +310,29 @@ model ForgottenMemory {
   @@map("forgotten_memories")
 }
 
+/// A tab or an app that somebody looks at, by an id that it picks when it is opened. Gone a while after that.
+model Presence {
+  id        Uuid     @id
+  userId    Uuid     @map("user_id")
+  /// When its user last touched it. What came before that, they have seen.
+  usedAt    DateTime @map("used_at")
+  /// Until then it shows, unless it says something else.
+  hereUntil DateTime @map("here_until")
+
+  @@index([userId])
+  @@map("presence")
+}
+
+/// A device that is notified: a phone with the app, or a browser.
 model PushToken {
   id        Uuid     @id
   userId    Uuid     @map("user_id")
+  /// What Expo calls the phone, or the address where the browser gets its messages.
   token     String   @unique
+  /// android, ios or web
   platform  String
+  /// Only of a browser, which can read nothing that is not encrypted for it. See `WebKeys`.
+  webKeys   Json(storage: jsonb)? @map("web_keys")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @onCreate(now()) @onUpdate(now()) @map("updated_at")
 

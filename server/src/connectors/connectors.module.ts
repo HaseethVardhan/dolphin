@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 
 import { FilesModule } from "../files/files.module.ts";
+import { NotificationsModule } from "../notifications/notifications.module.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { CalendarClient } from "./calendar/calendar-client.ts";
 import { CalendarService } from "./calendar/calendar.service.ts";
@@ -25,7 +26,7 @@ import { SheetsClient } from "./sheets/sheets-client.ts";
 import { SheetsService } from "./sheets/sheets.service.ts";
 
 @Module({
-  imports: [FilesModule],
+  imports: [FilesModule, NotificationsModule],
   controllers: [ConnectorsController],
   providers: [
     PrismaService,

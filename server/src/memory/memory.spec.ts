@@ -18,6 +18,8 @@ let service: import("./memory.service.ts").MemoryService;
 let jobs: import("./memory-jobs.service.ts").MemoryJobsService;
 let indexedStore: import("./memory.store.ts").MemoryStore;
 let model: Awaited<ReturnType<typeof listen>> | undefined;
+/** What users were notified of. */
+let told: import("../notifications/notification.ts").Notification[] = [];
 
 /** Stands in for Pinecone: what it has, by the id of the memory. */
 const pinecone = {
@@ -118,7 +120,7 @@ describe("memory system", { timeout: 60_000 }, () => {
     chatStore = new ChatStore({ db });
     const { MemoryJobsService } = await import("./memory-jobs.service.ts");
     const { MemoryService } = await import("./memory.service.ts");
-    jobs = new MemoryJobsService(store);
+    jobs = new MemoryJobsService(store, { tell: (_userId, notification) => void told.push(notification) });
     service = new MemoryService(store, jobs);
   });
 
@@ -368,7 +370,7 @@ describe("memory system", { timeout: 60_000 }, () => {
       update: {},
     });
     await store.saveMemory(userId, { type: "semantic", key: "city", value: "Pune", content: "Lives in Pune" });
-    await store.savePushToken(userId, "ExponentPushToken[test-delete-123]", "android");
+    await db.orm.public.PushToken.create({ id: randomUUID(), userId, token: "ExponentPushToken[test-delete-123]", platform: "android" });
     await chatStore.saveSummary(userId, null, { text: "Some summary", upTo: 1 }, []);
     await store.saveEpisodes(userId, [], { sourceMessageIds: [], upTo: 1 });
     const { memory } = await store.saveMemory(userId, { type: "semantic", key: "pet", content: "Has a cat" });
@@ -377,7 +379,7 @@ describe("memory system", { timeout: 60_000 }, () => {
 
     await store.deleteAllUserData(userId);
     assert.equal((await store.listActive(userId)).length, 0);
-    assert.equal((await store.getPushTokens(userId)).length, 0);
+    assert.equal(await db.orm.public.PushToken.first({ userId }), null);
     assert.equal(await store.getSummary(userId), null);
     assert.equal(await db.orm.public.ForgottenMemory.first({ userId }), null);
     assert.equal(await db.orm.public.EpisodeProgress.first({ userId }), null);
@@ -1167,7 +1169,7 @@ describe("memory system", { timeout: 60_000 }, () => {
     await exchange(userId, "Hi");
     const { memory } = await store.saveMemory(userId, { type: "prospective", kind: "task", dueAt: past(), content: "Summarize my day" });
     const { MemoryJobsService } = await import("./memory-jobs.service.ts");
-    const stopping = new MemoryJobsService(store);
+    const stopping = new MemoryJobsService(store, { tell: () => {} });
     await answerJobs(async () => {
       await stopping.beforeApplicationShutdown();
       await delay(100);
@@ -1178,23 +1180,20 @@ describe("memory system", { timeout: 60_000 }, () => {
     assert.equal((await statusOf(userId, memory.id))?.status, "pending");
   });
 
-  it("wakes the phones of the user, and forgets those that are gone", async () => {
+  it("notifies the user of what is due, in their own words", async () => {
     const userId = randomUUID();
-    const [gone, here] = [`ExponentPushToken[${randomUUID()}]`, `ExponentPushToken[${randomUUID()}]`];
-    await store.savePushToken(userId, gone, "android");
-    await store.savePushToken(userId, here, "android");
-    await store.saveMemory(userId, { type: "prospective", dueAt: past(), content: "Call mom" });
-    const { fetch } = globalThis;
-    let sent: { to: string; body: string; priority?: string; channelId?: string }[] = [];
-    globalThis.fetch = async (_url, init) => {
-      sent = JSON.parse(String(init?.body));
-      return Response.json({ data: sent.map(({ to }) => (to === gone ? { status: "error", details: { error: "DeviceNotRegistered" } } : { status: "ok", id: "1" })) });
+    const due = async (content: string, more: object = {}) => {
+      told = [];
+      const { memory } = await store.saveMemory(userId, { type: "prospective", dueAt: past(), content, ...more });
+      await jobs.processDueReminders();
+      const mine = told.filter(({ tag }) => tag === memory.id);
+      return mine.map(({ kind, title, body, url }) => [kind, title, body, url]);
     };
-    await jobs.processDueReminders().finally(() => (globalThis.fetch = fetch));
-    assert.deepEqual(sent.map(({ to }) => to).sort(), [gone, here].sort());
-    // Android otherwise keeps it until somebody picks up the phone.
-    assert.deepEqual([sent[0]?.priority, sent[0]?.channelId, sent[0]?.body], ["high", "reminders", "Reminder: Call mom"]);
-    assert.deepEqual((await store.getPushTokens(userId)).map(({ token }) => token), [here]);
+    assert.deepEqual(await due("Remind me to call mom"), [["reminders", "Reminder", "Call mom", "/chat"]]);
+    assert.deepEqual(await due("Pay the rent", { kind: "task" }), [["reminders", "Task due", "Pay the rent", "/chat"]]);
+    assert.deepEqual(await due("Pay the bill", { kind: "task", needsApproval: true }), [
+      ["reminders", "Approve this task?", "Pay the bill", "/tasks"],
+    ]);
   });
 
   it("saves a fact again once it has expired, and never twice", async () => {

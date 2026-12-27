@@ -20,7 +20,7 @@ import { isOpen, progressOf } from "../chat/chat-message.ts";
 import { LONGEST_SUMMARY } from "../chat/summary.ts";
 import { describeFiles, filesOf } from "../files/attached-file.ts";
 import type { Models } from "../prisma/contract.d.ts";
-import { sendPush } from "../notifications/push.ts";
+import { NotificationService } from "../notifications/notification.service.ts";
 import { runBackgroundJson, runBackgroundText } from "./memory-llm.ts";
 import { type DueReminder, type ForgottenRow, MemoryStore, saidIn } from "./memory.store.ts";
 import { estimateTextTokens, MEMORY_LIMITS, type MemoryItem, SEMANTIC_CATEGORIES } from "./memory.types.ts";
@@ -124,7 +124,10 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   private isStopping = false;
   private readonly shutdown = new AbortController();
 
-  constructor(@Inject(MemoryStore) private readonly store: MemoryStore) {}
+  constructor(
+    @Inject(MemoryStore) private readonly store: MemoryStore,
+    @Inject(NotificationService) private readonly notifications: Pick<NotificationService, "tell">,
+  ) {}
 
   onApplicationBootstrap(): void {
     const redisUrl = (process.env.REDIS_URL || "").trim();
@@ -720,7 +723,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     }
   }
 
-  /** Scans Postgres for due reminders/tasks, posts chat messages, and sends Expo push notifications. */
+  /** Scans Postgres for due reminders/tasks, posts chat messages, and notifies the user. */
   async processDueReminders(): Promise<void> {
     if (this.isStopping) return;
     try {
@@ -739,20 +742,19 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
 
   /** Whether the user was told. What does not work now stays due, and does not keep the others back. */
   private async remind(reminder: DueReminder): Promise<boolean> {
-    const { userId, memoryId, kind } = reminder;
+    const { userId, memoryId, content, needsApproval } = reminder;
     try {
       if (!(await this.store.isChatFree(userId))) return false;
       const text = await this.reminderText(reminder);
       if (!(await this.store.postReminder(reminder, text))) return false;
-      const tokens = await this.store.getPushTokens(userId);
-      const gone = await sendPush(tokens.map(({ token }) => token), {
-        title: kind === "task" ? "Dolphin Task" : "Dolphin Reminder",
-        body: text.slice(0, 200),
-        data: { memoryId, kind },
-        priority: "high",
-        channelId: "reminders",
+      this.notifications.tell(userId, {
+        kind: "reminders",
+        title: titleOf(reminder),
+        body: withoutRequest(content),
+        // There it has a button to approve it with.
+        url: needsApproval ? "/tasks" : "/chat",
+        tag: memoryId,
       });
-      for (const token of gone) await this.store.deletePushToken(userId, token);
       return true;
     } catch (error) {
       this.logger.warn(`Could not remind ${userId}: ${error instanceof Error ? error.message : String(error)}`);
@@ -795,6 +797,13 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       return withoutSummary;
     }
   }
+}
+
+/** Above what it is about, in a notification. */
+function titleOf({ content, kind, needsApproval }: DueReminder): string {
+  if (needsApproval) return "Approve this task?";
+  if (kind === "remind") return "Reminder";
+  return isSummaryTask(content) ? "Your summary is ready" : "Task due";
 }
 
 function isSummaryTask(content: string): boolean {

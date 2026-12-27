@@ -97,11 +97,6 @@ export class ReplyRun {
     return { ...reply, steps: [...reply.steps, ...calls], isRetrying: this.isRetrying };
   }
 
-  /** Someone has the chat open, and sees what happens. */
-  isWatched(): boolean {
-    return this.emitter.listenerCount("event") > 0;
-  }
-
   /** Tells those who watch that something changed besides what `apply` was told. */
   show(): void {
     this.emit({ type: "reply", reply: this.snapshot() });

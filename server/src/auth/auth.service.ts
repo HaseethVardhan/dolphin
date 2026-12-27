@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import { PrismaService } from "../prisma.service.ts";
 import type { AuthenticatedUser } from "./decorators/current-user.decorator.ts";
 
@@ -24,7 +24,7 @@ function sanitizeTimezone(raw: string | undefined): string | undefined {
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async getOrCreateProfile(
     user: AuthenticatedUser,

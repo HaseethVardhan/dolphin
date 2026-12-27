@@ -20,6 +20,7 @@ import { JobService } from "../jobs/job.service.ts";
 import { toWriterInput } from "../jobs/reports.ts";
 import { MemoryService } from "../memory/memory.service.ts";
 import { saidIn } from "../memory/memory.store.ts";
+import { NotificationService } from "../notifications/notification.service.ts";
 import {
   type AssistantMessage,
   type ChatMessage,
@@ -64,6 +65,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(PluginService) private readonly plugins: PluginService,
     @Inject(ApprovalService) private readonly approvals: ApprovalService,
     @Inject(ApprovalStore) private readonly decisions: ApprovalStore,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -309,17 +311,12 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     }
 
     await stopSaving();
-    await this.saveLast(run, outcome);
+    const isSaved = await this.saveLast(run, outcome);
     if (outcome?.status === "finished") {
       this.memory.onReplyFinished(run.userId, run.id);
     }
-    if (outcome?.status === "waiting" && !run.isWatched()) {
-      waitUntil(
-        this.approvals.notify(run.userId, run.approvals).catch((error) =>
-          this.logger.warn(`Could not tell the user that reply ${run.id} waits: ${String(error)}`),
-        ),
-      );
-    }
+    // Otherwise the user has moved on, or another run goes on with it.
+    if (outcome && isSaved) this.notify(run, outcome);
     this.logger.log(
       `Reply ${run.id} ${outcome?.status ?? "suspended"} after ${Date.now() - startedAt} ms, ${tokens.input} tokens in, ${tokens.output} out`,
     );
@@ -327,6 +324,19 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     if (isFull && !this.isStopping) {
       waitUntil(this.compaction.compact(run.userId), { signal: AbortSignal.timeout(LONGEST_AWAKE_MS) });
     }
+  }
+
+  /** For someone who has put the phone away. What was said stays in the chat: this goes through Apple and Google. */
+  private notify({ id, userId, approvals }: Pick<ReplyRun, "id" | "userId" | "approvals">, { status }: ReplyOutcome): void {
+    if (status === "waiting") return this.approvals.notify(userId, approvals);
+    this.notifications.tell(userId, {
+      kind: "answers",
+      url: "/chat",
+      tag: id,
+      ...(status === "finished"
+        ? { title: "Dolphin replied", body: "Your answer is in the chat." }
+        : { title: "Dolphin could not reply", body: "Open the chat to try again." }),
+    });
   }
 
   /** Ends early when the reply is paused or stopped. The summary is written all the same. */
@@ -340,11 +350,13 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     ]).finally(() => isOver.abort());
   }
 
-  private saveLast(run: ReplyRun, outcome: ReplyOutcome | null): Promise<void> {
-    return saveEnd(
+  /** False when the reply is no longer ours, or could not be saved. */
+  private async saveLast(run: ReplyRun, outcome: ReplyOutcome | null): Promise<boolean> {
+    let isSaved = false;
+    await saveEnd(
       async () => {
         const { progress } = run;
-        const isSaved = outcome
+        isSaved = outcome
           ? await this.store.finish(run, progress, outcome, run.approvals)
           : this.isStopping && (await this.store.release(run, progress));
         if (!isSaved) await this.store.saveLastWords(run, progress);
@@ -352,6 +364,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       () => this.isStopping,
       (error) => this.logger.error(`Could not save the end of reply ${run.id}`, stackOf(error)),
     );
+    return isSaved;
   }
 
   private async recover(): Promise<void> {
@@ -359,8 +372,9 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     try {
       const claimed = await this.store.claimAbandoned();
       await Promise.all(
-        claimed.map(({ id, userId, runId }) =>
+        claimed.map(({ id, userId, runId, status }) =>
           this.change(userId, async () => {
+            if (status === "failed") return this.notify({ id, userId, approvals: [] }, { status, failure: "interrupted" });
             // The user may have paused it, or moved on, since we claimed it.
             const row = await this.store.find(userId, id);
             if (!runId || !row || !isWrittenBy(row, { runId })) return;

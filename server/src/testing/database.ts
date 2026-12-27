@@ -11,7 +11,7 @@ export async function startTestDatabase(): Promise<{ stop: () => Promise<void> }
   // Importing `db` reads .env, which must not lead a test to the Pinecone, Redis or bucket of the developer.
   process.env.PINECONE_API_KEY = "";
   process.env.REDIS_URL = "";
-  for (const name of ["R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]) process.env[name] = "";
+  for (const name of ["R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "WEB_PUSH_PUBLIC_KEY", "WEB_PUSH_PRIVATE_KEY", "EXPO_ACCESS_TOKEN"]) process.env[name] = "";
   const url = process.env.TEST_DATABASE_URL;
   const server = url ? null : await startPrismaDevServer({ name: `dolphin-test-${process.pid}` });
   process.env.DATABASE_URL = url ?? withOneConnection(server?.database.prismaORMConnectionString);

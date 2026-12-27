@@ -77,6 +77,33 @@ Dolphin searches and reads the web with [Exa](https://exa.ai/docs/llms.txt). Set
 
 Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credit](https://dashboard.exa.ai/billing) is used up. The free plan allows 10 searches a second for all users together.
 
+## Notifications
+
+`src/notifications` tells users on their phones and in their browsers what they should hear of. [NOTIFICATIONS_SETUP.md](../NOTIFICATIONS_SETUP.md) says how to set it up. From any service: `notifications.tell(userId, { kind, title, body, url, tag })`. Nobody waits for it, and nothing fails when it does not arrive.
+
+| Kind | When | Also while the user looks at Dolphin |
+| --- | --- | --- |
+| `reminders` | A reminder or task is due | Yes, the user picked the time |
+| `approvals` | A reply waits for a yes | No |
+| `answers` | A reply or longer work is done, or failed | No |
+| `mail` | Important mail came, if turned on under Connections | Yes |
+
+| Request | What it does |
+| --- | --- |
+| `GET /notifications` | What the user has turned off, and the key for browsers |
+| `PATCH /notifications` | Turns a kind on or off for all devices, `{ kind, isOn }` |
+| `PUT /notifications/devices` | Adds a phone or browser. The app does it each time it is opened |
+| `DELETE /notifications/devices` | Takes one away, `{ token }` |
+| `POST /notifications/here` | Whether somebody looks at one open app or tab, `{ id, isHere, idleMs }`, every 30 seconds |
+| `POST /notifications/test` | Sends one to the device that asks, `{ token }` |
+
+- **Somebody looks** at an app or a tab until 45 seconds after it last said so (`presence`). A tab in the background, a locked phone and two minutes without a touch of the mouse do not count. An approval or answer that comes while Dolphin is open waits until the user touches it anywhere, and then is not sent. When they do not, they had walked away, and their phone hears of it.
+- Overload and lost connections are tried 3 times. A newer message with the same `tag` takes the place of the older one, so nothing is there twice, though it can sound twice. After a day without a connection a message is dropped.
+- Phones and browsers that are gone are forgotten, by the answer of Expo or the browser's service, or by the receipt that Expo has after 15 minutes. **Wrong credentials for Apple or Google only show in those receipts**, as an error in the log.
+- The server sends to browsers only at the services of Google, Mozilla, Apple and Microsoft (`device.ts`). Otherwise anyone could have it send requests to a machine inside its own network.
+- What goes to phones passes through Expo, and Apple or Google. So it has the words of a reminder and the title of longer work, but nothing of what was said in the chat, in a mail or in a document. Browsers get theirs encrypted.
+- A new kind needs an entry in `notification.ts`, a channel with the same id in the app (`lib/notifications/device.ts`), and a row in the settings if it can be turned off.
+
 ## Gmail
 
 `src/connectors` connects other apps of the user, for now Gmail. [GMAIL_SETUP.md](../GMAIL_SETUP.md) says how to set it up.

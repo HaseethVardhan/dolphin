@@ -6,7 +6,7 @@ import { or } from "@prisma/orm-postgres/orm-client";
 import type { ReplyProgress } from "../agent-core/index.ts";
 import { type Approval, approvalsOf, cancelled, isPending } from "../approvals/approval.ts";
 import { takeFiles } from "../files/attachment.store.ts";
-import { type JobRow, stopJobsOf, takeAnswers } from "../jobs/job.store.ts";
+import { type Answer, stopJobsOf, takeAnswers } from "../jobs/job.store.ts";
 import { reportsIn } from "../jobs/reports.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { changeForUser, type Orm, type Transaction } from "../prisma/user-lock.ts";
@@ -247,7 +247,7 @@ export class ChatStore {
    * latest message can be an open reply. One that waits for the user is not open. It goes to the end once
    * they decide. The message has the id of its job, so it cannot come twice.
    */
-  deliver(userId: string): Promise<JobRow[]> {
+  deliver(userId: string): Promise<Answer[]> {
     return this.change(userId, async (tx) => {
       const latest = await latestMessage(tx, userId);
       const isPaused = latest?.status === "paused";
@@ -267,7 +267,7 @@ export class ChatStore {
           text,
         });
       }
-      return answers.map(({ job }) => job);
+      return answers;
     });
   }
 
@@ -314,7 +314,7 @@ export class ChatStore {
     return this.write({ id, runId }, toColumns(progress));
   }
 
-  /** Takes over replies whose server is gone, and fails those that keep losing theirs. */
+  /** Takes over replies whose server is gone, and fails those that keep losing theirs. Gives both. */
   claimAbandoned(): Promise<MessageRow[]> {
     return this.prisma.db.transaction(async (tx) => {
       const abandoned = await tx.orm.public.ChatMessage.where({ status: "working" })
@@ -324,7 +324,7 @@ export class ChatStore {
         .forUpdate({ skipLocked: true })
         .all();
 
-      const claimed: MessageRow[] = [];
+      const changed: MessageRow[] = [];
       for (const { id, recoveries } of abandoned) {
         const canGoOn = recoveries < MAX_RECOVERIES;
         const row = await tx.orm.public.ChatMessage.where({ id }).updateFirst(
@@ -332,9 +332,9 @@ export class ChatStore {
             ? { recoveries: recoveries + 1, runId: randomUUID(), leaseExpiresAt: leaseEnd() }
             : { status: "failed", failure: "interrupted" satisfies ReplyFailure, ...NOT_RUNNING },
         );
-        if (row && canGoOn) claimed.push(row);
+        if (row) changed.push(row);
       }
-      return claimed;
+      return changed;
     });
   }
 

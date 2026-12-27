@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'45a22aa4e69f85ee915d8bc49fa0911271779f7522352b64ee7c08c802c1024b'>;
+  StorageHashBase<'6b18e833ee7ca52aa052656d59bdf2f1297387ff6e3920482aa70e05e5d3d2e3'>;
 export type ExecutionHash =
   ExecutionHashBase<'20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b'>;
 export type ProfileHash =
@@ -566,6 +566,13 @@ export namespace Models {
     userId: FieldOutputTypes['public']['Memory']['userId'];
     readonly [RelationKeys]?: never;
   };
+  export type public_Presence = {
+    hereUntil: FieldOutputTypes['public']['Presence']['hereUntil'];
+    id: FieldOutputTypes['public']['Presence']['id'];
+    usedAt: FieldOutputTypes['public']['Presence']['usedAt'];
+    userId: FieldOutputTypes['public']['Presence']['userId'];
+    readonly [RelationKeys]?: never;
+  };
   export type public_PushToken = {
     createdAt: FieldOutputTypes['public']['PushToken']['createdAt'];
     id: FieldOutputTypes['public']['PushToken']['id'];
@@ -573,6 +580,7 @@ export namespace Models {
     token: FieldOutputTypes['public']['PushToken']['token'];
     updatedAt: FieldOutputTypes['public']['PushToken']['updatedAt'];
     userId: FieldOutputTypes['public']['PushToken']['userId'];
+    webKeys: FieldOutputTypes['public']['PushToken']['webKeys'];
     readonly [RelationKeys]?: never;
   };
   export type public_Reminder = {
@@ -613,6 +621,7 @@ export namespace Models {
     createdAt: FieldOutputTypes['public']['UserProfile']['createdAt'];
     email: FieldOutputTypes['public']['UserProfile']['email'];
     id: FieldOutputTypes['public']['UserProfile']['id'];
+    mutedNotifications: FieldOutputTypes['public']['UserProfile']['mutedNotifications'];
     timezone: FieldOutputTypes['public']['UserProfile']['timezone'];
     updatedAt: FieldOutputTypes['public']['UserProfile']['updatedAt'];
     readonly [RelationKeys]?: never;
@@ -631,6 +640,7 @@ export declare const models: {
     ForgottenMemory: Models.public_ForgottenMemory;
     Job: Models.public_Job;
     Memory: Models.public_Memory;
+    Presence: Models.public_Presence;
     PushToken: Models.public_PushToken;
     Reminder: Models.public_Reminder;
     Subtask: Models.public_Subtask;
@@ -1507,6 +1517,47 @@ type ContractBase = Omit<
               ];
               foreignKeys: readonly [];
             };
+            readonly presence: {
+              columns: {
+                readonly here_until: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly used_at: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly user_id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'presence_user_id_idx_6c952402';
+                  readonly prefix: 'presence_user_id_idx';
+                  readonly columns: readonly ['user_id'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [];
+            };
             readonly push_tokens: {
               columns: {
                 readonly created_at: {
@@ -1546,6 +1597,12 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/uuid';
                   readonly codecId: 'pg/uuid@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly web_keys: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
               };
@@ -1843,6 +1900,16 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly muted_notifications: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/text@1', readonly []>;
+                  };
+                  readonly many: { readonly elementNullable: false };
+                };
                 readonly timezone: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -1965,6 +2032,7 @@ type ContractBase = Omit<
     };
     readonly jobs: { readonly namespace: 'public' & NamespaceId; readonly model: 'Job' };
     readonly memories: { readonly namespace: 'public' & NamespaceId; readonly model: 'Memory' };
+    readonly presence: { readonly namespace: 'public' & NamespaceId; readonly model: 'Presence' };
     readonly push_tokens: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'PushToken';
@@ -2654,6 +2722,45 @@ type ContractBase = Omit<
               };
             };
           };
+          readonly Presence: {
+            readonly fields: {
+              readonly hereUntil: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly usedAt: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly userId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+            };
+            readonly relations: Record<string, never>;
+            readonly storage: {
+              readonly table: 'presence';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly hereUntil: { readonly column: 'here_until' };
+                readonly id: { readonly column: 'id' };
+                readonly usedAt: { readonly column: 'used_at' };
+                readonly userId: { readonly column: 'user_id' };
+              };
+            };
+          };
           readonly PushToken: {
             readonly fields: {
               readonly createdAt: {
@@ -2688,6 +2795,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
+              readonly webKeys: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
             };
             readonly relations: Record<string, never>;
             readonly storage: {
@@ -2700,6 +2811,7 @@ type ContractBase = Omit<
                 readonly token: { readonly column: 'token' };
                 readonly updatedAt: { readonly column: 'updated_at' };
                 readonly userId: { readonly column: 'user_id' };
+                readonly webKeys: { readonly column: 'web_keys' };
               };
             };
           };
@@ -2920,6 +3032,11 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
+              readonly mutedNotifications: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+                readonly many: { readonly elementNullable: false };
+              };
               readonly timezone: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -2941,6 +3058,7 @@ type ContractBase = Omit<
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly email: { readonly column: 'email' };
                 readonly id: { readonly column: 'id' };
+                readonly mutedNotifications: { readonly column: 'muted_notifications' };
                 readonly timezone: { readonly column: 'timezone' };
                 readonly updatedAt: { readonly column: 'updated_at' };
               };

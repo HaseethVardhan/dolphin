@@ -574,19 +574,14 @@ describe("chat", { timeout: 60_000 }, () => {
     assert.equal((await (await request(`/replies/${id}/events`)).text()).trim(), "");
   });
 
-  it("deletes a push token and an account, which are not taken for memories", TEST, async () => {
+  it("deletes an account, which is not taken for a memory", TEST, async () => {
     responses = [say("Hello")];
     await outcome(await send("Hi"));
-    const remove = async (path: string, body?: object) => {
-      const response = await fetch(`${url}/memory/${path}`, {
-        method: "DELETE",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        ...(body && { body: JSON.stringify(body) }),
-      });
+    const remove = async (path: string) => {
+      const response = await fetch(`${url}/memory/${path}`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
       return response.status;
     };
 
-    assert.equal(await remove("push-tokens", { token: "ExponentPushToken[abc]" }), 200);
     assert.equal(await remove(randomUUID()), 404);
     assert.equal(await remove("account"), 200);
     assert.deepEqual((await list()).messages, []);
