@@ -17,6 +17,7 @@ import {
   validateEmail,
   validateNewPassword,
 } from '@/lib/auth-validation';
+import { takeFarewell } from '@/lib/farewell';
 import { useAuth } from '@/providers/auth-provider';
 
 type Mode = 'signIn' | 'signUp' | 'forgotPassword';
@@ -63,7 +64,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [result, setResult] = useState<AuthActionResult>({ error: null });
+  const [result, setResult] = useState<AuthActionResult>(() => ({ error: null, notice: takeFarewell() }));
   const [submitting, setSubmitting] = useState<Method | null>(null);
 
   const { title, submit, busy } = COPY[mode];

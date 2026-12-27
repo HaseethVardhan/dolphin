@@ -17,10 +17,10 @@ Application screens and navigation are in `src/app`.
 | --- | --- | --- |
 | `/` | Landing page, for everyone | Opens the chat |
 | `/chat` | Chat, once signed in | Chat, once signed in |
-| `/tasks` | Reminders and scheduled tasks | Same |
+| `/tasks` | Reminders and tasks: what is coming up, and what is over. They are changed in the chat | Same |
 | `/memory` | What Dolphin remembers, to read and delete | Same |
 | `/connections` | Gmail, Calendar, Drive, Docs, Sheets, GitHub and LinkedIn, to connect and disconnect, and what is always approved | Same |
-| `/settings` | Account, notifications, voice, light or dark, shortcuts, whether Dolphin moves, and deleting everything | Same |
+| `/settings` | Account, notifications, voice, light or dark, shortcuts, whether Dolphin moves, and deleting the data or the account | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
@@ -126,6 +126,7 @@ name, a voice, and on phones whether it may notify them. Then the empty chat gre
 
 - `src/lib/notifications/device.ts` is what a phone can do, and `device.web.ts` the same for a browser. Nothing else knows the difference. `use-notifications.ts` is what the screens see.
 - `components/shell/attention.tsx` says whether somebody looks at the app, opens the screen that a notification is about, and takes away what they see in the chat now.
+- Signing out also takes away those that are shown, so whoever has the device next does not read them.
 - Whether **this device** is notified is a choice on the device. **What** the user hears about is kept on the server, for all of them.
 - Nobody is asked out of nowhere: only at the welcome on a phone, in Settings, and beside a reminder on the Tasks screen. Browsers block a site for good after a no.
 - `public/sw.js` shows them in browsers. It keeps no pages, so nobody ever gets an old version of the app from it. It always shows something, because Safari takes the permission back from a site that does not.
