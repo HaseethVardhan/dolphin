@@ -73,6 +73,8 @@ export function usePicture(id: string): Picture {
   const [source, setSource] = useState<PictureSource | null | undefined>(() => pictures.known(id));
   const [tries, setTries] = useState(1);
 
+  useEffect(() => pictures.show(id), [id, pictures]);
+
   useEffect(() => {
     let isGone = false;
     const show = (next: PictureSource | null) => {
