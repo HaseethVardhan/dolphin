@@ -3,6 +3,9 @@ import { View } from 'react-native';
 
 import { GmailLogo } from '@/components/gmail-logo';
 import { GoogleCalendarLogo } from '@/components/google-calendar-logo';
+import { GoogleDocsLogo } from '@/components/google-docs-logo';
+import { GoogleDriveLogo } from '@/components/google-drive-logo';
+import { GoogleSheetsLogo } from '@/components/google-sheets-logo';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import type { IconName } from '@/components/ui/icon-paths';
@@ -17,6 +20,18 @@ const ABOUT: Record<ConnectorId, { logo: ReactNode; does: string }> = {
   google_calendar: {
     logo: <GoogleCalendarLogo />,
     does: 'Read, create and manage events',
+  },
+  google_drive: {
+    logo: <GoogleDriveLogo />,
+    does: 'Find, download, organize and share files',
+  },
+  google_docs: {
+    logo: <GoogleDocsLogo />,
+    does: 'Read, create and edit documents',
+  },
+  google_sheets: {
+    logo: <GoogleSheetsLogo />,
+    does: 'Read, create and edit spreadsheets',
   },
 };
 

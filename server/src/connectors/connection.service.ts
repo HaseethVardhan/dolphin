@@ -9,7 +9,10 @@ import { CONNECTOR_IDS, type ConnectorId, CONNECTORS } from "./catalog.ts";
 import { ComposioService } from "./composio.service.ts";
 import { ConnectorError } from "./connector-error.ts";
 import { CalendarClient } from "./calendar/calendar-client.ts";
+import { DocsClient } from "./docs/docs-client.ts";
+import { DriveClient } from "./drive/drive-client.ts";
 import { GmailClient } from "./gmail/gmail-client.ts";
+import { SheetsClient } from "./sheets/sheets-client.ts";
 import { isDevelopment, withQuery } from "./return-url.ts";
 
 /** Composio gives the user 10 minutes, and we leave some for the way back. */
@@ -41,6 +44,9 @@ export class ConnectionService {
     @Inject(ComposioService) private readonly composio: ComposioService,
     @Inject(GmailClient) private readonly gmail: GmailClient,
     @Inject(CalendarClient) private readonly calendar: CalendarClient,
+    @Inject(DriveClient) private readonly drive: DriveClient,
+    @Inject(DocsClient) private readonly docs: DocsClient,
+    @Inject(SheetsClient) private readonly sheets: SheetsClient,
   ) {}
 
   async list(userId: string): Promise<Connector[]> {
@@ -98,15 +104,18 @@ export class ConnectionService {
       throw new ConnectorError("not_finished", `${name} was not connected. Try again, and allow what Google asks.`);
     }
 
-    const account = await this.accountOf(id, user.id, accountId);
-    if (!("sessionUri" in from) && !isDevelopment() && !isSame(account, user.email)) {
+    const account = await this.accountOf(id, user, accountId);
+    const hasVerifiedEmail = id === "gmail" || id === "google_calendar" || id === "google_drive";
+    if (!("sessionUri" in from) && !isDevelopment() && (!hasVerifiedEmail || !isSame(account, user.email))) {
       // Whoever opened the page agreed, and that can be someone who was sent the link. Only `sessionUri`
       // proves that it was this user. An address that is already theirs proves it as well.
       await this.composio.forget(accountId);
       this.logger.warn("Refused an account with another address than the user's, because it came without a proof from Composio");
       throw new ConnectorError(
         "not_allowed",
-        `For your safety, connect the address you sign in to Dolphin with${user.email ? `, ${user.email}` : ""}.`,
+        hasVerifiedEmail
+          ? `For your safety, connect the address you sign in to Dolphin with${user.email ? `, ${user.email}` : ""}.`
+          : `For your safety, ${name} requires Composio callback verification in production. Set WEB_APP_URL and configure OAuth user verification in Composio.`,
       );
     }
 
@@ -201,12 +210,24 @@ export class ConnectionService {
     }
   }
 
-  private accountOf(id: ConnectorId, userId: string, accountId: string): Promise<string> {
+  private async accountOf(id: ConnectorId, user: AuthenticatedUser, accountId: string): Promise<string> {
     switch (id) {
       case "gmail":
-        return this.gmail.accountOf({ userId, accountId });
+        return this.gmail.accountOf({ userId: user.id, accountId });
       case "google_calendar":
-        return this.calendar.accountOf({ userId, accountId });
+        return this.calendar.accountOf({ userId: user.id, accountId });
+      case "google_drive":
+        return this.drive.accountOf({ userId: user.id, accountId });
+      case "google_docs": {
+        await this.docs.verify({ userId: user.id, accountId });
+        const drive = await this.find(user.id, "google_drive");
+        return drive?.status === "active" ? drive.externalAccount : "Google Docs";
+      }
+      case "google_sheets": {
+        await this.sheets.verify({ userId: user.id, accountId });
+        const drive = await this.find(user.id, "google_drive");
+        return drive?.status === "active" ? drive.externalAccount : "Google Sheets";
+      }
     }
   }
 

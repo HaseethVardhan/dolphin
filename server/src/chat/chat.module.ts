@@ -4,8 +4,7 @@ import { CallGateway } from "../calls/call.gateway.ts";
 import { CallService } from "../calls/call.service.ts";
 import { CallStore } from "../calls/call.store.ts";
 import { AttachmentController } from "../files/attachment.controller.ts";
-import { AttachmentService } from "../files/attachment.service.ts";
-import { AttachmentStore } from "../files/attachment.store.ts";
+import { FilesModule } from "../files/files.module.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { JobStore } from "../jobs/job.store.ts";
 import { ConnectorsModule } from "../connectors/connectors.module.ts";
@@ -17,11 +16,9 @@ import { ChatStore } from "./chat.store.ts";
 import { CompactionService } from "./compaction.service.ts";
 
 @Module({
-  imports: [MemoryModule, ConnectorsModule],
+  imports: [MemoryModule, FilesModule, ConnectorsModule],
   controllers: [AttachmentController, ChatController],
   providers: [
-    AttachmentService,
-    AttachmentStore,
     CallGateway,
     CallService,
     CallStore,

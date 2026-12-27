@@ -5,7 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
-import { ConnectorRow, NextRow, type ShownConnector } from '@/components/connections/connector-row';
+import { ConnectorRow, type ShownConnector } from '@/components/connections/connector-row';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -25,7 +25,36 @@ import { useAuth } from '@/providers/auth-provider';
 const NOT_ASKED_YET: ShownConnector[] = [
   { id: 'gmail', name: 'Gmail', status: 'unknown', account: null, newMailAlerts: false },
   { id: 'google_calendar', name: 'Google Calendar', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'google_drive', name: 'Google Drive', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'google_docs', name: 'Google Docs', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'google_sheets', name: 'Google Sheets', status: 'unknown', account: null, newMailAlerts: false },
 ];
+
+const PENDING_CONNECTOR_KEY = 'dolphin.pending_connector';
+
+function savePendingConnector(id: ShownConnector['id']) {
+  if (Platform.OS !== 'web') return;
+  try {
+    window.sessionStorage.setItem(PENDING_CONNECTOR_KEY, id);
+  } catch {}
+}
+
+function readPendingConnector(): ShownConnector['id'] | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  try {
+    const stored = window.sessionStorage.getItem(PENDING_CONNECTOR_KEY);
+    return NOT_ASKED_YET.find(({ id }) => id === stored)?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function clearPendingConnector() {
+  if (Platform.OS !== 'web') return;
+  try {
+    window.sessionStorage.removeItem(PENDING_CONNECTOR_KEY);
+  } catch {}
+}
 
 export function generateMetadata(): Metadata {
   return { title: 'Connections · Dolphin', robots: { index: false } };
@@ -39,7 +68,9 @@ export default function ConnectionsScreen() {
   const isReturning = Boolean(attempt || session_uri || status);
 
   const [connectors, setConnectors] = useState(NOT_ASKED_YET);
-  const [connectingId, setConnectingId] = useState<ShownConnector['id'] | null>(null);
+  const [connectingId, setConnectingId] = useState<ShownConnector['id'] | null>(() =>
+    isReturning ? readPendingConnector() : null,
+  );
   const [error, setError] = useState<{ message: Message; canReload: boolean } | null>(null);
 
   const load = useCallback(async () => {
@@ -65,13 +96,21 @@ export default function ConnectionsScreen() {
       .then(() => setError(null))
       .catch((cause) => setError(notConnected(cause)))
       // Without it in the address, the screen loads what there is now.
-      .then(() => router.replace('/connections'));
+      .then(() => {
+        clearPendingConnector();
+        setConnectingId(null);
+        router.replace('/connections');
+      });
   }, [userId, isReturning, attempt, session_uri, status, router]);
 
   // Going back in the browser shows the page as it was left.
   useEffect(() => {
     if (Platform.OS !== 'web') return;
-    const stay = () => setConnectingId(null);
+    const stay = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      clearPendingConnector();
+      setConnectingId(null);
+    };
     window.addEventListener('pageshow', stay);
     return () => window.removeEventListener('pageshow', stay);
   }, []);
@@ -89,6 +128,7 @@ export default function ConnectionsScreen() {
       const returnUrl = isWeb ? `${window.location.origin}/connections` : Linking.createURL('/connections');
       const url = await startConnector(userId, id, returnUrl);
       if (isWeb) {
+        savePendingConnector(id);
         window.location.assign(url);
         return;
       }
@@ -151,14 +191,13 @@ export default function ConnectionsScreen() {
               {index > 0 ? <View className="ml-[62px] border-t border-border" /> : null}
               <ConnectorRow
                 connector={connector}
-                waitingFor={isReturning ? 'Connecting…' : connectingId === connector.id ? 'Opening…' : null}
+                waitingFor={connectingId === connector.id ? (isReturning ? 'Connecting…' : 'Opening…') : null}
                 onConnect={() => void connect(connector)}
                 onDisconnect={() => disconnect(connector)}
                 onChangeAlerts={(isOn) => void changeAlerts(connector, isOn)}
               />
             </Fragment>
           ))}
-          <NextRow icon="file" name="Google Drive" />
         </View>
         <Text variant="note" tone="soft" className="px-1">
           Google will show the name Composio, the service that keeps your sign-in safe. Dolphin sends mail only when

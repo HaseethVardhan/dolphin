@@ -1,0 +1,354 @@
+import "reflect-metadata";
+
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, afterEach, before, beforeEach, describe, it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+
+import type { INestApplication } from "@nestjs/common";
+
+import { DOCS_TOOLS, DRIVE_TOOLS, SHEETS_TOOLS } from "../agent-core/tools/index.ts";
+import { MOST_BYTES, MOST_FILES_A_DAY } from "../files/attachment.service.ts";
+import { startChatApp } from "../testing/chat-app.ts";
+import { startComposio } from "../testing/composio-server.ts";
+import { replyWithText, replyWithToolCalls, type Respond } from "../testing/model-server.ts";
+
+const APP = "http://localhost:8081/connections";
+const ADDRESS = "asha@gmail.com";
+
+let chat: Awaited<ReturnType<typeof startChatApp>>;
+let composio: Awaited<ReturnType<typeof startComposio>>;
+let app: INestApplication;
+let url: string;
+let userId: string;
+let token: string;
+let responses: Respond[];
+let asked: string[];
+
+before(async () => {
+  chat = await startChatApp((body, response) => {
+    asked.push(body);
+    (responses.shift() ?? replyWithText(["Done."]))(response);
+  });
+  composio = await startComposio(ADDRESS);
+  ({ app, url } = await chat.startServer());
+});
+after(async () => {
+  await app.close();
+  composio.stop();
+  await chat.stop();
+});
+beforeEach(async () => {
+  process.env.NODE_ENV = "development";
+  userId = randomUUID();
+  token = await chat.signToken(userId);
+  responses = [];
+  asked = [];
+  composio.address = ADDRESS;
+  composio.answer = undefined;
+  composio.downloadBytes = Buffer.from("Hello from Google Drive");
+  composio.downloadContentLength = undefined;
+  composio.downloadMime = "text/plain";
+  composio.downloadName = "note.txt";
+  composio.accounts.clear();
+  composio.requests.length = 0;
+});
+afterEach(() => {
+  delete process.env.NODE_ENV;
+  delete process.env.WEB_APP_URL;
+});
+
+async function ask(method: string, path: string, body?: object, as = token) {
+  const response = await fetch(`${url}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${as}`, ...(body && { "content-type": "application/json" }) },
+    body: body && JSON.stringify(body),
+    redirect: "manual",
+  });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null };
+}
+
+async function connector(id: string) {
+  return (await ask("GET", "/connectors")).body.connectors.find((c: { id: string }) => c.id === id);
+}
+
+async function connect(id: "google_drive" | "google_docs" | "google_sheets") {
+  const { status: startStatus, body: startBody } = await ask("POST", `/connectors/${id}/start`, { returnUrl: APP });
+  assert.equal(startStatus, 200, JSON.stringify(startBody));
+  const back = await fetch(startBody.url, { redirect: "manual" });
+  const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
+  const { status, body } = await ask("POST", "/connectors/complete", { attempt });
+  assert.equal(status, 200, JSON.stringify(body));
+}
+
+async function say(text: string, ...steps: Respond[]) {
+  responses.push(...steps);
+  const replyId = randomUUID();
+  const sent = await ask("POST", "/chat/messages", { id: randomUUID(), replyId, text, attachmentIds: [] });
+  assert.ok(sent.status < 300, JSON.stringify(sent.body));
+  for (let tries = 0; tries < 200; tries++) {
+    const { reply } = (await ask("GET", `/chat/replies/${replyId}`)).body;
+    if (reply.status !== "working") return reply;
+    await delay(25);
+  }
+  throw new Error("The reply did not end");
+}
+
+const call = (name: string, input: object) => replyWithToolCalls([[name, input]]);
+const did = (tool: string) => composio.requests.filter((request) => request.tool === tool);
+
+describe("connecting Google Drive, Docs, and Sheets", () => {
+  it("connects Drive via GOOGLEDRIVE_GET_ABOUT and reuses its email for Docs and Sheets", async () => {
+    await connect("google_drive");
+    const drive = await connector("google_drive");
+    assert.equal(drive.status, "active");
+    assert.equal(drive.account, ADDRESS);
+    assert.equal(did("GOOGLEDRIVE_GET_ABOUT").length, 1);
+
+    await connect("google_docs");
+    const docs = await connector("google_docs");
+    assert.equal(docs.status, "active");
+    assert.equal(docs.account, ADDRESS);
+    assert.equal(did("GOOGLEDOCS_SEARCH_DOCUMENTS").length, 1);
+
+    await connect("google_sheets");
+    const sheets = await connector("google_sheets");
+    assert.equal(sheets.status, "active");
+    assert.equal(sheets.account, ADDRESS);
+    assert.equal(did("GOOGLESHEETS_SEARCH_SPREADSHEETS").length, 1);
+  });
+
+  it("refuses new mail alerts on Drive, Docs, and Sheets", async () => {
+    await connect("google_drive");
+    await connect("google_docs");
+    await connect("google_sheets");
+    for (const id of ["google_drive", "google_docs", "google_sheets"]) {
+      const { status } = await ask("PATCH", `/connectors/${id}`, { newMailAlerts: true });
+      assert.equal(status, 403);
+    }
+  });
+
+  it("requires Composio callback proof in production for Docs and Sheets", async () => {
+    process.env.NODE_ENV = "production";
+    process.env.WEB_APP_URL = "http://localhost:8081";
+    const { body: startBody } = await ask("POST", "/connectors/google_docs/start", { returnUrl: APP });
+    const back = await fetch(startBody.url, { redirect: "manual" });
+    const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
+    const { status, body } = await ask("POST", "/connectors/complete", { attempt });
+    assert.equal(status, 403);
+    assert.match(body.message, /callback verification/);
+  });
+
+  it("disconnects Drive cleanly", async () => {
+    await connect("google_drive");
+    assert.deepEqual((await ask("DELETE", "/connectors/google_drive")).body, { isRevoked: true });
+    assert.equal((await connector("google_drive")).status, "not_connected");
+  });
+});
+
+describe("Google Drive, Docs, and Sheets tools in chat", () => {
+  it("gates all 19 Drive, 46 Docs, and 50 Sheets custom tools until connected", async () => {
+    assert.equal(DRIVE_TOOLS.length, 19);
+    assert.equal(DOCS_TOOLS.length, 46);
+    assert.equal(SHEETS_TOOLS.length, 50);
+
+    await say("Find my files");
+    assert.doesNotMatch(asked[0], /"drive_find_file"/);
+    assert.doesNotMatch(asked[0], /"docs_search_documents"/);
+    assert.doesNotMatch(asked[0], /"sheets_search_spreadsheets"/);
+
+    await connect("google_drive");
+    await connect("google_docs");
+    await connect("google_sheets");
+    await say("Find my files");
+    const payload = asked.at(-1) ?? "";
+    for (const tool of [...DRIVE_TOOLS, ...DOCS_TOOLS, ...SHEETS_TOOLS]) {
+      assert.match(payload, new RegExp(`"${tool}"`), `expected ${tool} to be offered`);
+    }
+  });
+
+  it("executes Drive, Docs, and Sheets operations directly, tags sourceConnectionId, and deduplicates creates", async () => {
+    await connect("google_drive");
+    await connect("google_docs");
+    await connect("google_sheets");
+
+    const reply = await say(
+      "Work on my Drive, Docs, and Sheets",
+      call("drive_find_file", { q: "name contains 'Budget'" }),
+      call("drive_create_folder", { name: "Reports" }),
+      call("drive_create_folder", { name: "Reports" }),
+      call("drive_move_file", { file_id: "file-1", add_parents: "folder-1" }),
+      call("drive_create_permission", { file_id: "file-1", type: "user", role: "reader", email_address: "ravi@example.com" }),
+      call("docs_create_document", { title: "Summary" }),
+      call("docs_create_document", { title: "Summary" }),
+      call("docs_get_document_plaintext", { document_id: "doc-1" }),
+      call("docs_insert_text", { document_id: "doc-1", text_to_insert: "Hello", append_to_end: true }),
+      call("sheets_create_spreadsheet", { title: "Tracker" }),
+      call("sheets_get_values", { spreadsheet_id: "sheet-1", range: "Sheet1!A1:B2" }),
+      call("sheets_append_values", {
+        spreadsheetId: "sheet-1",
+        range: "Sheet1!A:B",
+        valueInputOption: "USER_ENTERED",
+        values: [["Coffee", "40"]],
+      }),
+    );
+
+    assert.equal(reply.status, "finished");
+    assert.equal(did("GOOGLEDRIVE_FIND_FILE").length, 1);
+    assert.equal(did("GOOGLEDRIVE_CREATE_FOLDER").length, 1); // deduplicated
+    assert.equal(did("GOOGLEDRIVE_MOVE_FILE").length, 1);
+    assert.equal(did("GOOGLEDRIVE_CREATE_PERMISSION").length, 1);
+    assert.equal(did("GOOGLEDOCS_CREATE_DOCUMENT").length, 1); // deduplicated
+    assert.equal(did("GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT").length, 1);
+    assert.equal(did("GOOGLEDOCS_INSERT_TEXT_ACTION").length, 1);
+    assert.equal(did("GOOGLESHEETS_CREATE_GOOGLE_SHEET1").length, 1);
+    assert.equal(did("GOOGLESHEETS_VALUES_GET").length, 1);
+    assert.equal(did("GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND").length, 1);
+
+    const row = await chat.db.orm.public.ChatMessage.first({ id: reply.id });
+    assert.notEqual(row?.sourceConnectionId, null);
+  });
+});
+
+describe("downloaded/exported file limits (shared with attachments)", () => {
+  it("saves downloaded Drive files and exported Docs/Sheets into Attachment table", async () => {
+    await connect("google_drive");
+    await connect("google_docs");
+    await connect("google_sheets");
+
+    composio.downloadName = "notes.txt";
+    composio.downloadMime = "text/plain";
+    composio.downloadBytes = Buffer.from("Important project notes");
+
+    await say(
+      "Download and export files",
+      call("drive_download_file", { fileId: "file-1" }),
+      call("drive_export_workspace_file", { fileId: "doc-1", mimeType: "text/plain" }),
+      call("docs_export_document_as_pdf", { file_id: "doc-1" }),
+      call("sheets_export_drive_file", { file_id: "sheet-1", mime_type: "text/csv" }),
+      call("sheets_export_sheet_as_pdf", { spreadsheet_id: "sheet-1", sheet_id: 0 }),
+    );
+
+    const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
+    assert.equal(rows.length, 5);
+    assert.match(asked[1], /"status\\":\\"downloaded/);
+    assert.match(asked[1], /attachmentId/);
+  });
+
+  it("blocks files larger than the 20 MB attachment limit", async () => {
+    await connect("google_drive");
+    composio.downloadContentLength = MOST_BYTES + 1;
+
+    await say("Download huge file", call("drive_download_file", { fileId: "huge-1" }));
+    assert.match(asked.at(-1) ?? "", /20 MB/);
+    const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
+    assert.equal(rows.length, 0);
+  });
+
+  it("blocks further downloads when the user hits the 100 files/24h shared attachment limit", async () => {
+    await connect("google_drive");
+    // Seed 100 attachment records for today (simulating prior uploads + downloads).
+    const payload = new Uint8Array(Buffer.from("x"));
+    for (let i = 0; i < MOST_FILES_A_DAY; i++) {
+      await chat.db.orm.public.Attachment.create({
+        id: randomUUID(),
+        userId,
+        name: `seed-${i}.txt`,
+        kind: "text",
+        size: 1,
+        bytes: payload,
+      });
+    }
+
+    await say("Download one more file", call("drive_download_file", { fileId: "over-limit" }));
+    // Refused before even hitting Composio!
+    assert.equal(did("GOOGLEDRIVE_DOWNLOAD_FILE").length, 0);
+    assert.match(asked.at(-1) ?? "", /100 files per 24 hours/);
+  });
+
+  it("handles null optional fields in export responses and refuses unsupported file types", async () => {
+    await connect("google_drive");
+    composio.answer = ({ tool }, response) => {
+      if (tool !== "GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE") return false;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          successful: true,
+          error: null,
+          log_id: "l",
+          data: {
+            file_id: null,
+            display_url: null,
+            size_bytes: null,
+            file: {
+              name: "binary.bin",
+              mimetype: "application/octet-stream",
+              s3url: `${composio.url}/download/binary.bin`,
+            },
+          },
+        }),
+      );
+      return true;
+    };
+    composio.downloadBytes = Buffer.from([0x00, 0x01, 0x02, 0x03, 0x04]);
+    composio.downloadMime = "application/octet-stream";
+
+    await say("Export unsupported file", call("drive_export_workspace_file", { fileId: "doc-1", mimeType: "application/zip" }));
+    assert.match(asked.at(-1) ?? "", /cannot be saved or read/);
+    const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
+    assert.equal(rows.length, 0);
+  });
+
+  it("does not reuse a stale Drive email for Docs when Drive needs reconnection", async () => {
+    await connect("google_drive");
+    const driveRow = await chat.db.orm.public.ConnectorConnection.first({ userId, connectorId: "google_drive" });
+    assert.ok(driveRow);
+    await chat.db.orm.public.ConnectorConnection.where({ id: driveRow.id }).updateAndCount({ status: "reconnect" });
+
+    await connect("google_docs");
+    const docs = await connector("google_docs");
+    assert.equal(docs.status, "active");
+    assert.equal(docs.account, "Google Docs");
+  });
+
+  it("refuses downloads that redirect to an insecure HTTP address", async () => {
+    await connect("google_drive");
+    composio.answer = ({ tool }, response) => {
+      if (tool !== "GOOGLEDRIVE_DOWNLOAD_FILE") return false;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          successful: true,
+          error: null,
+          log_id: "l",
+          data: {
+            id: "file-1",
+            downloaded_file_content: {
+              name: "redirected.txt",
+              mimetype: "text/plain",
+              s3url: `${composio.url}/redirect-evil`,
+            },
+          },
+        }),
+      );
+      return true;
+    };
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const target = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (target.endsWith("/redirect-evil")) {
+        return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data/" } });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+    try {
+      await say("Download redirecting file", call("drive_download_file", { fileId: "file-1" }));
+      assert.match(asked.at(-1) ?? "", /insecure download address/);
+      const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
+      assert.equal(rows.length, 0);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});

@@ -18,7 +18,9 @@ import { type FileKind, kindOf } from "./file-kind.ts";
 import { type FileContents, readFile } from "./read-file.ts";
 
 /** Reading one costs money, and keeping one takes room. */
-const MOST_FILES_A_DAY = 100;
+export const MOST_FILES_A_DAY = 100;
+/** The app knows the same limit, and tells the user before it sends anything. */
+export const MOST_BYTES = 20 * 1024 * 1024;
 const NOT_READ: FileContents = { problem: "Something went wrong while it was opened." };
 
 export interface NewFile {
@@ -43,6 +45,10 @@ export class AttachmentService implements BeforeApplicationShutdown {
   async beforeApplicationShutdown(): Promise<void> {
     this.shutdown.abort();
     await Promise.allSettled(this.reading.values());
+  }
+
+  countOfToday(userId: string): Promise<number> {
+    return this.store.countOfToday(userId);
   }
 
   /** The app may send a file twice, when it did not hear that the first one arrived. */
