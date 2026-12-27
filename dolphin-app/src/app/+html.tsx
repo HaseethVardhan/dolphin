@@ -37,6 +37,8 @@ export default function RootHtml({ children }: PropsWithChildren) {
         <meta name="theme-color" content="#171614" media="(prefers-color-scheme: dark)" />
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        {/* An iPhone shows notifications only of an app that is on its Home Screen, which this makes of the website. */}
+        <link rel="manifest" href="/manifest.webmanifest" />
         <link rel="preload" href={FONT} as="font" type="font/woff2" crossOrigin="anonymous" />
         <style dangerouslySetInnerHTML={{ __html: FONT_FACES }} />
         <script dangerouslySetInnerHTML={{ __html: CHOSEN_THEME }} />

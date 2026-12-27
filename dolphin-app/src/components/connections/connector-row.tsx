@@ -75,7 +75,7 @@ export function ConnectorRow({
                 <View className="flex-1">
                   <Text variant="label">New mail alerts</Text>
                   <Text variant="note" tone="muted">
-                    On your phone, for important mail
+                    A notification when important mail comes in
                   </Text>
                 </View>
                 <Toggle label="New mail alerts" isOn={newMailAlerts} onChange={onChangeAlerts} />

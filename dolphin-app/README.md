@@ -20,7 +20,7 @@ Application screens and navigation are in `src/app`.
 | `/tasks` | Reminders and scheduled tasks | Same |
 | `/memory` | What Dolphin remembers, to read and delete | Same |
 | `/connections` | Gmail, Calendar, Drive, Docs, Sheets, GitHub and LinkedIn, to connect and disconnect, and what is always approved | Same |
-| `/settings` | Account, voice, light or dark, whether Dolphin moves, and deleting everything | Same |
+| `/settings` | Account, notifications, voice, light or dark, whether Dolphin moves, and deleting everything | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
@@ -116,9 +116,22 @@ name, a voice, and on phones whether it may notify them. Then the empty chat gre
 - `welcome-gate.tsx` decides who sees it. `welcomed` in the preferences says who has met Dolphin on this device, and a
   user with a chat has met it elsewhere. Whoever typed a task on the landing page goes straight to it.
 - The name goes to `PUT /memory/name`, so Dolphin knows it like anything else it was told, and it can be deleted under Memory.
-- The system asks about notifications only there, or from Settings, and never before the user knows why. It is left out
-  until the app has a project ID of EAS (`extra.eas.projectId` in `app.json`), because no message could arrive.
+- The system of a phone asks about notifications there, and never before the user knows why. It is left out until the app
+  has a project ID of EAS, because no message could arrive. See “Notifications”.
 - Keep it this short. What can wait is offered in the chat when it is of use.
+
+## Notifications
+
+[NOTIFICATIONS_SETUP.md](../NOTIFICATIONS_SETUP.md) says how to set them up, and the README of the server when Dolphin sends them.
+
+- `src/lib/notifications/device.ts` is what a phone can do, and `device.web.ts` the same for a browser. Nothing else knows the difference. `use-notifications.ts` is what the screens see.
+- `components/shell/attention.tsx` says whether somebody looks at the app, opens the screen that a notification is about, and takes away what they see in the chat now.
+- Whether **this device** is notified is a choice on the device. **What** the user hears about is kept on the server, for all of them.
+- Nobody is asked out of nowhere: only at the welcome on a phone, in Settings, and beside a reminder on the Tasks screen. Browsers block a site for good after a no.
+- `public/sw.js` shows them in browsers. It keeps no pages, so nobody ever gets an old version of the app from it. It always shows something, because Safari takes the permission back from a site that does not.
+- `public/manifest.webmanifest` lets an iPhone put Dolphin on its Home Screen, without which it shows none of a website.
+- A signed-out device gets nothing, also when it was signed out without a connection.
+- **The apps need a new build for them**, because their icon and permissions are in `app.json`.
 
 ## Voice calls
 

@@ -9,7 +9,7 @@ const UNREACHABLE = 'Dolphin cannot be reached. Check your connection and try ag
 export async function authorizedJson<T>(
   userId: string,
   path: string,
-  init: { method?: string; body?: object } = {},
+  init: { method?: string; body?: object; keepalive?: boolean } = {},
 ): Promise<T> {
   if (!apiBaseUrl) {
     throw new Error('Missing API URL configuration. Set EXPO_PUBLIC_API_URL in dolphin-app/.env.');
@@ -25,6 +25,7 @@ export async function authorizedJson<T>(
   const doFetch = (token: string) =>
     fetch(`${apiBaseUrl}${path}`, {
       method: init.method ?? 'GET',
+      keepalive: init.keepalive,
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',

@@ -5,7 +5,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { VoiceList } from '@/components/call/voice-picker';
 import { DeleteData } from '@/components/delete-data';
-import { NotificationsCard } from '@/components/notifications-card';
+import { NotificationsCard } from '@/components/notifications/notifications-card';
 import { Avatar } from '@/components/shell/avatar';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
