@@ -33,7 +33,17 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers("x-timezone") timezone?: string,
   ) {
-    return this.authService.getOrCreateProfile(user, timezone);
+    const profile = await this.authService.getOrCreateProfile(user, timezone);
+    const { id, email, timezone: zone, agreedAt, createdAt, updatedAt } = profile;
+    return { id, email, timezone: zone, agreedAt, createdAt, updatedAt };
+  }
+
+  /** To what the privacy page says about who reads along. The first time counts. */
+  @Post("agree")
+  @HttpCode(200)
+  @UseGuards(SupabaseAuthGuard)
+  async agree(@CurrentUser() user: AuthenticatedUser) {
+    return { agreedAt: await this.authService.agree(user) };
   }
 
   @Post("timezone")
