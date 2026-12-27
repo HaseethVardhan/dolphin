@@ -4,12 +4,15 @@ import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 
 import type { ToolCall, ToolOutput } from "../agent-core/index.ts";
 import { type MessageRow, progressOf } from "../chat/chat-message.ts";
-import { closeWaiting, latestMessage, stopReply } from "../chat/chat.store.ts";
+import { closeQuestions, closeWaiting, latestMessage, moveToEnd, stopReply } from "../chat/chat.store.ts";
 import { leaseEnd, type RunKey, toStored } from "../chat/run-lease.ts";
 import { allowAlways } from "../connectors/connection.service.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { changeForUser } from "../prisma/user-lock.ts";
 import { type Approval, approvalsOf, type Decision, decided, isOfCall, isPending, superseded } from "./approval.ts";
+
+/** Nobody gets as many messages in an hour, and that is the longest a call can be. */
+const MOST_SINCE_A_CALL = 300;
 
 /** Something that a voice call wants to do, and what the user is asked about it, or has agreed to for good. */
 export interface Wanted {
@@ -48,12 +51,14 @@ export class ApprovalStore {
       if (approvalsOf({ approvals }).some(isPending)) {
         return (await ChatMessage.where({ id: replyId }).updateFirst({ approvals })) ?? reply;
       }
-      const goesOn = { approvals, status: "working" as const, failure: null, recoveries: 0, runId, leaseExpiresAt: leaseEnd() };
+      // There is one question at most. A second one could be about the same thing, and then it would be done twice.
+      await closeQuestions(tx, userId, replyId);
       const latest = await latestMessage(tx, userId);
-      if (latest?.id === replyId) return (await ChatMessage.where({ id: replyId }).updateFirst(goesOn)) ?? reply;
-      const { position: _before, ...rest } = reply;
-      await ChatMessage.where({ id: replyId }).deleteAndCount();
-      return ChatMessage.create({ ...rest, ...goesOn });
+      // What is being written goes on. It can only be what a call was allowed to do for good, and that is soon done.
+      if (latest?.status === "paused") await stopReply(tx, latest);
+      if (latest?.id !== replyId) await moveToEnd(tx, replyId);
+      const goesOn = { approvals, status: "working" as const, failure: null, recoveries: 0, runId, leaseExpiresAt: leaseEnd() };
+      return (await ChatMessage.where({ id: replyId }).updateFirst(goesOn)) ?? reply;
     });
   }
 
@@ -111,16 +116,16 @@ export class ApprovalStore {
 
   /**
    * The replies that hold what a voice call has asked for, oldest first. `since` is when it began. One of them can be from
-   * an earlier call, whose question was still open.
+   * an earlier call, whose question was still open. They are all near the end of the chat. This is asked for again and
+   * again during a call, and must not go through years of messages.
    */
   async ofCall(userId: string, callId: string, since: Date): Promise<Pick<MessageRow, "id" | "status" | "approvals" | "updatedAt">[]> {
-    const replies = await this.prisma.db.orm.public.ChatMessage.where({ userId, role: "assistant" })
-      .where((m) => m.updatedAt.gte(since))
-      .where((m) => m.approvals.isNotNull())
+    const newest = await this.prisma.db.orm.public.ChatMessage.where({ userId })
       .select("id", "status", "approvals", "updatedAt")
-      .orderBy((m) => m.position.asc())
+      .orderBy((m) => m.position.desc())
+      .limit(MOST_SINCE_A_CALL)
       .all();
-    return replies.filter((reply) => isOfCall(approvalsOf(reply), callId));
+    return newest.filter((reply) => reply.updatedAt >= since && isOfCall(approvalsOf(reply), callId)).reverse();
   }
 
   /** Notes that it is about to be done. False when the run lost the reply, and then it must not be. */

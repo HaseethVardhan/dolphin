@@ -19,6 +19,7 @@ import { ChatController } from "./chat.controller.ts";
 import { ChatService } from "./chat.service.ts";
 import { ChatStore } from "./chat.store.ts";
 import { CompactionService } from "./compaction.service.ts";
+import { ReportService } from "./report.service.ts";
 
 @Module({
   imports: [AuthModule, UsageModule, MemoryModule, FilesModule, ConnectorsModule, NotificationsModule],
@@ -35,6 +36,7 @@ import { CompactionService } from "./compaction.service.ts";
     JobService,
     JobStore,
     PrismaService,
+    ReportService,
   ],
 })
 export class ChatModule {}

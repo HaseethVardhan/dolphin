@@ -8,8 +8,11 @@ const SAVE_EVERY_MS = 500;
 export const RENEW_EVERY_MS = 3_000;
 /** A run that says nothing for this long is gone. */
 const LEASE_MS = 15_000;
-const END_TRIES = 5;
 const END_AGAIN_MS = 500;
+const LONGEST_END_WAIT_MS = 5_000;
+/** The end is worth waiting for, also when the database is away for longer than a moment. */
+const TRY_END_FOR_MS = 5 * 60_000;
+const MOST_REFUSALS = 5;
 
 /** Names a run and the row it writes to. */
 export interface RunKey {
@@ -78,19 +81,32 @@ export function keepSaving(
   };
 }
 
-/** The end of a run matters most, so it is saved again and again while the database is away. */
+/**
+ * The end of a run matters most, so it is saved again and again while the database is away. What the database refuses is
+ * given up sooner.
+ */
 export async function saveEnd(
   save: () => Promise<unknown>,
   isStopping: () => boolean,
   onGivingUp: (error: unknown) => void,
 ): Promise<void> {
+  const startedAt = Date.now();
+  let refusals = 0;
   for (let attempt = 1; ; attempt += 1) {
     try {
       await save();
       return;
     } catch (error) {
-      if (attempt >= END_TRIES || isStopping()) return onGivingUp(error);
-      await delay(END_AGAIN_MS * 2 ** attempt);
+      if (isRefusal(error)) refusals += 1;
+      const isOver = refusals >= MOST_REFUSALS || Date.now() - startedAt >= TRY_END_FOR_MS;
+      if (isOver || isStopping()) return onGivingUp(error);
+      await delay(Math.min(END_AGAIN_MS * 2 ** attempt, LONGEST_END_WAIT_MS));
     }
   }
+}
+
+/** The database has read it and said no, because of what is in it or a rule of a table. */
+function isRefusal(error: unknown): boolean {
+  const { sqlState } = Object(error) as { sqlState?: unknown };
+  return typeof sqlState === "string" && /^(22|23|42|54)/.test(sqlState);
 }

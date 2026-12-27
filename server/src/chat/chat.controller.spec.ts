@@ -27,6 +27,7 @@ let startApp: typeof chat.startServer;
 let app: INestApplication;
 let url: string;
 let signToken: (userId: string) => Promise<string>;
+let userId: string;
 let token: string;
 let servers: Array<{ stop: () => void }>;
 let responses: Respond[];
@@ -135,7 +136,8 @@ describe("chat", { timeout: 60_000 }, () => {
   beforeEach(async () => {
     responses = [];
     modelRequests = [];
-    token = await signToken(randomUUID());
+    userId = randomUUID();
+    token = await signToken(userId);
   });
 
   it("streams a reply with its tools, and saves the chat", TEST, async () => {
@@ -587,6 +589,82 @@ describe("chat", { timeout: 60_000 }, () => {
     assert.deepEqual((await list()).messages, []);
   });
 
+  it("refuses ids that are taken, and changes nothing", TEST, async () => {
+    responses = [say("First"), say("Second")];
+    const mine = { id: randomUUID(), replyId: randomUUID(), text: "Mine" };
+    await json(request("/messages", mine));
+    await outcome(mine.replyId);
+    const as = await signToken(randomUUID());
+    const theirs = { id: randomUUID(), replyId: randomUUID(), text: "Theirs" };
+    await json(request("/messages", theirs, { as }));
+
+    for (const [path, body] of [
+      ["/messages", { ...mine, id: theirs.id }],
+      ["/messages", { ...mine, id: randomUUID(), replyId: theirs.replyId }],
+      ["/messages", { ...mine, id: randomUUID(), replyId: mine.id }],
+      ["/messages", { ...mine, id: mine.replyId, replyId: randomUUID() }],
+      ["/messages", { ...mine, replyId: randomUUID() }],
+      [`/replies/${mine.replyId}/replace`, { id: theirs.replyId }],
+      [`/replies/${mine.replyId}/replace`, { id: mine.id }],
+    ] as const) {
+      assert.equal((await request(path, body)).status, 409, JSON.stringify([path, body]));
+    }
+    assert.deepEqual(texts((await list()).messages), ["Mine", "First"]);
+    assert.deepEqual((await list("", { as })).messages.map(({ id }) => id), [theirs.id, theirs.replyId]);
+  });
+
+  it("knows an id in capital letters", TEST, async () => {
+    responses = [say("First"), say("Second")];
+    const replyId = await send("Hi");
+    await outcome(replyId);
+    const newId = randomUUID();
+
+    assert.equal((await act(replyId.toUpperCase(), "replace", { id: newId.toUpperCase() })).id, newId);
+    assert.equal((await outcome(newId)).text, "Second");
+  });
+
+  it("lists files in their order, without the words that are in them", TEST, async () => {
+    const file = (name: string) => ({ id: randomUUID(), name, kind: "text", size: 5, width: null, height: null });
+    const files = [file("b.txt"), file("a.txt")];
+    const attachments = files.map((one) => ({ ...one, contents: { text: "Secret" } }));
+    await db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "user", text: "Look", attachments });
+    await db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "user", text: "No files" });
+    const { ChatStore } = await import("./chat.store.ts");
+
+    const [first, second] = (await list()).messages;
+
+    assert.ok(first?.role === "user" && second?.role === "user");
+    assert.deepEqual(first.attachments, files);
+    assert.equal(second.attachments, undefined);
+    // They are not even loaded.
+    const { rows } = await app.get(ChatStore).page(userId, { limit: 50 });
+    assert.doesNotMatch(JSON.stringify(rows), /Secret/);
+  });
+
+  it("keeps what a user reports, once for each answer and with the last reason", TEST, async () => {
+    responses = [say("Hello")];
+    const replyId = await send("Hi");
+    await outcome(replyId);
+    const report = (id: string, reason: string, options = {}) => request(`/replies/${id}/report`, { reason }, options);
+    const reports = () => db.orm.public.ReportedReply.where({ userId }).all();
+
+    assert.deepEqual(await json(report(replyId, "untrue")), { reported: true });
+    assert.deepEqual(await json(report(replyId, "harmful")), { reported: true });
+    assert.deepEqual((await reports()).map((row) => [row.replyId, row.reason]), [[replyId, "harmful"]]);
+
+    assert.equal((await report(replyId, "boring")).status, 400);
+    assert.equal((await report(randomUUID(), "other")).status, 404);
+    assert.equal((await report(replyId, "other", { as: await signToken(randomUUID()) })).status, 404);
+
+    for (let index = 0; index < 19; index += 1) await db.orm.public.ReportedReply.create({ replyId: randomUUID(), userId, reason: "other" });
+    const other = await db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "assistant", status: "finished", text: "Hi" });
+    const refused = await report(other.id, "other");
+    assert.deepEqual([refused.status, (await refused.json()).code], [429, "limit_reached"]);
+    assert.equal((await reports()).length, 20);
+    // The reason can still be changed.
+    assert.equal((await report(replyId, "untrue")).status, 200);
+  });
+
   it("rejects callers who are not signed in", TEST, async () => {
     const response = await fetch(`${url}/chat/messages`);
 
@@ -596,6 +674,7 @@ describe("chat", { timeout: 60_000 }, () => {
   for (const [problem, body] of [
     ["a blank message", { id: randomUUID(), replyId: randomUUID(), text: "  " }],
     ["a message that is too long", { id: randomUUID(), replyId: randomUUID(), text: "a".repeat(20_001) }],
+    ["one id for the message and its reply", ((id) => ({ id, replyId: id, text: "Hi" }))(randomUUID())],
     ["an id that is not a UUID", { id: "1", replyId: randomUUID(), text: "Hi" }],
     ["an empty body", {}],
   ] as const) {
