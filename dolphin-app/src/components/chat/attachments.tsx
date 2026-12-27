@@ -45,7 +45,11 @@ function Picture({ file: { id, name, width, height }, isAlone }: { file: Attachm
 
   return (
     <View className="items-center justify-center overflow-hidden rounded-[14px] bg-muted" style={size}>
-      {source ? (
+      {source === 'gone' ? (
+        <Text accessibilityLabel={`${name}, deleted`} variant="note" tone="soft">
+          Deleted
+        </Text>
+      ) : source ? (
         <Image
           accessibilityLabel={name}
           alt={name}
