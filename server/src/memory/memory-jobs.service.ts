@@ -426,7 +426,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       "   Another fact of the same kind beside it, such as a second goal, is new: action='add' with a key of its own, such as goal_fitness.",
       "6. If already saved identically (including by a tool call during this reply), output action='skip' or omit it.",
       "7. NEVER create reminders or tasks here (reminders are only saved by the `remember` tool). What the user asks to be reminded of is not a fact either.",
-      "8. NEVER save passwords, OTPs, PINs, CVVs, or card numbers.",
+      "8. NEVER save passwords, OTPs, PINs, CVVs, or the numbers of cards, Aadhaar, PAN or passports.",
       "   When the user asks to forget something, NEVER save it, or that they asked.",
       "9. For procedural rules, if a new rule conflicts with an existing rule, set action='replace' and include `replaceId`.",
       "Return ONLY valid JSON in this shape, with every field unless it is marked optional:",
@@ -491,7 +491,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
 
       for (const rule of rules) {
         if (rule.action === "skip") continue;
-        if (holdsSecret(rule.content)) continue;
+        if (holdsSecret(`${rule.content} ${rule.trigger}`)) continue;
         const replaced =
           rule.action === "replace" && rule.replaceId
             ? await this.store.replaceProcedural(userId, rule.replaceId, rule.content, rule.trigger, sourceMessageIds, origin)
@@ -561,7 +561,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       "2. Write episodes in the SAME language and style the user used (e.g. Hinglish stays Hinglish).",
       "3. From this batch, extract zero, one, or several episodic memories for meaningful events, plans, or discussions.",
       "4. If a topic directly continues the latest existing episode, set `extendEpisodeId` to that episode's ID and update its summary/endedAt/outcome.",
-      "5. NEVER include passwords, OTPs, or card numbers.",
+      "5. NEVER include passwords, OTPs, PINs, or the numbers of cards, Aadhaar, PAN or passports.",
       'Return ONLY valid JSON: {"episodes": [{"title": "...", "summary": "...", "startedAt": "ISO", "endedAt": "ISO", "outcome": "...", "importance": 1-5, "extendEpisodeId": "optional uuid"}]}.',
     ].join("\n");
 

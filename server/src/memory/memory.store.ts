@@ -508,8 +508,8 @@ export class MemoryStore {
   ): Promise<SavedMemory> {
     const now = new Date();
     // The label too, because the text may leave out what the number is.
-    if (holdsSecret(`${input.key?.replaceAll("_", " ") ?? ""} ${input.content} ${input.value ?? ""}`)) {
-      return notSaved(input, "Passwords, codes and card numbers are never saved. Tell the user so.");
+    if (holdsSecret(`${input.key?.replaceAll("_", " ") ?? ""} ${input.content} ${input.value ?? ""} ${input.trigger ?? ""}`)) {
+      return notSaved(input, "Passwords, PINs, codes, and the numbers of cards, Aadhaar and PAN are never saved. Tell the user so.");
     }
     const timezone = await this.getUserTimezone(userId);
     const expiresAt = parseOptionalDate(input.expiresAt, { timezone, endOfDay: true });

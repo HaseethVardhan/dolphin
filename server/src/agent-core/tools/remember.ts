@@ -19,7 +19,7 @@ export const remember = tool({
     "For procedural rules, provide `trigger` (`always` or a situation like `writing emails`).",
     "For prospective reminders or tasks, provide `kind` (`remind` or `task`), `triggerType` (`time` or `topic`), and for time triggers include `dueAt` as an ISO-8601 timestamp WITH the user's timezone offset (e.g. `2026-12-26T18:00:00+05:30`). If the time is unclear, ask the user before calling this tool. For topic triggers put the topic in `trigger`.",
     "The `content` of a reminder or task says only what to do, as in `Drink water`, not `Remind me to drink water`.",
-    "Never save passwords, OTPs, or card numbers.",
+    "Never save passwords, PINs, OTPs, or the numbers of cards, Aadhaar or PAN.",
   ].join(" "),
   inputSchema: z.object({
     type: z.enum(["semantic", "procedural", "prospective"]),

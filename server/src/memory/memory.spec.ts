@@ -1151,6 +1151,19 @@ describe("memory system", { timeout: 60_000 }, () => {
     assert.deepEqual(await learn("Make it 8 kg", { action: "replace", key: "goal_2", content: "Wants to lose 8 kg" }), [both[0], "Wants to lose 8 kg"]);
   });
 
+  it("saves no secret, wherever in a memory it stands", async () => {
+    const userId = randomUUID();
+    for (const input of [
+      { type: "semantic", key: "upi_pin", content: "It is 4821" },
+      { type: "semantic", key: "identity", content: "PAN is ABCPK1234L" },
+      { type: "procedural", content: "Use my card", trigger: "paying with 4111 1111 1111 1111" },
+      { type: "prospective", content: "Bank ka OTP 493021 daalo", dueAt: "2030-01-01T10:00:00Z" },
+    ] as const) {
+      assert.match((await store.saveMemory(userId, input)).warning ?? "", /never saved/, input.content);
+    }
+    assert.deepEqual(await store.listActive(userId), []);
+  });
+
   it("saves no more than there is room for, and says what to do", async () => {
     const userId = randomUUID();
     const rows = (count: number, type: "semantic" | "prospective") =>
