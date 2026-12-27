@@ -6,7 +6,7 @@ import {
   type OnApplicationShutdown,
 } from "@nestjs/common";
 
-import { onCost } from "../agent-core/providers/costs.ts";
+import { type Budget, onSpent } from "../agent-core/providers/costs.ts";
 import { PrismaService } from "../prisma.service.ts";
 import {
   type Amounts,
@@ -30,14 +30,6 @@ export interface Taken {
   userId: string;
   day: string;
   amounts: Amounts;
-}
-
-/** What one reply, call or part of longer work asks while it goes on. It never waits for the database. */
-export interface Budget {
-  /** Whether the money of the day is gone. What is under way then ends with what it has. */
-  isSpent(): boolean;
-  /** How many of it are left today. */
-  left(kind: Kind): number;
 }
 
 const WRITE_EVERY_MS = 5_000;
@@ -71,7 +63,7 @@ export class UsageService implements OnApplicationBootstrap, OnApplicationShutdo
   ) {}
 
   onApplicationBootstrap(): void {
-    onCost((userId, amount) => this.add(userId, { cost: amount }));
+    onSpent((userId, spent) => this.add(userId, spent));
     this.timers = [
       setInterval(() => void this.write(), WRITE_EVERY_MS),
       setInterval(() => void this.look(), LOOK_EVERY_MS),
@@ -146,7 +138,7 @@ export class UsageService implements OnApplicationBootstrap, OnApplicationShutdo
   }
 
   /** How much is left of the day. It reads what was used once, and then counts along with what this server adds. */
-  async budgetFor(userId: string): Promise<Budget> {
+  async budgetFor(userId: string): Promise<Budget & { left(kind: Kind): number }> {
     const isFree = isOnlyWatching() || isUnlimited(userId);
     const before = await this.store.usedOn(this.prisma.db, userId, dayOf());
     const waiting = Object.fromEntries(KINDS.map((kind) => [kind, this.waitingOf(userId, kind)]));

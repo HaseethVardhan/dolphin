@@ -139,16 +139,16 @@ describe("usage", () => {
   it("stops what is new when the money of the day is gone, also before it is written down", TEST, async () => {
     process.env.RUPEES_PER_DAY = "1";
     await usage.mayBegin(userId);
-    charge(userId, 600_000);
-    charge(userId, 399_999);
+    charge(userId, { cost: 600_000 });
+    charge(userId, { cost: 399_999 });
     await usage.mayBegin(userId);
-    charge(userId, 1);
+    charge(userId, { cost: 1 });
     await assert.rejects(usage.mayBegin(userId), isLimit("cost"));
     await usage.write();
     assert.equal(await usedOf("cost"), 1_000_000);
     await assert.rejects(usage.mayBegin(userId), isLimit("cost"));
-    charge(undefined, 5);
-    charge(userId, 0);
+    charge(undefined, { cost: 5 });
+    charge(userId, { cost: 0 });
   });
 
   it("keeps what could not be written for the next time", TEST, async () => {
@@ -208,8 +208,8 @@ describe("usage", () => {
 
   it("rests for everybody when the day has cost as much as it may", TEST, async () => {
     process.env.RUPEES_PER_DAY_FOR_ALL = "2";
-    charge(randomUUID(), 1_000_000);
-    charge(randomUUID(), 1_000_000);
+    charge(randomUUID(), { cost: 1_000_000 });
+    charge(randomUUID(), { cost: 1_000_000 });
     await usage.write();
     await usage.look();
     await assert.rejects(usage.mayBegin(userId), Paused);

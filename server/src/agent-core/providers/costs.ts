@@ -1,17 +1,34 @@
 import type { LanguageModelUsage } from "ai";
 
-type Listener = (userId: string, amount: number) => void;
+/** What one request to a service has used. */
+export interface Spent {
+  /** In millionths of a rupee. */
+  cost?: number;
+  /** Searches, and looks at a few pages. */
+  web?: number;
+  /** Questions to the connected apps of the user. */
+  appCalls?: number;
+}
+
+/** What is left of the day of a user, for whatever goes on. It never waits for anything. */
+export interface Budget {
+  /** Whether the money of the day is gone. What is under way then ends with what it has. */
+  isSpent(): boolean;
+  left(kind: "web" | "appCalls"): number;
+}
+
+type Listener = (userId: string, spent: Spent) => void;
 
 let listener: Listener = () => {};
 
 /** Who counts what users cost. In evals, and in tests of the agent alone, nobody does. */
-export function onCost(next: Listener): void {
+export function onSpent(next: Listener): void {
   listener = next;
 }
 
-/** Adds what a request has cost, in millionths of a rupee. Nobody waits for it, and it never fails. */
-export function charge(userId: string | undefined, amount: number): void {
-  if (userId && amount > 0) listener(userId, amount);
+/** Counts what a request has used, once it is known. Nobody waits for it, and it never fails. */
+export function charge(userId: string | undefined, spent: Spent): void {
+  if (userId) listener(userId, spent);
 }
 
 /** What Exa and Composio cost is in dollars. */
