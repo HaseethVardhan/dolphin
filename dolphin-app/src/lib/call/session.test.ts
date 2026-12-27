@@ -35,12 +35,15 @@ class FakeLine implements Line {
 }
 
 const voice = { voice: 'ishita', pace: 'quick' };
+const otherVoice = { voice: 'rahul', pace: 'quick' };
 
 function setUp({ token = 'token' as string | null, audioError = null as AudioError | null } = {}) {
   const lines: FakeLine[] = [];
   const log: string[] = [];
   let handlers: AudioHandlers | undefined;
+  const askedAfterRefusal: boolean[] = [];
   let chatChanges = 0;
+  let picked = voice;
   const session = new CallSession({
     openAudio: async (given) => {
       if (audioError) throw audioError;
@@ -59,9 +62,12 @@ function setUp({ token = 'token' as string | null, audioError = null as AudioErr
       lines.push(line);
       return line;
     },
-    getToken: async () => token,
+    getToken: async (wasRefused) => {
+      askedAfterRefusal.push(wasRefused);
+      return token;
+    },
     createId: () => 'call-1',
-    getVoice: () => voice,
+    getVoice: () => picked,
     onChatChange: () => (chatChanges += 1),
   });
   return {
@@ -71,6 +77,8 @@ function setUp({ token = 'token' as string | null, audioError = null as AudioErr
     speak: () => handlers?.onSound(new ArrayBuffer(2)),
     take: () => handlers?.onTaken(),
     chatChanges: () => chatChanges,
+    askedAfterRefusal,
+    pick: (next: typeof voice) => (picked = next),
     phase: () => session.getState()?.phase ?? null,
   };
 }
@@ -138,6 +146,29 @@ describe('CallSession', () => {
     assert.deepEqual(lines[0].sent.at(-1), { type: 'voice', ...voice });
   });
 
+  it('tells it once Dolphin is back when the user picked it before that', async () => {
+    const { session, lines, pick } = await talk();
+    lines[0].drop();
+    pick(otherVoice);
+    session.changeVoice();
+    await pass(700);
+    lines[1].open();
+    assert.equal(lines[1].sent.length, 1);
+    lines[1].hear({ type: 'state', state: 'listening' });
+    // The call goes on in the voice it had, whatever the new line starts with.
+    assert.deepEqual(lines[1].sent.slice(1), [{ type: 'voice', ...otherVoice }]);
+  });
+
+  it('tells it once Dolphin picks up when the user picked it while it rang', async () => {
+    const { session, lines, pick } = setUp();
+    await session.start();
+    lines[0].open();
+    pick(otherVoice);
+    session.changeVoice();
+    lines[0].hear({ type: 'state', state: 'speaking' });
+    assert.deepEqual(lines[0].sent.slice(1), [{ type: 'voice', ...otherVoice }]);
+  });
+
   it('hangs up at once, and goes away after a moment', async () => {
     const { session, lines, log, phase, chatChanges } = await talk();
     session.hangUp();
@@ -152,6 +183,26 @@ describe('CallSession', () => {
     assert.equal(log.at(-1), 'close');
     await pass(500);
     assert.equal(phase(), null);
+  });
+
+  it('looks at the chat once the call is there, when the chat was busy at its end', async () => {
+    const late = { type: 'ended', reason: 'goodbye', seconds: 5, isSaved: false };
+    const byDolphin = await talk();
+    byDolphin.lines[0].hear(late);
+    assert.equal(byDolphin.phase(), 'ended');
+    assert.equal(byDolphin.log.at(-1), 'play');
+    assert.equal(byDolphin.chatChanges(), 0);
+    assert.ok(!byDolphin.lines[0].isClosed);
+    byDolphin.lines[0].drop(1000);
+    assert.equal(byDolphin.chatChanges(), 1);
+
+    const byUser = await talk();
+    byUser.session.hangUp();
+    byUser.lines[0].hear(late);
+    await pass(10_000);
+    assert.equal(byUser.chatChanges(), 0);
+    byUser.lines[0].drop(1000);
+    assert.equal(byUser.chatChanges(), 1);
   });
 
   it('looks at the chat all the same when the server does not say that it is over', async () => {
@@ -176,6 +227,37 @@ describe('CallSession', () => {
       { type: 'start', token: 'token', callId: 'call-1', ...voice },
       { type: 'mute', isMuted: true },
     ]);
+  });
+
+  it('lets go of the last microphone before the next call opens one', async () => {
+    const { session, log } = await talk();
+    session.hangUp();
+    assert.notEqual(log.at(-1), 'close');
+    void session.start();
+    assert.equal(log.at(-1), 'close');
+    await pass(500);
+    assert.equal(log.filter((entry) => entry === 'close').length, 1);
+  });
+
+  it('gets a new token once when the server does not take the one it has', async () => {
+    const call = setUp();
+    await call.session.start();
+    call.lines[0].drop(4001);
+    await settle();
+    assert.equal(call.phase(), 'connecting');
+    assert.deepEqual(call.askedAfterRefusal, [false, true]);
+    call.lines[1].drop(4001);
+    assert.equal(call.session.getState()?.problem?.title, 'You are signed out');
+  });
+
+  it('does not speak of a call that never was', async () => {
+    const { session, lines } = setUp();
+    await session.start();
+    for (let tries = 0; tries < 40; tries += 1) {
+      lines.at(-1)?.drop();
+      await pass(700);
+    }
+    assert.equal(session.getState()?.problem?.title, 'Dolphin could not be reached');
   });
 
   it('gives up after a while, and says why', async () => {

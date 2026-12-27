@@ -257,6 +257,226 @@ export async function startComposio(address = "asha@gmail.com") {
             s3url: `${state.url}/download/${encodeURIComponent(state.downloadName)}`,
           },
         };
+      case "GOOGLE_MAPS_TEXT_SEARCH":
+        return {
+          places: [
+            {
+              id: "ChIJ_biryani_1",
+              displayName: { text: "Paradise Biryani" },
+              formattedAddress: "VIP Road, Visakhapatnam, Andhra Pradesh",
+              location: { latitude: 17.7211, longitude: 83.3141 },
+              rating: 4.5,
+              userRatingCount: 12450,
+              businessStatus: "OPERATIONAL",
+              googleMapsUri: "https://maps.google.com/?cid=123",
+              regularOpeningHours: {
+                openNow: true,
+                weekdayDescriptions: ["Monday: 11:00 AM – 11:00 PM"],
+                periods: [{ open: { day: 1, hour: 11, minute: 0 } }],
+              },
+              photos: [
+                { name: "places/ChIJ_biryani_1/photos/photo_abc123", widthPx: 4032, heightPx: 3024, authorAttributions: [{ displayName: "A" }] },
+                { name: "places/ChIJ_biryani_1/photos/photo_2", widthPx: 4032, heightPx: 3024, authorAttributions: [{ displayName: "B" }] },
+              ],
+            },
+          ],
+        };
+      case "GOOGLE_MAPS_NEARBY_SEARCH":
+        return {
+          places: [
+            {
+              id: "ChIJ_cafe_1",
+              displayName: { text: "Bean Board" },
+              formattedAddress: "Beach Road, Visakhapatnam",
+              location: { latitude: 17.7143, longitude: 83.3237 },
+              rating: 4.4,
+              userRatingCount: 820,
+              googleMapsUri: "https://maps.google.com/?cid=456",
+            },
+          ],
+        };
+      case "GOOGLE_MAPS_GET_PLACE_DETAILS":
+        return {
+          id: String(input.name ?? "ChIJ_biryani_1").replace(/^places\//, ""),
+          displayName: { text: "Paradise Biryani" },
+          formattedAddress: "VIP Road, Visakhapatnam, Andhra Pradesh",
+          nationalPhoneNumber: "0891 271 2345",
+          websiteUri: "https://paradise.example",
+          rating: 4.5,
+          userRatingCount: 12450,
+          location: { latitude: 17.7211, longitude: 83.3141 },
+          googleMapsUri: "https://maps.google.com/?cid=123",
+          regularOpeningHours: { weekdayDescriptions: ["Monday: 11:00 AM – 11:00 PM"] },
+          reviews: [{ rating: 5, text: { text: "Great biryani" } }],
+          photos: [{ name: "places/ChIJ_biryani_1/photos/photo_abc123" }],
+        };
+      case "GOOGLE_MAPS_GET_ROUTE":
+        return {
+          response_data: {
+            routes: [
+              {
+                distanceMeters: 6400,
+                duration: "1140s",
+                localizedValues: {
+                  distance: { text: "6.4 km" },
+                  duration: { text: "19 mins" },
+                },
+              },
+            ],
+          },
+        };
+      case "GOOGLE_MAPS_COMPUTE_ROUTE_MATRIX":
+        return {
+          matrix: [
+            { originIndex: 0, destinationIndex: 0, distanceMeters: 6400, duration: "1140s", status: {}, condition: "ROUTE_EXISTS" },
+            { originIndex: 0, destinationIndex: 1, distanceMeters: 12500, duration: "1920s", status: {}, condition: "ROUTE_EXISTS" },
+          ],
+        };
+      case "GOOGLE_MAPS_GEOCODE_ADDRESS_WITH_QUERY":
+        return {
+          results: [
+            {
+              place_id: "ChIJ_vizag",
+              formatted_address: "Visakhapatnam, Andhra Pradesh, India",
+              geometry: { location: { lat: 17.6868, lng: 83.2185 } },
+            },
+          ],
+        };
+      case "GOOGLE_MAPS_GEOCODE_LOCATION":
+        return {
+          results: [
+            {
+              place_id: "ChIJ_rkbeach",
+              formatted_address: "RK Beach Rd, Visakhapatnam, Andhra Pradesh, India",
+              geometry: { location: { lat: Number(input.latitude), lng: Number(input.longitude) } },
+            },
+          ],
+        };
+      case "GOOGLE_MAPS_PLACE_PHOTO":
+        return {
+          content:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+        };
+      case "GITHUB_GET_THE_AUTHENTICATED_USER":
+        return { login: "octoasha", email: state.address, name: "Asha" };
+      case "GITHUB_FIND_REPOSITORIES":
+        return { total_count: 1, items: [{ id: 1, full_name: "octoasha/dolphin" }] };
+      case "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER":
+        return { repositories: [{ id: 1, full_name: "octoasha/dolphin", private: true }] };
+      case "GITHUB_GET_A_REPOSITORY":
+        return { id: 1, full_name: `${input.owner}/${input.repo}`, default_branch: "main" };
+      case "GITHUB_GET_A_REPOSITORY_README":
+        return {
+          name: "README.md",
+          encoding: "base64",
+          content: Buffer.from("# Dolphin\nHello GitHub!").toString("base64"),
+        };
+      case "GITHUB_GET_REPOSITORY_CONTENT":
+        return {
+          content: {
+            type: "file",
+            name: String(input.path),
+            path: String(input.path),
+            encoding: "base64",
+            content: Buffer.from("console.log('hi');").toString("base64"),
+          },
+        };
+      case "GITHUB_GET_A_TREE":
+        return { sha: input.tree_sha, tree: [{ path: "README.md", type: "blob" }], truncated: false };
+      case "GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS":
+        return { content: { path: input.path, sha: "abc123" }, commit: { sha: "def456", message: input.message } };
+      case "GITHUB_LIST_COMMITS":
+        return { commits: [{ sha: "def456", commit: { message: "Initial commit" } }] };
+      case "GITHUB_GET_A_COMMIT":
+        return { sha: input.ref, commit: { message: "Initial commit" } };
+      case "GITHUB_CREATE_AN_ISSUE":
+        return { id: 101, number: 42, title: input.title, state: "open" };
+      case "GITHUB_GET_AN_ISSUE":
+        return { id: 101, number: input.issue_number, title: "Bug", state: "open" };
+      case "GITHUB_UPDATE_AN_ISSUE":
+        return { id: 101, number: input.issue_number, title: input.title ?? "Bug", state: input.state ?? "open" };
+      case "GITHUB_CREATE_AN_ISSUE_COMMENT":
+        return { id: 202, body: input.body };
+      case "GITHUB_LIST_PULL_REQUESTS":
+        return { pull_requests: [{ number: 7, title: "Add feature", state: "open" }] };
+      case "GITHUB_GET_A_PULL_REQUEST":
+        return { id: 301, number: input.pull_number, title: "Add feature", state: "open" };
+      case "GITHUB_CREATE_A_PULL_REQUEST":
+        return { id: 302, number: 8, title: input.title ?? "PR", state: "open" };
+      case "GITHUB_CREATE_A_REVIEW_FOR_A_PULL_REQUEST":
+        return { id: 401, state: input.event ?? "PENDING" };
+      case "GITHUB_MERGE_A_PULL_REQUEST":
+        return { merged: true, sha: "merge123", message: "Pull Request successfully merged" };
+      case "GITHUB_CREATE_A_WORKFLOW_DISPATCH_EVENT":
+        return { dispatched: true };
+      case "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY":
+      case "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_WORKFLOW":
+        return { total_count: 1, workflow_runs: [{ id: 501, name: "CI", status: "completed", conclusion: "success" }] };
+      case "GITHUB_GET_A_WORKFLOW_RUN":
+        return { id: input.run_id, name: "CI", status: "completed", conclusion: "failure" };
+      case "GITHUB_GET_WORKFLOW_RUN_JOB":
+        return { id: input.job_id, name: "test", status: "completed", conclusion: "failure" };
+      case "GITHUB_DOWNLOAD_JOB_LOGS_FOR_A_WORKFLOW_RUN":
+        return { details: `${"x".repeat(20_000)}\nERROR: test failed` };
+      case "GITHUB_CANCEL_WORKFLOW_RUN":
+        return { message: "Cancellation requested" };
+      case "GITHUB_RE_RUN_A_WORKFLOW":
+      case "GITHUB_RE_RUN_FAILED_JOBS_FROM_A_WORKFLOW_RUN":
+      case "GITHUB_RE_RUN_A_JOB_FROM_A_WORKFLOW_RUN":
+        return { message: "Rerun requested" };
+      case "GITHUB_LIST_WORKFLOW_RUN_ARTIFACTS":
+        return { total_count: 1, artifacts: [{ id: 601, name: "build-output", size_in_bytes: 1024 }] };
+      case "GITHUB_DOWNLOAD_AN_ARTIFACT":
+        return {
+          artifact_name: "build-output",
+          size_bytes: 1024,
+          artifact_file: {
+            name: "build-output.zip",
+            mimetype: "application/zip",
+            s3url: `${state.url}/download/build-output.zip`,
+          },
+        };
+      case "LINKEDIN_WHO_AM_I":
+        return { display_name: "Asha Rao", data: { sub: "person123", name: "Asha Rao", email: state.address } };
+      case "LINKEDIN_GET_MY_INFO":
+        return { id: "person123", localizedFirstName: "Asha", localizedLastName: "Rao" };
+      case "LINKEDIN_GET_PERSON":
+        return { id: input.person_id, localizedFirstName: "Ravi", localizedLastName: "Kumar" };
+      case "LINKEDIN_GET_COMPANY_INFO":
+        return { elements: [{ organizationalTarget: "urn:li:organization:987654", role: input.role ?? "ADMINISTRATOR" }] };
+      case "LINKEDIN_CREATE_LINKED_IN_POST":
+        return { id: "urn:li:share:7001", commentary: input.commentary };
+      case "LINKEDIN_CREATE_ARTICLE_OR_URL_SHARE":
+        return { id: "urn:li:share:7002" };
+      case "LINKEDIN_CREATE_VIDEO_POST":
+        return {
+          author: "urn:li:person:person123",
+          status: "PUBLISHED",
+          post_id: "urn:li:ugcPost:7003",
+          video_urn: input.video_urn,
+        };
+      case "LINKEDIN_UPLOAD_IMAGE":
+        return { image_urn: "urn:li:image:img123" };
+      case "LINKEDIN_UPLOAD_VIDEO":
+        return { video_urn: "urn:li:video:vid123" };
+      case "LINKEDIN_UPLOAD_DOCUMENT":
+        return { document_urn: "urn:li:document:doc123" };
+      case "LINKEDIN_CREATE_COMMENT_ON_POST":
+        return { id: "comment-1", object: input.object, message: input.message };
+      case "LINKEDIN_DELETE_COMMENT":
+        return { deleted: true, comment_id: input.comment_id };
+      case "LINKEDIN_DELETE_LINKED_IN_POST":
+        return { deleted: true, share_id: input.share_id };
+      case "LINKEDIN_GET_POST_CONTENT":
+        return { id: input.post_id, commentary: "Hello LinkedIn!" };
+      case "LINKEDIN_LIST_REACTIONS":
+        return { elements: [{ reactionType: "LIKE" }] };
+      case "LINKEDIN_GET_SHARE_STATS":
+        return { elements: [{ totalShareStatistics: { impressionCount: 1200, likeCount: 45 } }] };
+      case "LINKEDIN_GET_NETWORK_SIZE":
+        return { firstDegreeSize: 5400 };
+      case "LINKEDIN_GET_ORG_PAGE_STATS":
+        return { elements: [{ totalPageStatistics: { views: { allPageViews: { pageViews: 320 } } } }] };
       default:
         return { id: `sent-${requests.length}`, threadId: "t-sent" };
     }
@@ -343,5 +563,8 @@ export async function startComposio(address = "asha@gmail.com") {
   delete process.env.COMPOSIO_GOOGLEDRIVE_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GOOGLEDOCS_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GOOGLESHEETS_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_GOOGLE_MAPS_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_GITHUB_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_LINKEDIN_AUTH_CONFIG_ID;
   return state;
 }

@@ -165,8 +165,10 @@ export function Thread({
     firstIdRef.current = messages[0]?.id;
 
     if (hasOlder && !isFollowingRef.current && IS_WEB) {
-      // Native keeps its place with `maintainVisibleContentPosition`, which the web does not have.
-      listRef.current?.scrollToOffset({ offset: offsetRef.current + added, animated: false });
+      // Native keeps its place with `maintainVisibleContentPosition`, which the web does not have. The list
+      // may have moved on since it last told where it is.
+      const { scrollTop } = listRef.current?.getScrollableNode() as HTMLElement;
+      listRef.current?.scrollToOffset({ offset: scrollTop + added, animated: false });
     } else {
       const isReplyGrowing = lastId === liveIdRef.current && added !== 0;
       if (!isReplyGrowing) {
@@ -196,11 +198,16 @@ export function Thread({
   }
 
   // The browser does not tell when only the space around the content changes.
+  const dockHeightRef = useRef(dock.height);
   useLayoutEffect(() => {
-    if (IS_WEB && isFollowingRef.current) scrollToEnd(false);
+    if (!IS_WEB) return;
+    heightRef.current += dock.height - dockHeightRef.current;
+    dockHeightRef.current = dock.height;
+    if (isFollowingRef.current) scrollToEnd(false);
   }, [dock.height, scrollToEnd]);
 
   const last = messages.at(-1);
+  const today = new Date().toDateString();
   useLayoutEffect(() => {
     if (last?.role === 'assistant' && last.status === 'working') liveIdRef.current = last.id;
   }, [last]);
@@ -305,6 +312,7 @@ export function Thread({
         <Row
           message={item}
           previousDate={messages[index - 1]?.createdAt}
+          today={today}
           isStart={index === 0 && nextBefore === null}
           isLatest={item.id === latestReplyId}
           isConnectionLost={isConnectionLost && item.id === latestReplyId}
@@ -346,6 +354,8 @@ function OlderMessages({ older, onLoad }: { older: ChatState['older']; onLoad: (
 interface RowProps {
   message: ChatMessage;
   previousDate: string | undefined;
+  /** "Today" becomes "Yesterday" in a chat that stays open overnight. */
+  today: string;
   isStart: boolean;
   isLatest: boolean;
   isConnectionLost: boolean;
@@ -358,6 +368,7 @@ interface RowProps {
 const Row = memo(function Row({
   message,
   previousDate,
+  today,
   isStart,
   isLatest,
   isConnectionLost,
@@ -373,7 +384,7 @@ const Row = memo(function Row({
       onLayout={({ nativeEvent }) => onHeight(message.id, nativeEvent.layout.height)}>
       {isMarked ? (
         <Text variant="status" tone="soft" className="pb-0.5 pt-2 text-center font-normal">
-          {timeLabel(new Date(message.createdAt), new Date())}
+          {timeLabel(new Date(message.createdAt), new Date(today))}
         </Text>
       ) : null}
       {message.role === 'user' ? (

@@ -294,6 +294,22 @@ describe("web tools", { timeout: 20_000 }, () => {
     });
   }
 
+  for (const [url, read] of [
+    ["https://example.com?ref=abc", "https://example.com/?ref=abc"],
+    ["https://राजभाषा.भारत/a", new URL("https://राजभाषा.भारत/a").href],
+    ["https://example.com:443/a", "https://example.com/a"],
+  ] as const) {
+    it(`reads ${url} just as the user wrote it`, async () => {
+      steps = [[["readWebPages", { urls: [url] }]]];
+      answers = [pages(read)];
+
+      const [output] = told(await run({ say: `Read ${url} for me` }));
+
+      assert.deepEqual(asked[0]?.body.urls, [read]);
+      assert.equal(output.pages[0].text, "Some text");
+    });
+  }
+
   it("reads what a search found, or what an earlier reply linked", async () => {
     steps = [[search], [["readWebPages", { urls: ["https://found.in/a", "https://linked.in/b"] }]]];
     answers = [

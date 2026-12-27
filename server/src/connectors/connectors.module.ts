@@ -11,9 +11,15 @@ import { DocsClient } from "./docs/docs-client.ts";
 import { DocsService } from "./docs/docs.service.ts";
 import { DriveClient } from "./drive/drive-client.ts";
 import { DriveService } from "./drive/drive.service.ts";
+import { GithubClient } from "./github/github-client.ts";
+import { GithubService } from "./github/github.service.ts";
 import { GmailClient } from "./gmail/gmail-client.ts";
 import { GmailService } from "./gmail/gmail.service.ts";
 import { NewMailService } from "./gmail/new-mail.service.ts";
+import { LinkedinClient } from "./linkedin/linkedin-client.ts";
+import { LinkedinService } from "./linkedin/linkedin.service.ts";
+import { MapsClient } from "./maps/maps-client.ts";
+import { MapsService } from "./maps/maps.service.ts";
 import { SheetsClient } from "./sheets/sheets-client.ts";
 import { SheetsService } from "./sheets/sheets.service.ts";
 
@@ -35,7 +41,22 @@ import { SheetsService } from "./sheets/sheets.service.ts";
     DocsService,
     SheetsClient,
     SheetsService,
+    MapsClient,
+    MapsService,
+    GithubClient,
+    GithubService,
+    LinkedinClient,
+    LinkedinService,
   ],
-  exports: [GmailService, CalendarService, DriveService, DocsService, SheetsService],
+  exports: [
+    GmailService,
+    CalendarService,
+    DriveService,
+    DocsService,
+    SheetsService,
+    MapsService,
+    GithubService,
+    LinkedinService,
+  ],
 })
 export class ConnectorsModule {}

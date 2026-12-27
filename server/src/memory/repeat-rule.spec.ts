@@ -28,6 +28,21 @@ describe("repeat rules", () => {
     );
   });
 
+  it("goes back to its hour after a day that does not have it", () => {
+    const timezone = "America/New_York";
+    const moved = next("FREQ=DAILY", "2027-03-13T02:30:00-05:00", { timezone });
+    assert.equal(moved?.dueAt.getTime(), at("2027-03-14T03:30:00-04:00"));
+    assert.equal(nextAt(moved.repeatRule, moved.dueAt.toISOString(), { timezone }), at("2027-03-15T02:30:00-04:00"));
+  });
+
+  it("does not come again in the hour that the clocks repeat", () => {
+    const after = "2027-11-07T01:00:30-05:00";
+    assert.equal(
+      nextAt("FREQ=DAILY", "2027-11-07T01:59:00-04:00", { after, timezone: "America/New_York" }),
+      at("2027-11-08T01:59:00-05:00"),
+    );
+  });
+
   it("goes on after now when some were missed", () => {
     const after = "2026-12-31T09:00:00+05:30";
     assert.equal(nextAt("FREQ=DAILY", "2026-12-28T08:00:00.250+05:30", { after }), at("2027-01-01T08:00:00+05:30"));

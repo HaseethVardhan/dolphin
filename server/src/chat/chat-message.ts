@@ -10,8 +10,10 @@ import {
 } from "../agent-core/index.ts";
 import { transcriptOf } from "../calls/transcript.ts";
 import { describeFiles, type FileInfo, filesOf, toFileInfo } from "../files/attached-file.ts";
+import { GOOGLE_MAPS_ENABLED } from "../connectors/catalog.ts";
 import { lastTextOf, reportsIn } from "../jobs/reports.ts";
 import type { Models } from "../prisma/contract.d.ts";
+import { extractMapsPreview, type PlacePreview, type RoutePreview } from "./maps-preview.ts";
 
 export type MessageRow = Models.public_ChatMessage;
 /** What came before the messages that the model still reads. */
@@ -41,6 +43,9 @@ export interface AssistantMessage {
   /** The model could not be reached, and we are about to ask it again. */
   isRetrying: boolean;
   createdAt: string;
+  /** Places or a route returned by Google Maps tools in this reply, for inline preview cards. */
+  places?: PlacePreview[];
+  route?: RoutePreview;
 }
 
 export interface UserMessage {
@@ -73,6 +78,7 @@ export function toReply(
   progress: ReplyProgress,
 ): AssistantMessage {
   const { steps, text } = describeProgress(progress);
+  const maps = GOOGLE_MAPS_ENABLED ? extractMapsPreview(progress.steps) : { places: [], route: null };
   return {
     id,
     role: "assistant",
@@ -84,6 +90,8 @@ export function toReply(
     failure: failure as ReplyFailure | null,
     isRetrying: false,
     createdAt: createdAt.toISOString(),
+    ...(maps.places.length > 0 && { places: maps.places }),
+    ...(maps.route && { route: maps.route }),
   };
 }
 

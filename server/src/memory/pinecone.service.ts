@@ -147,16 +147,20 @@ export class PineconeService {
     }
   }
 
-  async deleteUserNamespace(userId: string): Promise<void> {
+  /** Whether everything of the user is gone for sure. */
+  async deleteUserNamespace(userId: string): Promise<boolean> {
     const documents = this.getDocumentsClient(userId);
-    if (!documents) return;
+    if (!documents) return true;
 
     try {
       await documents.delete({ deleteAll: true });
+      return true;
     } catch (error) {
+      if (error instanceof Errors.PineconeNotFoundError) return true;
       this.logger.warn(
         `Pinecone namespace delete failed for ${userId}: ${error instanceof Error ? error.message : String(error)}`,
       );
+      return false;
     }
   }
 }

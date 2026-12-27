@@ -1,9 +1,19 @@
 import type { ModelMessage, ToolSet } from "ai";
 
+import { GOOGLE_MAPS_ENABLED } from "../../connectors/catalog.ts";
 import { textOf } from "../runtime/messages.ts";
 import { calendarQueryOf, calendarTitleOf, calendarTools } from "./calendar.ts";
 import { docsSubjectOf, docsTools } from "./docs.ts";
 import { driveSubjectOf, driveTools } from "./drive.ts";
+import { githubQueryOf, githubRepoOf, githubTitleOrRepoOf, githubTools } from "./github.ts";
+import {
+  linkedinArticleTitleOf,
+  linkedinCommentaryOf,
+  linkedinFileNameOf,
+  linkedinSubjectOf,
+  linkedinTools,
+} from "./linkedin.ts";
+import { mapsRouteSubjectOf, mapsSubjectOf, mapsTools } from "./maps.ts";
 import { sheetsSubjectOf, sheetsTools } from "./sheets.ts";
 import { forget, forgetSubjectOf } from "./forget.ts";
 import { getCurrentTime, placeOf } from "./get-current-time.ts";
@@ -33,6 +43,9 @@ export const agentTools = {
   ...driveTools,
   ...docsTools,
   ...sheetsTools,
+  ...mapsTools,
+  ...githubTools,
+  ...linkedinTools,
 } satisfies ToolSet;
 
 export type ToolName = keyof typeof agentTools;
@@ -52,6 +65,12 @@ export const DRIVE_TOOLS = Object.keys(driveTools) as (keyof typeof driveTools)[
 export const DOCS_TOOLS = Object.keys(docsTools) as (keyof typeof docsTools)[];
 /** Only while the user has their Google Sheets connected. */
 export const SHEETS_TOOLS = Object.keys(sheetsTools) as (keyof typeof sheetsTools)[];
+/** Only while the user has their Google Maps connected. */
+export const MAPS_TOOLS = Object.keys(mapsTools) as (keyof typeof mapsTools)[];
+/** Only while the user has their GitHub connected. */
+export const GITHUB_TOOLS = Object.keys(githubTools) as (keyof typeof githubTools)[];
+/** Only while the user has their LinkedIn connected. */
+export const LINKEDIN_TOOLS = Object.keys(linkedinTools) as (keyof typeof linkedinTools)[];
 /** Only while the user is on a voice call. */
 export const LINE_TOOLS: ToolName[] = ["sendToChat", "endCall"];
 
@@ -210,6 +229,70 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   sheets_upsert_rows: () => null,
   sheets_get_values: () => null,
   sheets_update_values: () => null,
+  ...(GOOGLE_MAPS_ENABLED
+    ? {
+        maps_text_search: mapsSubjectOf("textQuery"),
+        maps_nearby_search: (input: Record<string, unknown>) => {
+          const types = Array.isArray(input.includedTypes)
+            ? input.includedTypes.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+            : [];
+          return types.length > 0 ? types.slice(0, 2).join(", ") : null;
+        },
+        maps_get_place_details: () => null,
+        maps_get_route: mapsRouteSubjectOf,
+        maps_compute_route_matrix: () => null,
+        maps_geocode_address: mapsSubjectOf("address_query"),
+        maps_geocode_location: () => null,
+      }
+    : {}),
+  github_find_repositories: githubQueryOf,
+  github_list_repositories: () => null,
+  github_get_repository: githubRepoOf,
+  github_get_repository_readme: githubRepoOf,
+  github_get_repository_content: githubRepoOf,
+  github_get_tree: githubRepoOf,
+  github_create_or_update_file: githubRepoOf,
+  github_list_commits: githubRepoOf,
+  github_get_commit: githubRepoOf,
+  github_create_issue: githubTitleOrRepoOf,
+  github_get_issue: githubRepoOf,
+  github_update_issue: githubTitleOrRepoOf,
+  github_create_issue_comment: githubRepoOf,
+  github_list_pull_requests: githubRepoOf,
+  github_get_pull_request: githubRepoOf,
+  github_create_pull_request: githubTitleOrRepoOf,
+  github_create_pull_request_review: githubRepoOf,
+  github_merge_pull_request: githubRepoOf,
+  github_dispatch_workflow: githubRepoOf,
+  github_list_workflow_runs: githubRepoOf,
+  github_list_workflow_runs_for_workflow: githubRepoOf,
+  github_get_workflow_run: githubRepoOf,
+  github_get_workflow_run_job: githubRepoOf,
+  github_download_job_logs: githubRepoOf,
+  github_cancel_workflow_run: githubRepoOf,
+  github_rerun_workflow: githubRepoOf,
+  github_rerun_failed_jobs: githubRepoOf,
+  github_rerun_job: githubRepoOf,
+  github_list_workflow_run_artifacts: githubRepoOf,
+  github_download_artifact: githubRepoOf,
+  linkedin_who_am_i: () => null,
+  linkedin_get_my_info: () => null,
+  linkedin_get_person: linkedinSubjectOf("person_id"),
+  linkedin_get_company_info: linkedinSubjectOf("role"),
+  linkedin_create_post: linkedinCommentaryOf,
+  linkedin_create_article_share: linkedinArticleTitleOf,
+  linkedin_create_video_post: linkedinCommentaryOf,
+  linkedin_upload_image: linkedinFileNameOf,
+  linkedin_upload_video: linkedinFileNameOf,
+  linkedin_upload_document: linkedinFileNameOf,
+  linkedin_create_comment: () => null,
+  linkedin_delete_comment: () => null,
+  linkedin_delete_post: () => null,
+  linkedin_get_post_content: () => null,
+  linkedin_list_reactions: () => null,
+  linkedin_get_share_stats: linkedinSubjectOf("organizational_entity"),
+  linkedin_get_network_size: linkedinSubjectOf("organization_id"),
+  linkedin_get_org_page_stats: linkedinSubjectOf("organization"),
 };
 
 /** The input is what the model wrote, so it can be anything. */

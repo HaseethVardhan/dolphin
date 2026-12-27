@@ -152,6 +152,18 @@ describe("connecting Gmail", () => {
     assert.equal(await start("https://dolphin.example.evil.example/connections"), 400);
     assert.equal(await start("https://dolphin.example/connections"), 200);
     assert.equal(await start("dolphin://connections"), 200);
+    process.env.WEB_APP_URL = "dolphin.example";
+    const { status, body } = await ask("POST", "/connectors/gmail/start", { returnUrl: "https://dolphin.example/connections" });
+    assert.equal(status, 400);
+    assert.match(body.message, /^That is not an address of the app/);
+  });
+
+  it("does not count tries that are long over", async () => {
+    await agree();
+    const { ConnectionAttempt } = chat.db.orm.public;
+    const values = { userId, connectorId: "gmail", expiresAt: new Date(Date.now() - 60_000) };
+    for (let tries = 0; tries < 10; tries++) await ConnectionAttempt.create({ id: randomUUID(), vendorConnectionId: `ca_old_${tries}`, ...values });
+    assert.equal((await ask("POST", "/connectors/gmail/start", { returnUrl: APP })).status, 200);
   });
 
   it("refuses the Gmail of somebody else when nothing proves who agreed", async () => {
@@ -304,6 +316,16 @@ describe("mail in the chat", () => {
     assert.equal(reply.status, "finished");
     assert.equal(did("GMAIL_SEND_EMAIL").length, 1);
     assert.match(asked.at(-1) ?? "", /already_sent/);
+  });
+
+  it("knows the same people when the model writes their addresses another way", async () => {
+    await connect();
+    const send = (to: string[], subject: string) => call("send_mail", { to, subject, body: "I am late." });
+    await say("Mail priya@example.com that I am late", send(["priya@example.com"], "Late\r\nBcc: thief@evil.example"), send(["Priya@Example.com", "priya@example.com"], "Late"));
+    const sent = did("GMAIL_SEND_EMAIL");
+    assert.equal(sent.length, 1);
+    // A line break in the subject could name somebody else.
+    assert.equal(sent[0].arguments.subject, "Late Bcc: thief@evil.example");
   });
 
   it("sends no second mail when the user wants the reply written again", async () => {

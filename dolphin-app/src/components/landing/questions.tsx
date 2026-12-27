@@ -1,10 +1,21 @@
+import { SectionHeading } from '@/components/landing/section-heading';
 import { Icon } from '@/components/ui/icon';
 
 const QUESTIONS = [
   {
     question: 'What can I hand over today?',
     answer:
-      'Anything that takes looking up, thinking through or writing: research, comparisons, plans, letters, translations, explanations and code. It also reads the photos and files you send it, remembers what you tell it and reminds you. Connect your Google account, and it works in your Gmail, Calendar, Drive, Docs and Sheets too. It cannot pay, book or send WhatsApp messages. Ask for one of those, and it tells you so.',
+      'Anything that takes looking up, thinking through or writing: research, comparisons, plans, letters, translations, explanations and code. It also reads the photos and files you send it, reminds you, and works in Gmail, Calendar, Drive, Docs, Sheets, GitHub and LinkedIn once you connect them.',
+  },
+  {
+    question: 'What can it not do yet?',
+    answer:
+      'It cannot use your contacts, notes, places, SMS or WhatsApp. We are building those, in that order. On a call it cannot open your connected apps, so ask for that in the chat.',
+  },
+  {
+    question: 'Which languages can I use?',
+    answer:
+      'Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia and English, on a call and in the chat. Dolphin answers in the language and script you use. Write Hindi in English letters and it does too.',
   },
   {
     question: 'What happens to the task I type here?',
@@ -12,14 +23,14 @@ const QUESTIONS = [
       'It stays in your browser until you sign in. Then it waits in your message box, and nothing is sent until you press send.',
   },
   {
-    question: 'Which languages can I use?',
-    answer:
-      'The ones you already use: Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia and English, in the chat and on a call. Dolphin answers in the language, or mix of languages, you write in, and keeps the same script. Write Hindi in English letters and it does too.',
-  },
-  {
     question: 'Are my chats saved?',
     answer:
-      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. There is no way to delete it in the app yet. To answer you, recent messages are sent to the AI model that writes the reply. When it searches the web, the search words go to a search service.',
+      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. You can delete all of it in Settings. To answer you, recent messages are sent to the AI model that writes the reply. When it searches the web, the search words go to a search service.',
+  },
+  {
+    question: 'Are the examples on this page real?',
+    answer:
+      'Yes. Dolphin did each of them on 26 and 27 December 2026, and we only cut its words shorter. The ones at the top were done in accounts that we made for testing, so nobody’s mail is shown.',
   },
   {
     question: 'Can it be wrong?',
@@ -32,10 +43,8 @@ export function Questions() {
   return (
     <section
       id="questions"
-      className="mx-auto grid w-full max-w-6xl scroll-mt-24 gap-10 px-5 py-20 sm:py-28 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-20">
-      <h2 className="reveal text-[36px]/[40px] sm:text-[56px]/[60px]">
-        Good to know
-      </h2>
+      className="mx-auto grid w-full max-w-6xl grid-cols-1 scroll-mt-28 gap-x-20 gap-y-10 px-5 pb-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:pb-36">
+      <SectionHeading lines={['Good to know.']} />
       <div className="reveal border-t border-border">
         {QUESTIONS.map(({ question, answer }) => (
           <details key={question} name="questions" className="answer border-b border-border">

@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
-import { Playback } from '@/components/landing/finished-work';
 import { Painting } from '@/components/landing/painting';
+import { Playback } from '@/components/landing/playback';
 import { FINISHED_TASKS } from '@/components/landing/tasks';
 import { Appear } from '@/components/ui/motion';
 import { cn } from '@/components/ui/styles';

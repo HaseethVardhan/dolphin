@@ -83,6 +83,12 @@ async function messages(): Promise<ChatMessage[]> {
   return ((await response.json()) as { messages: ChatMessage[] }).messages;
 }
 const callIn = async (id: string) => (await messages()).find((message) => message.id === id) as UserMessage | undefined;
+const type = (text: string) =>
+  fetch(`${server.url}/chat/messages`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ id: randomUUID(), replyId: randomUUID(), text }),
+  });
 /** The call as the user sees it, and the notes of it, which they do not. */
 const whenOver = (id: string) =>
   eventually(async () => {
@@ -91,7 +97,7 @@ const whenOver = (id: string) =>
     return row?.leaseExpiresAt === null && message && { ...message, notes: row.text };
   }, "the summary");
 
-describe("Voice calls", { timeout: 60_000 }, () => {
+describe("Voice calls", { timeout: 120_000 }, () => {
   before(async () => {
     speech = await startSpeech();
     chat = await startChatApp((body, response) => {
@@ -128,6 +134,16 @@ describe("Voice calls", { timeout: 60_000 }, () => {
     const line = await phone(undefined, { as: "nonsense" });
     assert.equal((await line.closed()).code, 4001);
     assert.equal(requests.length, 0);
+  });
+
+  it("does not say that the user is signed out when it cannot check that", async () => {
+    const { SUPABASE_URL } = process.env;
+    process.env.SUPABASE_URL = "http://127.0.0.1:1";
+    try {
+      assert.equal((await (await phone()).closed()).code, 1011);
+    } finally {
+      process.env.SUPABASE_URL = SUPABASE_URL;
+    }
   });
 
   it("greets, talks, and leaves one message with its length and a summary", async () => {
@@ -259,7 +275,8 @@ describe("Voice calls", { timeout: 60_000 }, () => {
     speech.hear("I moved to Pune.");
     await eventually(() => inTheCall().length === 1, "the answer");
     await line.listens();
-    assert.equal(studied.length, 0);
+    // What the call of another test left to learn can still come in here.
+    assert.ok(!studied.some((body) => body.includes("I moved to Pune.")));
     await line.end();
     const [saved] = await eventually(async () => {
       const rows = await chat.db.orm.public.Memory.where({ userId }).all();
@@ -321,12 +338,6 @@ describe("Voice calls", { timeout: 60_000 }, () => {
   });
 
   it("leaves a reply alone that is typed for during the call, and knows of it", async () => {
-    const type = (text: string) =>
-      fetch(`${server.url}/chat/messages`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ id: randomUUID(), replyId: randomUUID(), text }),
-      });
     let finish = () => {};
     typed = (response) => {
       sendChunk(response, { content: "I live in" });
@@ -366,6 +377,99 @@ describe("Voice calls", { timeout: 60_000 }, () => {
     const ended = await eventually(() => line.heard.find(({ type }) => type === "ended"), "the end of the call");
     assert.equal(ended.reason, "goodbye");
     assert.ok(speech.spoken.includes("Bye, take care!"));
+  });
+
+  it("ends a call that the user gives up before Dolphin picks up", async () => {
+    const line = await phone();
+    assert.equal((await line.end()).reason, "hungUp");
+  });
+
+  it("tells the user that it is over, also while the chat cannot take the call yet", async () => {
+    let finish = () => {};
+    typed = (response) => {
+      sendChunk(response, { content: "I live in" });
+      finish = () => replyWithText([" the sea."])(response);
+    };
+    const line = await phone();
+    await line.listens();
+    await type("Where do you live?");
+    await eventually(() => requests.some(({ messages }) => messages.at(-1)?.content === "Where do you live?"), "the typed question");
+    speech.hear("I like tea.");
+    await eventually(() => inTheCall().length === 1, "the answer in the call");
+    await line.listens();
+    const ended = await line.end();
+    assert.deepEqual([ended.reason, ended.isSaved], ["hungUp", false]);
+    assert.equal(await callIn(line.callId), undefined);
+    assert.equal(line.socket.readyState, WebSocket.OPEN);
+    finish();
+    // The app looks at the chat once the line closes, and finds the call.
+    await line.closed();
+    assert.ok(await callIn(line.callId));
+    await whenOver(line.callId);
+  });
+
+  const deleteAll = () =>
+    fetch(`${server.url}/memory/account`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
+
+  it("ends a call when the user deletes everything, and writes nothing of it down again", async () => {
+    const line = await phone();
+    await line.listens();
+    speech.hear("I like tea.");
+    await eventually(() => callIn(line.callId), "the call in the chat");
+    assert.equal((await deleteAll()).status, 200);
+    assert.ok(line.heard.some(({ type }) => type === "ended"));
+    await delay(1_500);
+    assert.deepEqual(await messages(), []);
+  });
+
+  it("writes nothing down of a call that waited for its place in the chat when everything is deleted", async () => {
+    typed = (response) => void sendChunk(response, { content: "I live in" });
+    const line = await phone();
+    await line.listens();
+    await type("Where do you live?");
+    await eventually(() => requests.some(({ messages }) => messages.at(-1)?.content === "Where do you live?"), "the typed question");
+    speech.hear("I like tea.");
+    await eventually(() => inTheCall().length === 1, "the answer in the call");
+    // It is over for the user, and still tries to get into the chat.
+    await line.end();
+    assert.equal((await deleteAll()).status, 200);
+    await line.closed();
+    await delay(1_500);
+    assert.deepEqual(await messages(), []);
+  });
+
+  it("lets go of a call that was deleted by way of another server", async () => {
+    const line = await phone();
+    await line.listens();
+    speech.hear("I like tea.");
+    await eventually(() => callIn(line.callId), "the call in the chat");
+    await chat.db.orm.public.ChatMessage.where({ userId }).deleteAll();
+    await eventually(() => line.heard.some(({ type }) => type === "ended"), "the call to end");
+    assert.deepEqual(await messages(), []);
+  });
+
+  it("goes on with the newest of two connections that come at once", async () => {
+    const id = randomUUID();
+    const [first, second] = await Promise.all([phone(id), phone(id)]);
+    await eventually(() => first.state() === "listening" || second.state() === "listening", "Dolphin to listen");
+    await delay(200);
+    assert.deepEqual([first, second].map(({ socket }) => socket.readyState), [WebSocket.OPEN, WebSocket.OPEN]);
+    speech.hear("I like tea.");
+    await eventually(() => inTheCall().length === 1, "the answer");
+    await delay(3_500);
+    assert.ok(![...first.heard, ...second.heard].some(({ type }) => type === "ended"));
+    first.socket.send(JSON.stringify({ type: "end" }));
+    second.socket.send(JSON.stringify({ type: "end" }));
+    await whenOver(id);
+  });
+
+  it("ends the first call when the user calls from another device", async () => {
+    const line = await phone();
+    await line.listens();
+    const other = await phone();
+    assert.equal((await eventually(() => line.heard.find(({ type }) => type === "ended"), "the first to end")).reason, "elsewhere");
+    await other.listens();
+    await other.end();
   });
 
   it("goes on with a call whose connection broke, also on another server", async () => {
@@ -422,6 +526,16 @@ describe("Voice calls", { timeout: 60_000 }, () => {
     process.env.CALL_MINUTES_PER_DAY = "1";
     await chat.db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "user", callSeconds: 60 });
     assert.deepEqual(await (await phone()).closed(), { code: 4000, reason: "limit" });
+  });
+
+  it("ends a call after an hour, and not because of the day", async () => {
+    process.env.CALL_MINUTES_PER_DAY = "120";
+    const id = randomUUID();
+    const steps = [{ role: "user", content: "I like tea." }, { role: "assistant", content: "Me too." }];
+    await chat.db.orm.public.ChatMessage.create({ id, userId, role: "user", steps, callSeconds: 3_599, runId: randomUUID(), leaseExpiresAt: new Date(Date.now() + 15_000) });
+    const line = await phone(id);
+    assert.equal((await eventually(() => line.heard.find(({ type }) => type === "ended"), "the end of the call")).reason, "tooLong");
+    await whenOver(id);
   });
 
   it("counts calls without a word too", async () => {

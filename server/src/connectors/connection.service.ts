@@ -5,13 +5,16 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/decorators/current-user.decorator.ts";
 import { PrismaService } from "../prisma.service.ts";
 import type { Models } from "../prisma/contract.d.ts";
-import { CONNECTOR_IDS, type ConnectorId, CONNECTORS } from "./catalog.ts";
+import { CONNECTOR_IDS, type ConnectorId, CONNECTORS, GOOGLE_MAPS_ENABLED } from "./catalog.ts";
 import { ComposioService } from "./composio.service.ts";
 import { ConnectorError } from "./connector-error.ts";
 import { CalendarClient } from "./calendar/calendar-client.ts";
 import { DocsClient } from "./docs/docs-client.ts";
 import { DriveClient } from "./drive/drive-client.ts";
+import { GithubClient } from "./github/github-client.ts";
 import { GmailClient } from "./gmail/gmail-client.ts";
+import { LinkedinClient } from "./linkedin/linkedin-client.ts";
+import { MapsClient } from "./maps/maps-client.ts";
 import { SheetsClient } from "./sheets/sheets-client.ts";
 import { isDevelopment, withQuery } from "./return-url.ts";
 
@@ -47,6 +50,9 @@ export class ConnectionService {
     @Inject(DriveClient) private readonly drive: DriveClient,
     @Inject(DocsClient) private readonly docs: DocsClient,
     @Inject(SheetsClient) private readonly sheets: SheetsClient,
+    @Inject(MapsClient) private readonly maps: MapsClient,
+    @Inject(GithubClient) private readonly github: GithubClient,
+    @Inject(LinkedinClient) private readonly linkedin: LinkedinClient,
   ) {}
 
   async list(userId: string): Promise<Connector[]> {
@@ -65,9 +71,13 @@ export class ConnectionService {
       throw new ConnectorError("not_allowed", `${CONNECTORS[id].name} is already connected.`);
     }
     const { ConnectionAttempt } = this.prisma.db.orm.public;
-    const past = await ConnectionAttempt.where({ userId }).where((a) => a.expiresAt.lt(new Date())).all();
+    const now = new Date();
+    const past = await ConnectionAttempt.where({ userId }).where((a) => a.expiresAt.lt(now)).all();
     this.discard(userId, past);
-    const open = await ConnectionAttempt.where({ userId }).aggregate((all) => ({ count: all.count() }));
+    // Those that are over can still be there, because nobody waits until they are removed.
+    const open = await ConnectionAttempt.where({ userId })
+      .where((a) => a.expiresAt.gte(now))
+      .aggregate((all) => ({ count: all.count() }));
     if (open.count >= MOST_ATTEMPTS) {
       throw new ConnectorError("busy", "That was tried many times just now. Wait a few minutes.");
     }
@@ -92,6 +102,9 @@ export class ConnectionService {
   async complete(user: AuthenticatedUser, from: Return): Promise<Connector> {
     const attempt = await this.attemptOf(user.id, from);
     const id = attempt.connectorId as ConnectorId;
+    if (!GOOGLE_MAPS_ENABLED && id === "google_maps") {
+      throw new ConnectorError("not_found", "This connector is not available.");
+    }
     const accountId = attempt.vendorConnectionId;
     const { name } = CONNECTORS[id];
 
@@ -101,7 +114,10 @@ export class ConnectionService {
       throw new ConnectorError("not_finished", "That took too long. Connect it again.");
     }
     if (!(await this.composio.waitUntilActive(accountId))) {
-      throw new ConnectorError("not_finished", `${name} was not connected. Try again, and allow what Google asks.`);
+      throw new ConnectorError(
+        "not_finished",
+        `${name} was not connected. Try again, and allow what ${id === "github" ? "GitHub" : id === "linkedin" ? "LinkedIn" : "Google"} asks.`,
+      );
     }
 
     const account = await this.accountOf(id, user, accountId);
@@ -228,6 +244,14 @@ export class ConnectionService {
         const drive = await this.find(user.id, "google_drive");
         return drive?.status === "active" ? drive.externalAccount : "Google Sheets";
       }
+      case "google_maps": {
+        await this.maps.verify({ userId: user.id, accountId });
+        return "Google Maps";
+      }
+      case "github":
+        return this.github.accountOf({ userId: user.id, accountId });
+      case "linkedin":
+        return this.linkedin.accountOf({ userId: user.id, accountId });
     }
   }
 

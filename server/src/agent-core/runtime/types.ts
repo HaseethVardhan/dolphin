@@ -4,7 +4,10 @@ import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { CallLine } from "../tools/call.ts";
 import type { DocsAccess } from "../tools/docs-access.ts";
 import type { DriveAccess } from "../tools/drive-access.ts";
+import type { GithubAccess } from "../tools/github-access.ts";
+import type { LinkedinAccess } from "../tools/linkedin-access.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
+import type { MapsAccess } from "../tools/maps-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
 import type { SheetsAccess } from "../tools/sheets-access.ts";
 import type { WorkDesk } from "../tools/work.ts";
@@ -42,6 +45,12 @@ export interface AgentInput {
   docs?: DocsAccess;
   /** The Google Sheets of the user. Without it, Dolphin can only say where to connect it. */
   sheets?: SheetsAccess;
+  /** The Google Maps connection of the user. Without it, Dolphin can only say where to connect it. */
+  maps?: MapsAccess;
+  /** The GitHub connection of the user. Without it, Dolphin can only say where to connect it. */
+  github?: GithubAccess;
+  /** The LinkedIn connection of the user. Without it, Dolphin can only say where to connect it. */
+  linkedin?: LinkedinAccess;
   /**
    * A helper does one part of longer work for Dolphin. It only reads, and reports. The writer turns the
    * reports into an answer, and uses no tools. The summarizer keeps the notes of a long chat. The caller

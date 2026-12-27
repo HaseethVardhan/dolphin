@@ -1,5 +1,8 @@
-/** An apostrophe can be a part of it, as in sean.o'brien@example.com, but not where it begins. */
-const ADDRESS = /[^\s<>()[\]{},;:"'`*|\\@][^\s<>()[\]{},;:"`*|\\@]*@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi;
+/**
+ * An apostrophe can be a part of it, as in sean.o'brien@example.com, but not where it begins. It is only looked
+ * for where a word begins, or a long text without spaces would take a third of a second.
+ */
+const ADDRESS = /(?<![^\s<>()[\]{},;:"'`*|\\@])[^\s<>()[\]{},;:"'`*|\\@][^\s<>()[\]{},;:"`*|\\@]*@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi;
 const WHOLE_ADDRESS = /^[^\s<>"@]+@[^\s<>"@]+$/;
 
 /** Every address that is written in a text, in lower case. */
@@ -27,9 +30,14 @@ export function isNamedIn(text: string, header: string): boolean {
   return addressesIn(text).includes(address) || wordsOf(header.replace(/<[^<>]*>\s*$/, "") || address.split("@")[0]).some((word) => words.has(word));
 }
 
+/** What nearly every request has in it, so a stranger could take it as a name. When in doubt, Dolphin asks. */
+const NOBODY = new Set(
+  "the and all any are for from has have his her how new not one our out that them then there they this today was what when who with you your about answer check email emails gmail inbox latest mail mails message messages please read reply send tell write team support account info help hai kya mera meri mere karo aur".split(" "),
+);
+
 /** Shorter ones, such as "of", would fit anyone. */
 function wordsOf(text: string): string[] {
-  return (text.toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) ?? []);
+  return (text.toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) ?? []).filter((word) => !NOBODY.has(word));
 }
 
 /**

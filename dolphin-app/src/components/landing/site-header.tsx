@@ -8,9 +8,8 @@ import { Icon } from '@/components/ui/icon';
 export const SECTIONS = [
   { href: '#work', label: 'Finished work' },
   { href: '#how', label: 'How it works' },
-  { href: '#call', label: 'Calls' },
   { href: '#words', label: 'Languages' },
-  { href: '#next', label: 'What it can do' },
+  { href: '#with', label: 'What it can use' },
   { href: '#questions', label: 'Questions' },
 ];
 
@@ -23,9 +22,11 @@ export function SiteHeader() {
       const menu = menuRef.current;
       if (!menu?.open) return;
       const isOutside = event.type === 'pointerdown' && !menu.contains(event.target as Node);
-      if (isOutside || (event as KeyboardEvent).key === 'Escape') {
+      const isEscape = (event as KeyboardEvent).key === 'Escape';
+      if (isOutside || isEscape) {
         menu.open = false;
       }
+      if (isEscape) menu.querySelector('summary')?.focus();
     }
 
     document.addEventListener('pointerdown', closeMenu);

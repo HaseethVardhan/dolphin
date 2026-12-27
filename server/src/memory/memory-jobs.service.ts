@@ -158,11 +158,11 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     if (Date.now() - this.caughtUpAt >= CATCH_UP_EVERY_MS / 2) await this.catchUp();
   }
 
-  private async once(name: string, work: () => Promise<void>): Promise<void> {
+  private async once<T>(name: string, work: () => Promise<T>): Promise<T | undefined> {
     if (this.underWay.has(name)) return;
     this.underWay.add(name);
     try {
-      await work();
+      return await work();
     } finally {
       this.underWay.delete(name);
     }
@@ -724,8 +724,12 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   async processDueReminders(): Promise<void> {
     if (this.isStopping) return;
     try {
-      const due = await this.store.dueReminders();
-      await Promise.all(due.map((reminder) => this.once(reminder.memoryId, () => this.remind(reminder))));
+      let isPosted: (boolean | undefined)[];
+      // It gets some at a time, and at eight in the morning there are more.
+      do {
+        const due = await this.store.dueReminders();
+        isPosted = await Promise.all(due.map((reminder) => this.once(reminder.memoryId, () => this.remind(reminder))));
+      } while (isPosted.includes(true) && !this.isStopping);
     } catch (error) {
       this.logger.warn(
         `Could not process due reminders: ${error instanceof Error ? error.message : String(error)}`,
@@ -733,21 +737,26 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     }
   }
 
-  /** What does not work now stays due, and does not keep the others back. */
-  private async remind(reminder: DueReminder): Promise<void> {
+  /** Whether the user was told. What does not work now stays due, and does not keep the others back. */
+  private async remind(reminder: DueReminder): Promise<boolean> {
     const { userId, memoryId, kind } = reminder;
     try {
-      if (!(await this.store.isChatFree(userId))) return;
+      if (!(await this.store.isChatFree(userId))) return false;
       const text = await this.reminderText(reminder);
-      if (!(await this.store.postReminder(reminder, text))) return;
+      if (!(await this.store.postReminder(reminder, text))) return false;
       const tokens = await this.store.getPushTokens(userId);
-      await sendPush(tokens.map(({ token }) => token), {
+      const gone = await sendPush(tokens.map(({ token }) => token), {
         title: kind === "task" ? "Dolphin Task" : "Dolphin Reminder",
         body: text.slice(0, 200),
         data: { memoryId, kind },
+        priority: "high",
+        channelId: "reminders",
       });
+      for (const token of gone) await this.store.deletePushToken(userId, token);
+      return true;
     } catch (error) {
       this.logger.warn(`Could not remind ${userId}: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
     }
   }
 
@@ -771,15 +780,19 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     const transcript = messages
       .map((m) => `${speakerOf(m)}: ${saidIn(m).slice(0, LONGEST_SAID)}`)
       .join("\n");
+    const withoutSummary = `Scheduled summary task: ${instruction}`;
     try {
-      return await runBackgroundText(
+      const summary = await runBackgroundText(
         "Summarise the user's recent chat concisely in the same language they used. Only answer the task instruction.",
         `Task: ${instruction}\n\nChat:\n${transcript}`,
         { signal: this.shutdown.signal },
       );
+      return summary || withoutSummary;
     } catch (error) {
+      // It stays due, and the next server writes it.
+      if (this.isStopping) throw error;
       this.logger.warn(`Summary task failed: ${error instanceof Error ? error.message : String(error)}`);
-      return `Scheduled summary task: ${instruction}`;
+      return withoutSummary;
     }
   }
 }

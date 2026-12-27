@@ -1,11 +1,14 @@
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
+import { GitHubLogo } from '@/components/github-logo';
 import { GmailLogo } from '@/components/gmail-logo';
 import { GoogleCalendarLogo } from '@/components/google-calendar-logo';
 import { GoogleDocsLogo } from '@/components/google-docs-logo';
 import { GoogleDriveLogo } from '@/components/google-drive-logo';
+import { GoogleMapsLogo } from '@/components/google-maps-logo';
 import { GoogleSheetsLogo } from '@/components/google-sheets-logo';
+import { LinkedInLogo } from '@/components/linkedin-logo';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import type { IconName } from '@/components/ui/icon-paths';
@@ -32,6 +35,18 @@ const ABOUT: Record<ConnectorId, { logo: ReactNode; does: string }> = {
   google_sheets: {
     logo: <GoogleSheetsLogo />,
     does: 'Read, create and edit spreadsheets',
+  },
+  google_maps: {
+    logo: <GoogleMapsLogo />,
+    does: 'Search places, directions and distances',
+  },
+  github: {
+    logo: <GitHubLogo />,
+    does: 'Repos, issues, pull requests and workflows',
+  },
+  linkedin: {
+    logo: <LinkedInLogo />,
+    does: 'Profiles, posts, comments and page stats',
   },
 };
 
@@ -114,7 +129,14 @@ function Detail({ connector: { id, status, account } }: Pick<ConnectorRowProps, 
   }
   const [text, tone] =
     status === 'reconnect'
-      ? (['Google has signed Dolphin out', 'warning'] as const)
+      ? ([
+          id === 'github'
+            ? 'GitHub has signed Dolphin out'
+            : id === 'linkedin'
+              ? 'LinkedIn has signed Dolphin out'
+              : 'Google has signed Dolphin out',
+          'warning',
+        ] as const)
       : ([status === 'unavailable' ? 'Not set up on this server' : ABOUT[id].does, 'muted'] as const);
   return (
     <Text variant="note" tone={tone} numberOfLines={2}>
@@ -135,15 +157,18 @@ function Disconnect({ onDisconnect }: { onDisconnect: () => Promise<void> }) {
 
   return (
     <View className="flex-row flex-wrap items-center gap-2">
-      <Text variant="note" tone="muted" numberOfLines={1} className="min-w-0 flex-1">
+      <Text variant="note" tone="muted" className="min-w-[84px] flex-1">
         {step === 'idle' ? 'Stop using this account' : 'Are you sure?'}
       </Text>
-      {step === 'sure' ? <Button title="Keep" variant="ghost" onPress={() => setStep('idle')} /> : null}
-      <Button
-        title="Disconnect"
-        busyTitle={step === 'busy' ? 'Disconnecting…' : undefined}
-        onPress={() => (step === 'idle' ? setStep('sure') : void confirm())}
-      />
+      <View className="flex-row gap-2">
+        <Button
+          title="Disconnect"
+          busyTitle={step === 'busy' ? 'Disconnecting…' : undefined}
+          onPress={() => (step === 'idle' ? setStep('sure') : void confirm())}
+        />
+        {/* It comes to where the other button was, so a double click keeps it. */}
+        {step === 'sure' ? <Button title="Keep" variant="ghost" onPress={() => setStep('idle')} /> : null}
+      </View>
     </View>
   );
 }

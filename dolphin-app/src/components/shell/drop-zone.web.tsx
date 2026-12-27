@@ -34,7 +34,11 @@ export function DropZone() {
   const paste = useEffectEvent((event: ClipboardEvent) => {
     const data = event.clipboardData;
     // Word and Excel put a picture of the text beside the text, and the text is what is meant.
-    if (!isInChat || !data || data.files.length === 0 || data.types.includes('text/plain')) return;
+    if (!isInChat || !data || data.files.length === 0) return;
+    // A file that was copied in Finder comes with its name.
+    const names = new Set([...data.files].map(({ name }) => name));
+    const text = data.getData('text/plain');
+    if (text && !text.split(/\r?\n/).every((line) => names.has(line))) return;
     event.preventDefault();
     attach([...data.files]);
   });

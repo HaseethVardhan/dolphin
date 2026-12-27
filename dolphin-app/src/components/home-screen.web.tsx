@@ -4,12 +4,13 @@ import { useEffect, useRef } from 'react';
 
 import { FinishedWork } from '@/components/landing/finished-work';
 import { Hero } from '@/components/landing/hero';
-import { HowItWorks } from '@/components/landing/how-it-works';
+import { InCharge } from '@/components/landing/in-charge';
+import { NightShore } from '@/components/landing/night-shore';
+import { Overnight } from '@/components/landing/overnight';
 import { Questions } from '@/components/landing/questions';
 import { RealCall } from '@/components/landing/real-call';
-import { SiteFooter } from '@/components/landing/site-footer';
 import { SiteHeader } from '@/components/landing/site-header';
-import { WhatIsNext } from '@/components/landing/what-is-next';
+import { WhatItHas } from '@/components/landing/what-it-has';
 import { YourWords } from '@/components/landing/your-words';
 import { PageTitle } from '@/components/page-title';
 import { SITE_TITLE } from '@/lib/site';
@@ -42,13 +43,14 @@ export function HomeScreen() {
       <main>
         <Hero />
         <FinishedWork />
-        <HowItWorks />
-        <RealCall />
+        <Overnight />
         <YourWords />
-        <WhatIsNext />
+        <RealCall />
+        <WhatItHas />
+        <InCharge />
         <Questions />
       </main>
-      <SiteFooter />
+      <NightShore />
     </div>
   );
 }

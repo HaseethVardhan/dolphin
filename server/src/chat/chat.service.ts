@@ -12,9 +12,13 @@ import { waitUntil } from "@prisma/compute";
 
 import { classifyFailure, estimateTokens, isNearlyFull, runAgent } from "../agent-core/index.ts";
 import { CalendarService } from "../connectors/calendar/calendar.service.ts";
+import { GOOGLE_MAPS_ENABLED } from "../connectors/catalog.ts";
 import { DocsService } from "../connectors/docs/docs.service.ts";
 import { DriveService } from "../connectors/drive/drive.service.ts";
+import { GithubService } from "../connectors/github/github.service.ts";
 import { GmailService } from "../connectors/gmail/gmail.service.ts";
+import { LinkedinService } from "../connectors/linkedin/linkedin.service.ts";
+import { MapsService } from "../connectors/maps/maps.service.ts";
 import { SheetsService } from "../connectors/sheets/sheets.service.ts";
 import { AttachmentService } from "../files/attachment.service.ts";
 import { JobService } from "../jobs/job.service.ts";
@@ -67,6 +71,9 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(DriveService) private readonly drive: DriveService,
     @Inject(DocsService) private readonly docs: DocsService,
     @Inject(SheetsService) private readonly sheets: SheetsService,
+    @Inject(MapsService) private readonly maps: MapsService,
+    @Inject(GithubService) private readonly github: GithubService,
+    @Inject(LinkedinService) private readonly linkedin: LinkedinService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -88,7 +95,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
 
   async find(userId: string, id: string): Promise<ChatMessage | null> {
     const row = await this.store.find(userId, id);
-    return row && this.describe(row);
+    return row?.role === "assistant" ? this.describe(row) : null;
   }
 
   send(userId: string, message: NewMessage): Promise<ChatMessage[]> {
@@ -96,7 +103,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       const runId = randomUUID();
       const rows = await this.store.send(userId, message, runId);
       await this.stopLostRuns(userId);
-      return rows.map((row) => this.startIfOurs(row, runId));
+      return Promise.all(rows.map((row) => this.startIfOurs(row, runId)));
     });
   }
 
@@ -154,7 +161,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       }
 
       const row = await this.store.find(userId, id);
-      if (!row) return;
+      if (row?.role !== "assistant") return;
       const reply = toReply(row, progressOf(row));
       const added = last && addedText(last, reply);
       if (added === null) yield { type: "reply", reply };
@@ -171,8 +178,12 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   /** Another server may be writing the reply already, when the app sent its request twice. */
-  private startIfOurs(row: MessageRow, runId: string): ChatMessage {
-    if (row.runId === runId && !this.isStopping) this.start(row, runId);
+  private async startIfOurs(row: MessageRow, runId: string): Promise<ChatMessage> {
+    if (row.runId === runId) {
+      if (!this.isStopping) this.start(row, runId);
+      // Otherwise the next server would wait for the lease to run out.
+      else await this.store.release({ id: row.id, runId }, progressOf(row));
+    }
     return this.describe(row);
   }
 
@@ -206,7 +217,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       isFull = rows.length >= MANY_MESSAGES || isNearlyFull(estimateTokens(history));
       const userRows = rows.filter((row) => row.role === "user");
       const { progress, userId, controller } = run;
-      const [{ timeZone, memoryContext, memoryAccess }, gmail, googleCalendar, googleDrive, googleDocs, googleSheets] = await Promise.all([
+      const [{ timeZone, memoryContext, memoryAccess }, gmail, googleCalendar, googleDrive, googleDocs, googleSheets, googleMaps, githubAccount, linkedinAccount] = await Promise.all([
         this.memory.prepareReplyContext(userId, {
           currentUserMessageId: userRows.at(-1)?.id,
           saidAt: userRows.at(-1)?.createdAt,
@@ -218,6 +229,9 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
         this.drive.connectionOf(userId),
         this.docs.connectionOf(userId),
         this.sheets.connectionOf(userId),
+        GOOGLE_MAPS_ENABLED ? this.maps.connectionOf(userId) : Promise.resolve(undefined),
+        this.github.connectionOf(userId),
+        this.linkedin.connectionOf(userId),
       ]);
       const requestId = userRows.at(-1)?.id ?? run.id;
       const onUse = (connectionId: string) => this.store.tagSourceConnection(run.id, userId, connectionId);
@@ -243,6 +257,10 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       const drive = googleDrive && this.drive.open(googleDrive, { requestId, signal: controller.signal, onUse });
       const docs = googleDocs && this.docs.open(googleDocs, { requestId, signal: controller.signal, onUse });
       const sheets = googleSheets && this.sheets.open(googleSheets, { requestId, signal: controller.signal, onUse });
+      const maps = googleMaps && this.maps.open(googleMaps, { requestId, signal: controller.signal, onUse });
+      const github = githubAccount && this.github.open(githubAccount, { requestId, signal: controller.signal, onUse });
+      const linkedin =
+        linkedinAccount && this.linkedin.open(linkedinAccount, { requestId, signal: controller.signal, onUse });
       const events = runAgent({
         history,
         progress,
@@ -255,6 +273,9 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
         drive,
         docs,
         sheets,
+        maps,
+        github,
+        linkedin,
         signal: controller.signal,
         compact: async () => {
           await this.waitForSummary(run);
@@ -346,7 +367,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
             // Our own run can lose its lease too, while the database is away.
             await this.stopLostRuns(userId);
             this.logger.warn(`Taking over reply ${id}`);
-            this.startIfOurs(row, runId);
+            await this.startIfOurs(row, runId);
           }),
         ),
       );

@@ -72,14 +72,15 @@ export class CallStore {
 
   /**
    * Saves a call, and puts it into the chat the first time. The user can type while they talk, so it waits
-   * until no reply is being written, because only the latest message can be an open one.
+   * until no reply is being written, because only the latest message can be an open one. `mayAdd` is asked
+   * while nobody else can change the chat: once the user has deleted everything, the call must not come back.
    */
-  save({ userId, id, runId }: CallKey, { said, seconds }: CallProgress): Promise<Saved> {
+  save({ userId, id, runId }: CallKey, { said, seconds }: CallProgress, mayAdd: () => boolean): Promise<Saved> {
     const values = { ...toColumns({ steps: said }), callSeconds: Math.round(seconds), leaseExpiresAt: leaseEnd() };
     return changeForUser(this.prisma, userId, async (tx) => {
       const { ChatMessage } = tx.orm.public;
       if ((await ChatMessage.where({ id, userId, runId }).updateAndCount(values)) > 0) return "saved";
-      if (await ChatMessage.first({ id })) return "lost";
+      if (!mayAdd() || (await ChatMessage.first({ id }))) return "lost";
       const latest = await latestMessage(tx, userId);
       if (latest?.status === "working") return "waiting";
       // As when the user types something instead of going on with it.
@@ -165,12 +166,12 @@ export class CallStore {
 
   /**
    * Adds something that Dolphin wrote. False while a reply is being written, because only the latest
-   * message can be an open one. It comes once, however often it is tried.
+   * message can be an open one. It comes once, however often it is tried, and not at all without `mayAdd`.
    */
-  addMessage(userId: string, id: string, text: string): Promise<boolean> {
+  addMessage(userId: string, id: string, text: string, mayAdd: () => boolean): Promise<boolean> {
     return changeForUser(this.prisma, userId, async (tx) => {
       const { ChatMessage } = tx.orm.public;
-      if (await ChatMessage.first({ id })) return true;
+      if (!mayAdd() || (await ChatMessage.first({ id }))) return true;
       const latest = await latestMessage(tx, userId);
       if (latest?.status === "working") return false;
       await ChatMessage.create({ id, userId, role: "assistant", status: "finished", text: toStorable(text) });

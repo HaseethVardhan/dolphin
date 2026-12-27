@@ -1,36 +1,21 @@
 import { PageLink } from '@/components/landing/page-link';
 import { PAINTINGS } from '@/components/landing/painting';
 import { SECTIONS } from '@/components/landing/site-header';
-import { TaskBox } from '@/components/landing/task-box';
 import { useStart } from '@/components/landing/use-start';
-import { Icon } from '@/components/ui/icon';
 import { Logo } from '@/components/ui/logo';
 
 const LINK =
-  'inline-flex items-center gap-1 rounded-sm text-soft-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground';
+  'rounded-sm transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground';
 
 export function SiteFooter() {
   const { isSignedIn, href, label } = useStart();
 
   return (
-    <footer className="mx-auto w-full max-w-6xl px-5 pb-8 pt-16 sm:pt-24">
-      <div className="reveal flex flex-col items-start gap-10 pb-20 sm:pb-32 lg:flex-row lg:items-end lg:justify-between lg:gap-16">
-        <h2 className="shrink-0 text-[clamp(2.75rem,6.1vw,5.5rem)]/[1.02]">
-          <span className="block">What’s first</span> on your list?
-        </h2>
-        <TaskBox className="lg:mb-1" />
-      </div>
-
-      <div className="grid gap-x-8 gap-y-12 border-t border-border pt-12 text-[14px] sm:grid-cols-[minmax(0,5fr)_minmax(0,2fr)_minmax(0,2fr)_minmax(0,4fr)]">
-        <div>
-          <Logo />
-          <p className="mt-4 max-w-60 text-soft-foreground">
-            A personal agent for life and work.
-          </p>
-        </div>
-        <nav aria-label="On this page">
-          <h3 className="text-soft-foreground">This page</h3>
-          <ul className="mt-3 flex flex-col gap-2.5">
+    <footer className="mx-auto w-full max-w-6xl px-5 pb-8 pt-10 text-[14px]/[22px] text-soft-foreground">
+      <div className="flex flex-col gap-8 pb-10 lg:flex-row lg:items-center lg:justify-between">
+        <Logo />
+        <nav aria-label="Footer">
+          <ul className="flex flex-wrap gap-x-7 gap-y-3">
             {SECTIONS.map((section) => (
               <li key={section.href}>
                 <a className={LINK} href={section.href}>
@@ -38,16 +23,6 @@ export function SiteFooter() {
                 </a>
               </li>
             ))}
-          </ul>
-        </nav>
-        <nav aria-label="Dolphin">
-          <h3 className="text-soft-foreground">Dolphin</h3>
-          <ul className="mt-3 flex flex-col gap-2.5">
-            <li>
-              <PageLink href={href} className={LINK}>
-                {label}
-              </PageLink>
-            </li>
             {isSignedIn ? null : (
               <li>
                 <PageLink href="/login" className={LINK}>
@@ -55,27 +30,25 @@ export function SiteFooter() {
                 </PageLink>
               </li>
             )}
+            <li>
+              <PageLink href={href} className={LINK}>
+                {label}
+              </PageLink>
+            </li>
           </ul>
         </nav>
-        <div>
-          <h3 className="text-soft-foreground">Paintings</h3>
-          <ul className="mt-3 flex flex-col gap-2.5">
-            {Object.values(PAINTINGS).map(({ credit, href: page }) => (
-              <li key={page}>
-                <a className={LINK} href={page} rel="noreferrer" target="_blank">
-                  {credit}
-                  <Icon name="arrowOut" size={14} className="shrink-0 text-muted-foreground" />
-                  <span className="sr-only">, opens in a new tab</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-soft-foreground">Cleveland Museum of Art, public domain.</p>
-        </div>
       </div>
-      <p className="mt-14 border-t border-border pt-6 text-[13px] text-soft-foreground">
-        © {new Date().getFullYear()} Dolphin
-      </p>
+      <div className="flex flex-col gap-2 border-t border-border pt-6 text-[13px] sm:flex-row sm:justify-between">
+        <p>© {new Date().getFullYear()} Dolphin</p>
+        <p>
+          The painting at sign in is{' '}
+          <a className={`${LINK} underline underline-offset-4`} href={PAINTINGS.pourville.href} rel="noreferrer" target="_blank">
+            {PAINTINGS.pourville.credit}
+            <span className="sr-only">, opens in a new tab</span>
+          </a>
+          , in the public domain.
+        </p>
+      </div>
     </footer>
   );
 }

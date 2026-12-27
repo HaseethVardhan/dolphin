@@ -11,15 +11,19 @@ import {
 } from "ai";
 
 import { takeTurn } from "../providers/pace.ts";
+import { GOOGLE_MAPS_ENABLED } from "../../connectors/catalog.ts";
 import { resolveModel } from "../providers/resolve-model.ts";
 import {
   agentTools,
   CALENDAR_TOOLS,
   DOCS_TOOLS,
   DRIVE_TOOLS,
+  GITHUB_TOOLS,
   isHidden,
   LINE_TOOLS,
+  LINKEDIN_TOOLS,
   MAIL_TOOLS,
+  MAPS_TOOLS,
   MEMORY_TOOLS,
   READING_TOOLS,
   SHEETS_TOOLS,
@@ -30,7 +34,10 @@ import {
 import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { DocsAccess } from "../tools/docs-access.ts";
 import type { DriveAccess } from "../tools/drive-access.ts";
+import type { GithubAccess } from "../tools/github-access.ts";
+import type { LinkedinAccess } from "../tools/linkedin-access.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
+import type { MapsAccess } from "../tools/maps-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
 import type { SheetsAccess } from "../tools/sheets-access.ts";
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
@@ -267,6 +274,9 @@ function toolsFor(
     hasDrive,
     hasDocs,
     hasSheets,
+    hasMaps,
+    hasGithub,
+    hasLinkedin,
   }: {
     mustAnswer: boolean;
     hasDesk: boolean;
@@ -277,6 +287,9 @@ function toolsFor(
     hasDrive: boolean;
     hasDocs: boolean;
     hasSheets: boolean;
+    hasMaps: boolean;
+    hasGithub: boolean;
+    hasLinkedin: boolean;
   },
 ): ToolName[] {
   if (ROLES_WITHOUT_TOOLS.includes(role)) return [];
@@ -291,6 +304,9 @@ function toolsFor(
     ...(hasDrive && role === "dolphin" ? DRIVE_TOOLS : []),
     ...(hasDocs && role === "dolphin" ? DOCS_TOOLS : []),
     ...(hasSheets && role === "dolphin" ? SHEETS_TOOLS : []),
+    ...(GOOGLE_MAPS_ENABLED && hasMaps && role === "dolphin" ? MAPS_TOOLS : []),
+    ...(hasGithub && role === "dolphin" ? GITHUB_TOOLS : []),
+    ...(hasLinkedin && role === "dolphin" ? LINKEDIN_TOOLS : []),
     ...(hasLine ? LINE_TOOLS : []),
   ];
 }
@@ -313,6 +329,9 @@ interface StepInput
       | "drive"
       | "docs"
       | "sheets"
+      | "maps"
+      | "github"
+      | "linkedin"
     > {
   /** The starter only says that work has begun. */
   role?: PromptRole;
@@ -350,6 +369,9 @@ async function* streamStep({
   drive,
   docs,
   sheets,
+  maps,
+  github,
+  linkedin,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -371,6 +393,9 @@ async function* streamStep({
       driveAccount: drive?.account,
       docsAccount: docs?.account,
       sheetsAccount: sheets?.account,
+      mapsAccount: maps?.account,
+      githubAccount: github?.account,
+      linkedinAccount: linkedin?.account,
       style,
     }),
     messages: fitContext(
@@ -399,6 +424,9 @@ async function* streamStep({
       hasDrive: drive !== undefined,
       hasDocs: docs !== undefined,
       hasSheets: sheets !== undefined,
+      hasMaps: maps !== undefined,
+      hasGithub: github !== undefined,
+      hasLinkedin: linkedin !== undefined,
     }),
     toolsContext: {
       searchWeb: webAccess,
@@ -422,6 +450,9 @@ async function* streamStep({
       ...sharedBy(DRIVE_TOOLS, drive as DriveAccess),
       ...sharedBy(DOCS_TOOLS, docs as DocsAccess),
       ...sharedBy(SHEETS_TOOLS, sheets as SheetsAccess),
+      ...sharedBy(MAPS_TOOLS, maps as MapsAccess),
+      ...sharedBy(GITHUB_TOOLS, github as GithubAccess),
+      ...sharedBy(LINKEDIN_TOOLS, linkedin as LinkedinAccess),
     },
     repairToolCall,
     ...(ROLES_IN_A_HURRY.includes(role) && { providerOptions: WITHOUT_THINKING }),

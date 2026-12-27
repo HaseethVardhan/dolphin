@@ -14,7 +14,9 @@ import { Alert } from '@/components/ui/alert';
 import { Button, IconButton } from '@/components/ui/button';
 import { Fade } from '@/components/ui/fade';
 import { Appear, TravelDot } from '@/components/ui/motion';
+import { Text } from '@/components/ui/text';
 import { latestReplyOf } from '@/lib/chat/changes';
+import { useAuth } from '@/providers/auth-provider';
 import { useCall } from '@/providers/call-provider';
 import { useChat } from '@/providers/chat-provider';
 
@@ -36,6 +38,7 @@ export function generateMetadata(): Metadata {
 export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const { user } = useAuth();
   const { isReady, loadError, messages, notice, session, ...thread } = useChat();
 
   const { state: callState, call, session: callSession } = useCall();
@@ -57,13 +60,13 @@ export default function ChatScreen() {
   const latestReply = latestReplyOf(messages);
   const replyStatus = latestReply?.status ?? null;
   const replyId = latestReply?.id;
+  const announcement = replyStatus && ANNOUNCEMENTS[replyStatus];
 
   useEffect(() => {
-    const announcement = replyStatus && ANNOUNCEMENTS[replyStatus];
     if (announcement) {
       AccessibilityInfo.announceForAccessibility(announcement);
     }
-  }, [replyId, replyStatus]);
+  }, [replyId, announcement]);
 
   return (
     <View
@@ -71,9 +74,16 @@ export default function ChatScreen() {
       className="flex-1"
       style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
       <PageTitle>Chat · Dolphin</PageTitle>
-      {isEmpty ? (
+      {IS_WEB ? (
+        // Browsers have nothing like `announceForAccessibility`, only text that changes.
+        <View accessibilityLiveRegion="polite" className="sr-only">
+          <Text>{announcement}</Text>
+        </View>
+      ) : null}
+      {isEmpty && user ? (
         <View className="w-full max-w-3xl flex-1 self-center">
           <EmptyState
+            userId={user.id}
             isRoomy={width >= ROOMY.width && height >= ROOMY.height}
             top={stageHeight}
             dock={dock}

@@ -120,7 +120,7 @@ export class JobStore {
     const now = new Date();
     const free = await Subtask.where({ status: "working" })
       .where((s) => s.leaseExpiresAt.lte(now))
-      .select("id", "jobId", "kind", "runId", "recoveries", "startedAt")
+      .select("id", "jobId", "kind", "runId", "recoveries", "startedAt", "leaseExpiresAt")
       // "answer" comes before "research", so no amount of research can hide an answer.
       .orderBy([(s) => s.kind.asc(), (s) => s.leaseExpiresAt.asc()])
       .limit(CANDIDATES)
@@ -138,7 +138,9 @@ export class JobStore {
     const claimed: Claim[] = [];
     for (const { job, ...candidate } of inTurn(free, busy, jobs)) {
       if (claimed.length >= limit) break;
-      const { id, runId, recoveries, startedAt } = candidate;
+      const { id, runId, recoveries, startedAt, leaseExpiresAt } = candidate;
+      // The time that no server had it does not count, such as while the host was asleep.
+      const workedMs = startedAt && leaseExpiresAt ? leaseExpiresAt.getTime() - startedAt.getTime() : 0;
       // Another server may have taken it since.
       const subtask = await Subtask.where({ id, status: "working" })
         .where((s) => s.leaseExpiresAt.lte(now))
@@ -147,7 +149,7 @@ export class JobStore {
           runId: randomUUID(),
           leaseExpiresAt: leaseEnd(),
           recoveries: runId === null ? 0 : recoveries + 1,
-          startedAt: startedAt ?? new Date(),
+          startedAt: new Date(now.getTime() - Math.max(0, workedMs)),
         });
       if (subtask) claimed.push({ job, subtask });
     }
