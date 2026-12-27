@@ -8,6 +8,17 @@ export { runAgent } from "./runtime/run-agent.ts";
 export { isHidden, subjectOf, visibleTextOf } from "./tools/index.ts";
 export { withoutUnknownLinks } from "./tools/read-web-pages.ts";
 export type { CallLine } from "./tools/call.ts";
+export {
+  carryOut,
+  NOBODY_KNOWS,
+  type OpenCall,
+  openCalls,
+  type Plugins,
+  resultsOf,
+  type ToolCall,
+  type ToolOutput,
+  withOutputs,
+} from "./tools/plugins.ts";
 export { MOST_JOBS, type NewJob, type WorkDesk } from "./tools/work.ts";
 export type {
   ForgetToolInput,

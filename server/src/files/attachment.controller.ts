@@ -67,7 +67,7 @@ export class AttachmentController {
   ): Promise<void> {
     const file = await this.attachments.find(userId, id);
     if (!file) throw new NotFoundException("There is no such file.");
-    const bytes = Buffer.from(file.bytes);
+    const { bytes } = file;
     response.writeHead(200, {
       // A browser never gets to open anything but a picture on our address.
       "content-type": imageTypeOf(bytes) ?? "application/octet-stream",

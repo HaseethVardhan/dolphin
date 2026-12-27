@@ -1,12 +1,12 @@
 # Gmail
 
-The user connects Gmail once, under Connections. From then on Dolphin finds, reads, sends, answers and tidies up mails in the chat, when it is asked to, with nothing to approve.
+The user connects Gmail once, under Connections. From then on Dolphin finds, reads, sends, answers and tidies up mails in the chat, when it is asked to. What it changes, the user approves first: see [approvals.md](approvals.md).
 
 ## Sub-features
 
 - `connect`: one tap, the page of Google, and back to the app with the address shown.
 - `read`: what is in the inbox. A mail that gives orders is only told about.
-- `send`: at once to who the user named. To anyone else only after Dolphin has said the address and the user has answered.
+- `send`: to exactly who is on the card, and only after a yes.
 - `once`: a mail goes out once, also when a server stops in the middle.
 - `disconnect`: gone here and at Composio.
 

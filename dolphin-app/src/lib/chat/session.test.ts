@@ -8,7 +8,7 @@ import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 import type { ChatApi } from '@/lib/chat/api';
 import { ChatError, noSessionError } from '@/lib/chat/errors';
 import { ChatSession } from '@/lib/chat/session';
-import type { AssistantMessage, ChatMessage, ReplyEvent } from '@/lib/chat/types';
+import type { Approval, AssistantMessage, ChatMessage, ReplyEvent } from '@/lib/chat/types';
 
 const TEST = { timeout: 5_000 };
 const lost = () => Promise.reject(new ChatError('unreachable'));
@@ -49,13 +49,14 @@ function createApi(change: Partial<MockApi> = {}): MockApi {
     act: mock.fn<ChatApi['act']>(async (id, action) =>
       reply(id, { status: action === 'pause' ? 'paused' : 'working' }),
     ),
+    decide: mock.fn<ChatApi['decide']>(async (id) => reply(id, { status: 'working' })),
     replace: mock.fn<ChatApi['replace']>(async (_id, newId) => reply(newId, { status: 'working' })),
     read: mock.fn<ChatApi['read']>(async (id) => reply(id, { text: 'Hello' })),
     stream: mock.fn<ChatApi['stream']>((id) =>
       events({ type: 'reply', reply: reply(id, { text: 'Hello' }) }),
     ),
-    loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [], latestId: null })),
-    stopWork: mock.fn<ChatApi['stopWork']>(async () => ({ work: [], latestId: null })),
+    loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [], latestId: null, waitingId: null })),
+    stopWork: mock.fn<ChatApi['stopWork']>(async () => ({ work: [], latestId: null, waitingId: null })),
     ...change,
   };
 }
@@ -390,7 +391,8 @@ describe('ChatSession', () => {
         if (!isReachable) throw new ChatError('rejected');
         return { messages: [question('q'), reply('r', { text: 'Good answer' })], nextBefore: null };
       }),
-      replace: mock.fn<ChatApi['replace']>(rejected),
+      decide: mock.fn<ChatApi['decide']>(async (id) => reply(id, { status: 'working' })),
+    replace: mock.fn<ChatApi['replace']>(rejected),
     });
     const session = open(api);
     await until(session, isReady);
@@ -429,7 +431,7 @@ describe('ChatSession', () => {
     it('shows what goes on after a reply, and the answer once it is there', TEST, async (t) => {
       t.mock.timers.enable({ apis: ['setTimeout'] });
       const page = { messages: [question('q'), reply('r', { text: 'On it.' })], nextBefore: null };
-      const news = { work: [internships], latestId: 'r' };
+      const news = { work: [internships], latestId: 'r', waitingId: null };
       const api = createApi({
         loadPage: mock.fn<ChatApi['loadPage']>(async () => page),
         loadWork: mock.fn<ChatApi['loadWork']>(async () => news),
@@ -439,7 +441,7 @@ describe('ChatSession', () => {
 
       const answer = reply('job', { text: 'Apply at Acme.' });
       api.loadPage.mock.mockImplementation(async () => ({ ...page, messages: [...page.messages, answer] }));
-      api.loadWork.mock.mockImplementation(async () => ({ work: [], latestId: 'job' }));
+      api.loadWork.mock.mockImplementation(async () => ({ work: [], latestId: 'job', waitingId: null }));
       const seen: string[] = [];
       session.subscribe(() => {
         const { work, messages } = session.getState();
@@ -459,7 +461,7 @@ describe('ChatSession', () => {
       const page = { messages: [question('q'), reply('r', { text: 'On it.' })], nextBefore: null };
       const api = createApi({
         loadPage: mock.fn<ChatApi['loadPage']>(async () => page),
-        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [internships], latestId: 'r' })),
+        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [internships], latestId: 'r', waitingId: null })),
       });
       const session = open(api);
       await until(session, ({ work }) => work.length === 1);
@@ -471,7 +473,7 @@ describe('ChatSession', () => {
           ...page,
           messages: [...page.messages, answer, ...sent],
         }));
-        api.loadWork.mock.mockImplementation(async () => ({ work: [], latestId: replyId }));
+        api.loadWork.mock.mockImplementation(async () => ({ work: [], latestId: replyId, waitingId: null }));
         return sent;
       });
       session.send('Hi');
@@ -494,7 +496,7 @@ describe('ChatSession', () => {
       t.mock.timers.tick(1_000);
       while (api.loadWork.mock.callCount() < 2) await new Promise(setImmediate);
 
-      api.loadWork.mock.mockImplementation(async () => ({ work: [internships], latestId: null }));
+      api.loadWork.mock.mockImplementation(async () => ({ work: [internships], latestId: null, waitingId: null }));
       session.open();
       await until(session, ({ work }) => work.length === 1);
       session.close();
@@ -508,7 +510,7 @@ describe('ChatSession', () => {
       const page = { messages: [question('q'), reply('r', { text: 'Done.' })], nextBefore: null };
       const api = createApi({
         loadPage: mock.fn<ChatApi['loadPage']>(async () => page),
-        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [], latestId: 'r' })),
+        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [], latestId: 'r', waitingId: null })),
       });
       const session = open(api);
       while (api.loadWork.mock.callCount() < 1) await new Promise(setImmediate);
@@ -516,7 +518,7 @@ describe('ChatSession', () => {
 
       const reminder = reply('due', { text: 'Reminder: Drink water' });
       api.loadPage.mock.mockImplementation(async () => ({ ...page, messages: [...page.messages, reminder] }));
-      api.loadWork.mock.mockImplementation(async () => ({ work: [], latestId: 'due' }));
+      api.loadWork.mock.mockImplementation(async () => ({ work: [], latestId: 'due', waitingId: null }));
       t.mock.timers.tick(15_000);
       await until(session, textIs('Reminder: Drink water'));
       session.close();
@@ -524,7 +526,7 @@ describe('ChatSession', () => {
 
     it('stops it at once, and shows it again when that does not get through', TEST, async () => {
       const api = createApi({
-        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [internships], latestId: null })),
+        loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [internships], latestId: null, waitingId: null })),
         stopWork: mock.fn<ChatApi['stopWork']>(rejected),
       });
       const session = open(api);
@@ -535,6 +537,131 @@ describe('ChatSession', () => {
 
       const { notice } = await until(session, ({ work }) => work.length === 1);
       assert.equal(notice?.title, 'Dolphin could not be stopped');
+      session.close();
+    });
+  });
+
+  describe('something to approve', () => {
+    const asked = (id: string, change: Partial<Approval> = {}): Approval => ({
+      id,
+      tool: 'send_mail',
+      subject: 'priya@example.com',
+      app: { id: 'gmail', name: 'Gmail', account: 'asha@gmail.com' },
+      status: 'pending',
+      isAlways: false,
+      outcome: null,
+      at: 0,
+      card: { title: 'Send this mail?', details: [], text: 'Hi', hint: null, isWarning: false, isRisky: false },
+      scope: 'Send mail',
+      ...change,
+    });
+    const waiting = (...approvals: Approval[]) => reply('r', { status: 'waiting', approvals });
+    const statuses = (message: AssistantMessage) => message.approvals?.map(({ status }) => status);
+    const news = (waitingId: string | null, latestId = 'r') =>
+      mock.fn<ChatApi['loadWork']>(async () => ({ work: [], latestId, waitingId }));
+    const pageOf = (...messages: ChatMessage[]) =>
+      mock.fn<ChatApi['loadPage']>(async () => ({ messages, nextBefore: null }));
+
+    it('goes on at once after a yes, and shows what the server says of it', TEST, async () => {
+      const done = reply('r', { text: 'Sent.', approvals: [asked('a', { status: 'approved', outcome: 'done', card: null })] });
+      const api = createApi({
+        loadPage: pageOf(question('q'), waiting(asked('a'))),
+        loadWork: news('r'),
+        stream: mock.fn<ChatApi['stream']>(() => events({ type: 'reply', reply: done })),
+      });
+      const session = open(api);
+      await until(session, isReady);
+      session.decide('r', 'a', 'approve');
+      const { messages } = session.getState();
+      assert.equal(lastReply(messages).status, 'working');
+      assert.deepEqual(statuses(lastReply(messages)), ['approved']);
+      assert.equal(lastReply((await until(session, lastIs('finished'))).messages).text, 'Sent.');
+      assert.deepEqual(api.decide.mock.calls[0].arguments, ['r', 'a', 'approve']);
+      session.close();
+    });
+
+    it('waits for the others, and "always" answers those of its kind', TEST, async () => {
+      const other = asked('c', { scope: 'Move mail to trash or spam' });
+      const api = createApi({
+        loadPage: pageOf(question('q'), waiting(asked('a'), asked('b'), other)),
+        loadWork: news('r'),
+        decide: mock.fn<ChatApi['decide']>(() => new Promise(() => {})),
+      });
+      const session = open(api);
+      await until(session, isReady);
+      session.decide('r', 'a', 'always');
+      assert.equal(lastReply(session.getState().messages).status, 'waiting');
+      assert.deepEqual(statuses(lastReply(session.getState().messages)), ['approved', 'approved', 'pending']);
+      session.decide('r', 'c', 'decline');
+      assert.equal(lastReply(session.getState().messages).status, 'working');
+      session.close();
+    });
+
+    it('brings the question back when the answer does not get through', TEST, async () => {
+      const api = createApi({
+        loadPage: pageOf(question('q'), waiting(asked('a'))),
+        loadWork: news('r'),
+        decide: mock.fn<ChatApi['decide']>(rejected),
+      });
+      const session = open(api);
+      await until(session, isReady);
+      session.decide('r', 'a', 'approve');
+      const { messages, notice } = await until(session, (state) => state.notice !== null);
+      assert.equal(notice?.title, 'Your answer did not get through');
+      assert.deepEqual(statuses(lastReply(messages)), ['pending']);
+      session.close();
+    });
+
+    it('is over when the user writes something else', TEST, async () => {
+      const api = createApi({ loadPage: pageOf(question('q'), waiting(asked('a'))), loadWork: news('r') });
+      const session = open(api);
+      await until(session, isReady);
+      session.send('Make it friendlier');
+      const before = session.getState().messages.find(({ id }) => id === 'r') as AssistantMessage;
+      assert.equal(before.status, 'stopped');
+      assert.deepEqual(statuses(before), ['cancelled']);
+      session.close();
+    });
+
+    it('hears that it was answered on another device', TEST, async () => {
+      let isAnswered = false;
+      const done = reply('r', { text: 'Sent.', approvals: [asked('a', { status: 'approved', outcome: 'done', card: null })] });
+      const api = createApi({
+        loadPage: mock.fn<ChatApi['loadPage']>(async () => ({
+          messages: [question('q'), isAnswered ? done : waiting(asked('a'))],
+          nextBefore: null,
+        })),
+        loadWork: mock.fn<ChatApi['loadWork']>(async () => {
+          isAnswered = true;
+          return { work: [], latestId: 'r', waitingId: null };
+        }),
+      });
+      const session = open(api);
+      await until(session, lastIs('finished'));
+      session.close();
+    });
+
+    it('goes to the end of the chat when a reminder came after it', TEST, async () => {
+      const reminder = reply('reminder', { text: 'Call the bank' });
+      let isDecided = false;
+      const api = createApi({
+        loadPage: mock.fn<ChatApi['loadPage']>(async () => ({
+          messages: isDecided
+            ? [question('q'), reminder, reply('r', { text: 'Sent.' })]
+            : [question('q'), waiting(asked('a')), reminder],
+          nextBefore: null,
+        })),
+        loadWork: news('r', 'reminder'),
+        decide: mock.fn<ChatApi['decide']>(async () => {
+          isDecided = true;
+          return reply('r', { status: 'working' });
+        }),
+      });
+      const session = open(api);
+      await until(session, isReady);
+      session.decide('r', 'a', 'approve');
+      const { messages } = await until(session, (state) => state.messages.at(-1)?.id === 'r');
+      assert.deepEqual(messages.map(({ id }) => id), ['q', 'reminder', 'r']);
       session.close();
     });
   });

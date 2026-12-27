@@ -20,6 +20,8 @@ enum ReplyStatus {
   @@type("pg/text@1")
   working  = "working"
   paused   = "paused"
+  /// Dolphin has asked whether it may do something in an app of the user. See `approvals`.
+  waiting  = "waiting"
   finished = "finished"
   stopped  = "stopped"
   failed   = "failed"
@@ -44,6 +46,8 @@ model ChatMessage {
   text           String              @default("")
   /// The finished steps of a reply, as the model wrote them.
   steps          Json(storage: jsonb)?
+  /// What this reply has asked the user about, and what they said. See `Approval`.
+  approvals      Json(storage: jsonb)?
   status         ReplyStatus?
   failure        String?
   /// How long a voice call has lasted, and null for everything else. A call is a message of the user: its
@@ -67,7 +71,17 @@ model ChatMessage {
 
   @@index([userId, sort(position, Desc)])
   @@index([leaseExpiresAt], where: sql`(lease_expires_at IS NOT NULL)`, name: "chat_messages_lease")
+  @@index([userId], where: sql`(status = 'waiting')`, name: "chat_messages_waiting")
   @@map("chat_messages")
+}
+
+enum FilePlace {
+  @@type("pg/text@1")
+  /// On its way to the bucket. It stays so when that fails, until the app sends the file again.
+  uploading = "uploading"
+  /// In `bytes`, because there is no bucket, or it was not moved there yet.
+  database  = "database"
+  bucket    = "bucket"
 }
 
 /// A file as the user sent it. It is uploaded before its message, so one without a message is a draft, and is
@@ -81,13 +95,20 @@ model Attachment {
   size      Int
   width     Int?
   height    Int?
-  bytes     Bytes
+  /// Where what is in it is kept.
+  place     FilePlace @default(database)
+  /// Only while its place is the database.
+  bytes     Bytes?
   /// What is in it, in words, once it has been read. See `FileContents`.
   contents  Json(storage: jsonb)?
   createdAt DateTime  @default(now()) @map("created_at")
+  /// The user no longer has it. The row stays until the bucket no longer has it either.
+  deletedAt DateTime? @map("deleted_at")
 
   @@index([userId, createdAt])
   @@index([createdAt], where: sql`(message_id IS NULL)`, name: "attachments_drafts")
+  @@index([deletedAt], where: sql`(deleted_at IS NOT NULL)`, name: "attachments_deleted")
+  @@index([id], where: sql`(place = 'database')`, name: "attachments_to_move")
   @@map("attachments")
 }
 
@@ -313,6 +334,8 @@ model ConnectorConnection {
   status             String    @default("active")
   newMailAlerts      Boolean   @default(false) @map("new_mail_alerts")
   mailCheckedAt      DateTime? @map("mail_checked_at")
+  /// What Dolphin may do here without asking each time. See `ACTIONS`.
+  alwaysApproved     String[]  @default([]) @map("always_approved")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @onCreate(now()) @onUpdate(now()) @map("updated_at")
 

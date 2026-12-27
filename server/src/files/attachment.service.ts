@@ -6,6 +6,8 @@ import {
   Inject,
   Injectable,
   Logger,
+  type OnApplicationBootstrap,
+  ServiceUnavailableException,
   UnsupportedMediaTypeException,
 } from "@nestjs/common";
 import { waitUntil } from "@prisma/compute";
@@ -21,6 +23,7 @@ import { type FileContents, readFile } from "./read-file.ts";
 export const MOST_FILES_A_DAY = 100;
 /** The app knows the same limit, and tells the user before it sends anything. */
 export const MOST_BYTES = 20 * 1024 * 1024;
+const TIDY_EVERY_MS = 30_000;
 const NOT_READ: FileContents = { problem: "Something went wrong while it was opened." };
 
 export interface NewFile {
@@ -35,16 +38,41 @@ export interface NewFile {
  * the user still writes, so a reply hardly ever waits for it. If the server stops, the reply reads it again.
  */
 @Injectable()
-export class AttachmentService implements BeforeApplicationShutdown {
+export class AttachmentService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger(AttachmentService.name);
   private readonly reading = new Map<string, Promise<FileContents>>();
   private readonly shutdown = new AbortController();
+  private timer: NodeJS.Timeout | undefined;
+  private tidying: Promise<void> | undefined;
 
   constructor(@Inject(AttachmentStore) private readonly store: AttachmentStore) {}
 
+  onApplicationBootstrap(): void {
+    this.timer = setInterval(() => void this.tidy(), TIDY_EVERY_MS);
+    this.timer.unref();
+  }
+
   async beforeApplicationShutdown(): Promise<void> {
     this.shutdown.abort();
-    await Promise.allSettled(this.reading.values());
+    clearInterval(this.timer);
+    await Promise.allSettled([...this.reading.values(), this.tidying]);
+  }
+
+  /** Brings the bucket in line with Postgres. Several servers can do it at once, and it can stop anywhere. */
+  tidy(): Promise<void> {
+    this.tidying ??= this.finishAndMove().finally(() => (this.tidying = undefined));
+    return this.tidying;
+  }
+
+  private async finishAndMove(): Promise<void> {
+    try {
+      await this.store.finishDeleting(this.shutdown.signal);
+      const moved = await this.store.moveToBucket(this.shutdown.signal);
+      if (moved > 0) this.logger.log(`Moved ${moved} files from Postgres to the bucket`);
+    } catch (error) {
+      if (this.shutdown.signal.aborted) return;
+      this.logger.warn(`Could not bring the bucket in line, and will try again: ${String(error)}`);
+    }
   }
 
   countOfToday(userId: string): Promise<number> {
@@ -66,6 +94,10 @@ export class AttachmentService implements BeforeApplicationShutdown {
     try {
       await this.store.create(userId, file, bytes);
     } catch (error) {
+      if (error instanceof AgentError) {
+        this.logger.warn(`Could not keep file ${id}: ${error.message}`);
+        throw new ServiceUnavailableException("Try again in a moment.", { cause: error });
+      }
       // The same file arrived twice at the same moment, or the id is taken.
       const other = await this.store.info(userId, id);
       if (other) return other;
@@ -127,7 +159,7 @@ export class AttachmentService implements BeforeApplicationShutdown {
       if (known) return known;
       const kept = await this.store.bytes(userId, id);
       if (!kept) return NOT_READ;
-      file = { kind: kept.kind as FileKind, bytes: Buffer.from(kept.bytes) };
+      file = { kind: kept.kind as FileKind, bytes: kept.bytes };
     }
     const startedAt = Date.now();
     let contents: FileContents;

@@ -22,7 +22,7 @@ Built on [Sarvam AI](https://www.sarvam.ai) for the [Sarvam Year-End Hackathon](
 | **Reads what you send** | Photos, PDFs, scans, Word, Excel, PowerPoint and text files. |
 | **Remembers** | Facts, rules and past conversations, from the chat and from calls. You can read and delete them. |
 | **Reminds you** | Once or on a repeat, by your own clock, or when a topic comes up again. |
-| **Works in your Google account** | Gmail, Calendar, Drive, Docs and Sheets, each connected with one tap. Mail goes only to people you name or are answering. |
+| **Works in your Google account** | Gmail, Calendar, Drive, Docs and Sheets, each connected with one tap. It shows you what it will send or change, and does it when you approve. |
 | **Shows its work** | Every step is visible. Pause a reply and it goes on from the same word. |
 
 ## Sarvam at the core
@@ -101,6 +101,7 @@ Fill in `server/.env`:
 | `EXA_API_KEY` | For [web search](https://dashboard.exa.ai/api-keys). Without it, Dolphin says that it cannot look things up |
 | `COMPOSIO_API_KEY` | For Gmail, Calendar, Drive, Docs and Sheets. See [GMAIL_SETUP.md](GMAIL_SETUP.md) |
 | `PINECONE_API_KEY`, `PINECONE_INDEX` | Optional. Without them, memory is searched in Postgres |
+| `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Optional. A Cloudflare R2 bucket for photos and files. Without it, they stay in Postgres. See [R2_SETUP.md](R2_SETUP.md) |
 | `REDIS_URL` | Optional. Without it, background jobs run in the server |
 
 ```bash

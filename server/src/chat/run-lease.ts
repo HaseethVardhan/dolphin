@@ -18,6 +18,8 @@ export interface RunKey {
 }
 
 export type RunOutcome = { status: "finished" } | { status: "failed"; failure: ReplyFailure };
+/** `waiting`: the user has to agree to something first. */
+export type ReplyOutcome = RunOutcome | { status: "waiting" };
 
 export function leaseEnd(): Date {
   return new Date(Date.now() + LEASE_MS);
@@ -26,14 +28,13 @@ export function leaseEnd(): Date {
 export function toColumns({ steps, text }: Partial<ReplyProgress>) {
   return {
     ...(text !== undefined && { text: toStorable(text) }),
-    ...(steps && {
-      steps: JSON.parse(
-        JSON.stringify(steps, (_key, value) =>
-          typeof value === "string" ? toStorable(value) : value,
-        ),
-      ),
-    }),
+    ...(steps && { steps: toStored(steps) }),
   };
+}
+
+/** Something as it can be kept in a column of JSON. */
+export function toStored(value: object) {
+  return JSON.parse(JSON.stringify(value, (_key, part) => (typeof part === "string" ? toStorable(part) : part)));
 }
 
 /**

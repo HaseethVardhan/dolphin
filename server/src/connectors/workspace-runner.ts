@@ -15,6 +15,8 @@ export interface WorkspaceReplyInfo {
   signal: AbortSignal;
   /** Called before the model reads or writes external data, so nothing from it goes into memory. */
   onUse: (connectionId: string) => Promise<void>;
+  /** Set when the user has agreed to exactly this, so it is done even when something like it was done before. */
+  approval?: { id: string };
 }
 
 const ALREADY_DONE = {
@@ -86,15 +88,13 @@ export function createWorkspaceRunner(opts: {
     use(async () => {
       info.signal.throwIfAborted();
       const { AuditLogEntry } = prisma.db.orm.public;
-      const id = uuidOf(JSON.stringify([connectorId, info.requestId, action, about]));
-      const isOurs = await takeEntry(prisma, id, {
-        userId: row.userId,
-        connectionId: row.id,
-        connectorId,
-        action,
-        targetIds: [],
-        result: "started",
-      });
+      const entry = { userId: row.userId, connectionId: row.id, connectorId, action, targetIds: [], result: "started" };
+      let id = uuidOf(JSON.stringify([connectorId, info.requestId, action, about]));
+      let isOurs = await takeEntry(prisma, id, entry);
+      if (!isOurs && info.approval) {
+        id = uuidOf(JSON.stringify([connectorId, info.approval.id]));
+        isOurs = await takeEntry(prisma, id, entry);
+      }
       if (!isOurs) {
         const before = await AuditLogEntry.first({ id });
         if (before?.result === "completed") return ALREADY_DONE;
@@ -122,7 +122,8 @@ export function createWorkspaceRunner(opts: {
   return { use, read, write, createOnce };
 }
 
-async function takeEntry(
+/** Takes a place in the log before something is done. False when it is taken. One that failed for sure can be tried again. */
+export async function takeEntry(
   prisma: PrismaService,
   id: string,
   entry: {

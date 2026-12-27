@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { INestApplication } from "@nestjs/common";
 
 import { DOCS_TOOLS, DRIVE_TOOLS, SHEETS_TOOLS } from "../agent-core/tools/index.ts";
+import { allowAll } from "../testing/allow.ts";
 import { startChatApp } from "../testing/chat-app.ts";
 import { startComposio } from "../testing/composio-server.ts";
 import { replyWithText, replyWithToolCalls, type Respond } from "../testing/model-server.ts";
@@ -83,6 +84,7 @@ async function connect(id: "google_drive" | "google_docs" | "google_sheets") {
   const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
   const { status, body } = await ask("POST", "/connectors/complete", { attempt });
   assert.equal(status, 200, JSON.stringify(body));
+  await allowAll(ask, id, body.connector.actions);
 }
 
 async function say(text: string, ...steps: Respond[]) {

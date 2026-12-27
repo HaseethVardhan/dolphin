@@ -65,6 +65,23 @@
     "namespaces": {
       "public": {
         "enum": {
+          "FilePlace": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "uploading",
+                "value": "uploading"
+              },
+              {
+                "name": "database",
+                "value": "database"
+              },
+              {
+                "name": "bucket",
+                "value": "bucket"
+              }
+            ]
+          },
           "JobStatus": {
             "codecId": "pg/text@1",
             "members": [
@@ -192,6 +209,10 @@
                 "value": "paused"
               },
               {
+                "name": "waiting",
+                "value": "waiting"
+              },
+              {
                 "name": "finished",
                 "value": "finished"
               },
@@ -244,7 +265,7 @@
           "Attachment": {
             "fields": {
               "bytes": {
-                "nullable": false,
+                "nullable": true,
                 "type": {
                   "codecId": "pg/bytea@1",
                   "kind": "scalar"
@@ -259,6 +280,16 @@
               },
               "createdAt": {
                 "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "deletedAt": {
+                "nullable": true,
                 "type": {
                   "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
@@ -302,6 +333,19 @@
                   "kind": "scalar"
                 }
               },
+              "place": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "FilePlace",
+                  "namespaceId": "public",
+                  "plane": "domain"
+                }
+              },
               "size": {
                 "nullable": false,
                 "type": {
@@ -336,6 +380,9 @@
                 "createdAt": {
                   "column": "created_at"
                 },
+                "deletedAt": {
+                  "column": "deleted_at"
+                },
                 "height": {
                   "column": "height"
                 },
@@ -350,6 +397,9 @@
                 },
                 "name": {
                   "column": "name"
+                },
+                "place": {
+                  "column": "place"
                 },
                 "size": {
                   "column": "size"
@@ -464,6 +514,13 @@
           },
           "ChatMessage": {
             "fields": {
+              "approvals": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
               "attachments": {
                 "nullable": true,
                 "type": {
@@ -608,6 +665,9 @@
             "relations": {},
             "storage": {
               "fields": {
+                "approvals": {
+                  "column": "approvals"
+                },
                 "attachments": {
                   "column": "attachments"
                 },
@@ -810,6 +870,16 @@
           },
           "ConnectorConnection": {
             "fields": {
+              "alwaysApproved": {
+                "many": {
+                  "elementNullable": false
+                },
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "connectorId": {
                 "nullable": false,
                 "type": {
@@ -893,6 +963,9 @@
             "relations": {},
             "storage": {
               "fields": {
+                "alwaysApproved": {
+                  "column": "always_approved"
+                },
                 "connectorId": {
                   "column": "connector_id"
                 },
@@ -1870,11 +1943,18 @@
         "entries": {
           "table": {
             "attachments": {
+              "checks": [
+                {
+                  "expression": "\"place\" IN ('uploading', 'database', 'bucket')",
+                  "name": "attachments_place_check_a6f5167b",
+                  "prefix": "attachments_place_check"
+                }
+              ],
               "columns": {
                 "bytes": {
                   "codecId": "pg/bytea@1",
                   "dataType": "pg/bytea",
-                  "nullable": false
+                  "nullable": true
                 },
                 "contents": {
                   "codecId": "pg/jsonb@1",
@@ -1889,6 +1969,14 @@
                     "kind": "function"
                   },
                   "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "deleted_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
                   "typeParams": {
                     "precision": 3
                   }
@@ -1918,6 +2006,21 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
+                "place": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "default": {
+                    "kind": "literal",
+                    "value": "database"
+                  },
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "FilePlace",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
                 "size": {
                   "codecId": "pg/int4@1",
                   "dataType": "pg/int4",
@@ -1938,12 +2041,30 @@
               "indexes": [
                 {
                   "columns": [
+                    "deleted_at"
+                  ],
+                  "name": "attachments_deleted_2acb3e88",
+                  "prefix": "attachments_deleted",
+                  "unique": false,
+                  "where": "(deleted_at IS NOT NULL)"
+                },
+                {
+                  "columns": [
                     "created_at"
                   ],
                   "name": "attachments_drafts_5adb55f7",
                   "prefix": "attachments_drafts",
                   "unique": false,
                   "where": "(message_id IS NULL)"
+                },
+                {
+                  "columns": [
+                    "id"
+                  ],
+                  "name": "attachments_to_move_8d09676f",
+                  "prefix": "attachments_to_move",
+                  "unique": false,
+                  "where": "(place = 'database')"
                 },
                 {
                   "columns": [
@@ -2057,12 +2178,17 @@
                   "prefix": "chat_messages_role_check"
                 },
                 {
-                  "expression": "\"status\" IN ('working', 'paused', 'finished', 'stopped', 'failed', 'replaced')",
-                  "name": "chat_messages_status_check_49fd16c5",
+                  "expression": "\"status\" IN ('working', 'paused', 'waiting', 'finished', 'stopped', 'failed', 'replaced')",
+                  "name": "chat_messages_status_check_b11e2f78",
                   "prefix": "chat_messages_status_check"
                 }
               ],
               "columns": {
+                "approvals": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": true
+                },
                 "attachments": {
                   "codecId": "pg/jsonb@1",
                   "dataType": "pg/jsonb",
@@ -2212,6 +2338,15 @@
                   "name": "chat_messages_user_id_position_idx_a9506c22",
                   "prefix": "chat_messages_user_id_position_idx",
                   "unique": false
+                },
+                {
+                  "columns": [
+                    "user_id"
+                  ],
+                  "name": "chat_messages_waiting_4249343a",
+                  "prefix": "chat_messages_waiting",
+                  "unique": false,
+                  "where": "(status = 'waiting')"
                 }
               ],
               "primaryKey": {
@@ -2331,7 +2466,26 @@
               "uniques": []
             },
             "connections": {
+              "checks": [
+                {
+                  "expression": "array_position(\"always_approved\", NULL) IS NULL",
+                  "name": "connections_always_approved_elem_not_null_5d569b3e",
+                  "prefix": "connections_always_approved_elem_not_null"
+                }
+              ],
               "columns": {
+                "always_approved": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "default": {
+                    "kind": "literal",
+                    "value": []
+                  },
+                  "many": {
+                    "elementNullable": false
+                  },
+                  "nullable": false
+                },
                 "connector_id": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -3279,6 +3433,14 @@
             }
           },
           "valueSet": {
+            "FilePlace": {
+              "kind": "valueSet",
+              "values": [
+                "uploading",
+                "database",
+                "bucket"
+              ]
+            },
             "JobStatus": {
               "kind": "valueSet",
               "values": [
@@ -3339,6 +3501,7 @@
               "values": [
                 "working",
                 "paused",
+                "waiting",
                 "finished",
                 "stopped",
                 "failed",
@@ -3366,7 +3529,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "5f2c7be9418e08a86f7ac442f4489e7dbf8c1e6ddcbb612617c024440d379b66"
+    "storageHash": "45a22aa4e69f85ee915d8bc49fa0911271779f7522352b64ee7c08c802c1024b"
   },
   "execution": {
     "executionHash": "20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b",

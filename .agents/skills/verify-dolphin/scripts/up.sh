@@ -22,8 +22,9 @@ remember() { echo "$1 $(ps -o lstart= -p "$1")" >>"$RUN/pids"; }
 set -a; eval "$(grep -E '^(LLM_|EXA_)' "$ENV_FILE")"; set +a
 export DATABASE_URL="$POSTGRES/$DATABASE"
 # The server reads .env itself too. Each test user would leave a namespace in the index of the developer.
-# To try Pinecone or Redis, set them for this script.
+# To try Pinecone, Redis or a bucket, set them for this script.
 export PINECONE_API_KEY="${PINECONE_API_KEY:-}" REDIS_URL="${REDIS_URL:-}"
+export R2_ENDPOINT="${R2_ENDPOINT:-}" R2_BUCKET="${R2_BUCKET:-}" R2_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID:-}" R2_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY:-}"
 (cd "$REPO/server" && npx prisma db init >"$RUN/migrate.log" 2>&1) || { cat "$RUN/migrate.log" >&2; exit 1; }
 
 (cd "$REPO/server" && exec npx tsx evals/serve.ts >"$RUN/server.log" 2>&1) & remember $!

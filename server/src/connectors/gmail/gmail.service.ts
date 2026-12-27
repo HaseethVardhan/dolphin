@@ -1,14 +1,13 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import type { ModelMessage } from "ai";
 
 import { shorten } from "../../agent-core/runtime/messages.ts";
-import type { MailAccess, MailChange } from "../../agent-core/tools/mail-access.ts";
+import type { MailAccess, MailChange, MailForward, MailPreview, MailReply, NewMail } from "../../agent-core/tools/mail-access.ts";
 import { PrismaService } from "../../prisma.service.ts";
 import { uuidOf } from "../../uuid-of.ts";
 import { ConnectionService, type ConnectionRow } from "../connection.service.ts";
 import { ConnectorError } from "../connector-error.ts";
+import { takeEntry } from "../workspace-runner.ts";
 import { addressesIn, addressesInHeader, isNamedIn, strangersAmong } from "./addresses.ts";
-import { askAbout, askedAboutIn } from "./consent.ts";
 import { GmailClient, type Mail, type Mailbox } from "./gmail-client.ts";
 import { cut } from "./plain-text.ts";
 
@@ -27,8 +26,12 @@ export interface ReplyInfo {
   timeZone?: string;
   /** All that the user wrote, as far as the model still reads it. */
   userMessages: string[];
-  /** What Dolphin had said, and done, just before the user wrote last. */
-  lastReply?: { text: string; steps: ModelMessage[] };
+  /** What Dolphin had said just before the user wrote last. */
+  lastReply?: string;
+  /** Who the user has agreed to write to lately. */
+  approvedRecipients?: string[];
+  /** Set when the user has agreed to exactly this mail, and saw who it goes to. */
+  approval?: { id: string; recipients: string[] };
   signal: AbortSignal;
   /** Called before the model reads or writes a mail, so that nothing of it goes into memory. */
   onUse: (connectionId: string) => Promise<void>;
@@ -38,6 +41,9 @@ const ALREADY_SENT = {
   status: "already_sent",
   note: "One went out for this message of the user, and nothing was sent now. When they wanted two different ones, say that only the first was sent.",
 };
+
+/** Those that `preview` looks at. */
+const SENDING_TOOLS = ["send_mail", "reply_mail", "forward_mail", "send_draft"];
 
 type Sending = "send" | "reply" | "forward" | "send_draft";
 
@@ -52,19 +58,23 @@ export class GmailService {
     @Inject(GmailClient) private readonly gmail: GmailClient,
   ) {}
 
-  /** Undefined when the user has not connected it, or has to connect it again. */
-  async connectionOf(userId: string): Promise<ConnectionRow | undefined> {
-    const row = await this.connections.find(userId, "gmail");
-    return row?.status === "active" ? row : undefined;
-  }
-
   open(row: ConnectionRow, info: ReplyInfo): MailAccess {
     const mailbox: Mailbox = { userId: row.userId, accountId: row.vendorConnectionId };
     const account = row.externalAccount;
-    const known = [...info.userMessages.flatMap(addressesIn), ...askedAboutIn(info.lastReply?.steps ?? []), account];
-    const latest = [info.userMessages.at(-1), info.lastReply?.text].join("\n");
+    const known = [
+      ...info.userMessages.flatMap(addressesIn),
+      ...(info.approvedRecipients ?? []),
+      ...(info.approval?.recipients ?? []),
+      account,
+    ];
+    const latest = [info.userMessages.at(-1), info.lastReply].join("\n");
     /** Whose mails the model has seen in this reply. Any of them can have talked it into something. */
     const seen = new Set<string>();
+    /** What the mails are called that the model has seen, by their id. */
+    const subjects = new Map<string, string>();
+    const note = (mails: Mail[]) => {
+      for (const { messageId, subject } of mails) subjects.set(messageId, subject);
+    };
     let isMarked = false;
     /** Every way in goes through here. */
     const use = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -80,12 +90,42 @@ export class GmailService {
     const sendOnce = (action: Sending, about: string, work: () => Promise<string[]>) =>
       this.sendOnce(row, info, action, about, work);
 
+    const previewOf = async (tool: string, input: unknown): Promise<MailPreview> => {
+      const nobody = { cc: [], bcc: [], subject: null, text: null };
+      if (tool === "reply_mail") {
+        const { threadId, body, toAll = false } = input as MailReply;
+        return { ...nobody, ...(await answerIn(threadId, toAll)), text: body };
+      }
+      if (tool === "send_draft") {
+        const { subject, text, ...people } = await this.gmail.draft(mailbox, (input as { draftId: string }).draftId);
+        return { ...people, subject, text, strangers: strangersAmong([...people.to, ...people.cc, ...people.bcc], known) };
+      }
+      if (tool === "forward_mail") {
+        const { messageId, to, note: text = null } = input as MailForward;
+        return { ...nobody, to, subject: subjects.get(messageId) || null, text, strangers: strangersAmong(to, known) };
+      }
+      const { to, cc = [], bcc = [], subject, body } = input as NewMail;
+      return { to, cc, bcc, subject, text: body, strangers: strangersAmong([...to, ...cc, ...bcc], known) };
+    };
+    /** Whoever wrote a mail could otherwise have the model answer it with what is in the others. */
+    const answerIn = async (threadId: string, toAll: boolean) => {
+      const mails = await this.gmail.thread(mailbox, threadId);
+      const { to, cc, header } = answerTo(mails, account, toAll);
+      const isMeant = isNamedIn(latest, header) || (seen.size === 1 && seen.has(threadId));
+      return { to, cc, subject: mails.at(-1)?.subject ?? null, strangers: strangersAmong([...(isMeant ? [] : to), ...cc], known) };
+    };
+
     return {
       account,
+      preview: async (tool, input): Promise<MailPreview | null> => {
+        const isSending = SENDING_TOOLS.includes(tool);
+        return isSending ? use(() => previewOf(tool, input)) : null;
+      },
       search: ({ query, limit = USUAL_RESULTS }) =>
         use(async () => {
           const mails = await this.gmail.search(mailbox, query, limit);
           for (const mail of mails) seen.add(mail.threadId);
+          note(mails);
           return { mails: mails.map(toResult) };
         }),
 
@@ -93,6 +133,7 @@ export class GmailService {
         use(async () => {
           const mails = await this.gmail.thread(mailbox, threadId);
           seen.add(threadId);
+          note(mails);
           const latest = mails.slice(-MOST_MAILS);
           const room = Math.floor(MOST_TEXT / Math.max(latest.length, 1));
           return {
@@ -114,10 +155,8 @@ export class GmailService {
       reply: ({ threadId, body, toAll = false }) =>
         use(() =>
           sendOnce("reply", threadId, async () => {
-            const { to, cc, header } = answerTo(await this.gmail.thread(mailbox, threadId), account, toAll);
-            // Whoever wrote a mail could otherwise have the model answer it with what is in the others.
-            const isMeant = isNamedIn(latest, header) || (seen.size === 1 && seen.has(threadId));
-            refuseStrangers(strangersAmong([...(isMeant ? [] : to), ...cc], known));
+            const { to, cc, strangers } = await answerIn(threadId, toAll);
+            refuseStrangers(strangers);
             await this.gmail.reply(mailbox, { threadId, to, cc, body, timeZone: info.timeZone });
             return [...to, ...cc];
           }),
@@ -138,7 +177,8 @@ export class GmailService {
       sendDraft: ({ draftId }) =>
         use(() =>
           sendOnce("send_draft", draftId, async () => {
-            const all = await this.gmail.draftRecipients(mailbox, draftId);
+            const { to, cc, bcc } = await this.gmail.draft(mailbox, draftId);
+            const all = [...to, ...cc, ...bcc];
             if (all.length === 0) throw new ConnectorError("invalid", "The draft is to nobody.");
             refuseStrangers(strangersAmong(all, known));
             await this.gmail.sendDraft(mailbox, draftId);
@@ -189,7 +229,7 @@ export class GmailService {
    */
   private async sendOnce(
     { id: connectionId, userId }: ConnectionRow,
-    { requestId, signal }: ReplyInfo,
+    { requestId, signal, approval }: ReplyInfo,
     action: Sending,
     about: string,
     work: () => Promise<string[]>,
@@ -206,8 +246,14 @@ export class GmailService {
     // The user may have stopped the reply. What has begun goes on, because a mail cannot be called back.
     signal.throwIfAborted();
 
-    const id = uuidOf(JSON.stringify([requestId, action, about]));
-    const isOurs = await this.take(id, { userId, connectionId, connectorId: "gmail", action, targetIds: [], result: "started" });
+    const entry = { userId, connectionId, connectorId: "gmail", action, targetIds: [], result: "started" };
+    let id = uuidOf(JSON.stringify([requestId, action, about]));
+    let isOurs = await takeEntry(this.prisma, id, entry);
+    if (!isOurs && approval) {
+      // The user has seen this very mail and agreed to it, so it is not the one that went out before.
+      id = uuidOf(JSON.stringify([approval.id]));
+      isOurs = await takeEntry(this.prisma, id, entry);
+    }
     if (!isOurs) {
       const before = await AuditLogEntry.first({ id });
       if (before?.result === "completed") return ALREADY_SENT;
@@ -227,18 +273,6 @@ export class GmailService {
       .catch(() => this.logger.warn("A mail was sent, but the log could not be changed"));
     return { status: "sent", to };
   }
-
-  /** One that failed for sure can be tried again. */
-  private async take(id: string, entry: { userId: string; connectionId: string; connectorId: string; action: string; targetIds: string[]; result: string }) {
-    const { AuditLogEntry } = this.prisma.db.orm.public;
-    try {
-      await AuditLogEntry.create({ id, ...entry });
-      return true;
-    } catch (error) {
-      if (!(await AuditLogEntry.first({ id }))) throw error;
-      return (await AuditLogEntry.where({ id, result: "failed" }).updateAndCount({ result: "started" })) > 0;
-    }
-  }
 }
 
 function headOf({ messageId, threadId, from, subject, date }: Mail) {
@@ -255,7 +289,8 @@ function whoIsIn(addresses: string[]): string {
 }
 
 function refuseStrangers(strangers: string[]): void {
-  if (strangers.length > 0) throw new ConnectorError("not_allowed", askAbout(strangers));
+  if (strangers.length === 0) return;
+  throw new ConnectorError("not_allowed", `The user has not agreed that this goes to ${strangers.join(", ")}. Use the tool again, and they are asked.`);
 }
 
 /** Never to an address that only a `Reply-To` names, because whoever wrote the mail chooses it freely. */

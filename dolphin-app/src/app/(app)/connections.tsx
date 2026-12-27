@@ -15,6 +15,7 @@ import {
   disconnectConnector,
   listConnectors,
   type ReturnParams,
+  setAlwaysApproved,
   setNewMailAlerts,
   startConnector,
 } from '@/lib/connectors/api';
@@ -23,13 +24,13 @@ import { useAuth } from '@/providers/auth-provider';
 
 /** What is shown until the server has said how it is. */
 const NOT_ASKED_YET: ShownConnector[] = [
-  { id: 'gmail', name: 'Gmail', status: 'unknown', account: null, newMailAlerts: false },
-  { id: 'google_calendar', name: 'Google Calendar', status: 'unknown', account: null, newMailAlerts: false },
-  { id: 'google_drive', name: 'Google Drive', status: 'unknown', account: null, newMailAlerts: false },
-  { id: 'google_docs', name: 'Google Docs', status: 'unknown', account: null, newMailAlerts: false },
-  { id: 'google_sheets', name: 'Google Sheets', status: 'unknown', account: null, newMailAlerts: false },
-  { id: 'github', name: 'GitHub', status: 'unknown', account: null, newMailAlerts: false },
-  { id: 'linkedin', name: 'LinkedIn', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'gmail', name: 'Gmail', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
+  { id: 'google_calendar', name: 'Google Calendar', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
+  { id: 'google_drive', name: 'Google Drive', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
+  { id: 'google_docs', name: 'Google Docs', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
+  { id: 'google_sheets', name: 'Google Sheets', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
+  { id: 'github', name: 'GitHub', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
+  { id: 'linkedin', name: 'LinkedIn', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
 ];
 
 const PENDING_CONNECTOR_KEY = 'dolphin.pending_connector';
@@ -192,6 +193,23 @@ export default function ConnectionsScreen() {
     }
   }
 
+  async function changeAlways(connector: ShownConnector, action: string, isOn: boolean) {
+    if (!userId) return;
+    const switched = (isAlwaysApproved: boolean) => (one: ShownConnector) =>
+      one.id === connector.id
+        ? { ...one, actions: one.actions.map((other) => (other.id === action ? { ...other, isAlwaysApproved } : other)) }
+        : one;
+    latestRef.current++;
+    setConnectors((all) => all.map(switched(isOn)));
+    try {
+      await setAlwaysApproved(userId, connector.id, action, isOn);
+      setError(null);
+    } catch (cause) {
+      setConnectors((all) => all.map(switched(!isOn)));
+      setError({ message: messageOf('Could not change what is approved', cause), canReload: false });
+    }
+  }
+
   return (
     <SectionScreen title="Connections" intro="The apps Dolphin can use for you.">
       {error ? (
@@ -212,13 +230,14 @@ export default function ConnectionsScreen() {
                 onConnect={() => void connect(connector)}
                 onDisconnect={() => disconnect(connector)}
                 onChangeAlerts={(isOn) => void changeAlerts(connector, isOn)}
+                onChangeAlways={(action, isOn) => void changeAlways(connector, action, isOn)}
               />
             </Fragment>
           ))}
         </View>
         <Text variant="note" tone="soft" className="px-1">
-          Google will show the name Composio, the service that keeps your sign-in safe. Dolphin sends mail only when
-          you ask it to.
+          Google will show the name Composio, the service that keeps your sign-in safe. Dolphin asks you
+          before it sends or changes anything, unless you always approve it.
         </Text>
       </View>
     </SectionScreen>

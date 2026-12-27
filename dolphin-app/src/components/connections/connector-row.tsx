@@ -1,53 +1,24 @@
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 
-import { GitHubLogo } from '@/components/github-logo';
-import { GmailLogo } from '@/components/gmail-logo';
-import { GoogleCalendarLogo } from '@/components/google-calendar-logo';
-import { GoogleDocsLogo } from '@/components/google-docs-logo';
-import { GoogleDriveLogo } from '@/components/google-drive-logo';
-import { GoogleMapsLogo } from '@/components/google-maps-logo';
-import { GoogleSheetsLogo } from '@/components/google-sheets-logo';
-import { LinkedInLogo } from '@/components/linkedin-logo';
+import { AppTile, Tile } from '@/components/connections/app-tile';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import type { IconName } from '@/components/ui/icon-paths';
 import { Reveal } from '@/components/ui/motion';
-import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 import { Toggle } from '@/components/ui/toggle';
-import type { Connector, ConnectorId } from '@/lib/connectors/api';
+import type { Connector, ConnectorAction, ConnectorId } from '@/lib/connectors/api';
 
-const ABOUT: Record<ConnectorId, { logo: ReactNode; does: string }> = {
-  gmail: { logo: <GmailLogo />, does: 'Read, write and tidy mail' },
-  google_calendar: {
-    logo: <GoogleCalendarLogo />,
-    does: 'Read, create and manage events',
-  },
-  google_drive: {
-    logo: <GoogleDriveLogo />,
-    does: 'Find, download, organize and share files',
-  },
-  google_docs: {
-    logo: <GoogleDocsLogo />,
-    does: 'Read, create and edit documents',
-  },
-  google_sheets: {
-    logo: <GoogleSheetsLogo />,
-    does: 'Read, create and edit spreadsheets',
-  },
-  google_maps: {
-    logo: <GoogleMapsLogo />,
-    does: 'Search places, directions and distances',
-  },
-  github: {
-    logo: <GitHubLogo />,
-    does: 'Repos, issues, pull requests and workflows',
-  },
-  linkedin: {
-    logo: <LinkedInLogo />,
-    does: 'Profiles, posts, comments and page stats',
-  },
+const DOES: Record<ConnectorId, string> = {
+  gmail: 'Read, write and tidy mail',
+  google_calendar: 'Read, create and manage events',
+  google_drive: 'Find, download, organize and share files',
+  google_docs: 'Read, create and edit documents',
+  google_sheets: 'Read, create and edit spreadsheets',
+  google_maps: 'Search places, directions and distances',
+  github: 'Repos, issues, pull requests and workflows',
+  linkedin: 'Profiles, posts, comments and page stats',
 };
 
 /** `unknown`: the server has not said yet how it is. */
@@ -60,6 +31,7 @@ interface ConnectorRowProps {
   onConnect: () => void;
   onDisconnect: () => Promise<void>;
   onChangeAlerts: (isOn: boolean) => void;
+  onChangeAlways: (action: string, isOn: boolean) => void;
 }
 
 /** One app: what it is for, or whose it is, and the one thing to do about it. */
@@ -69,8 +41,9 @@ export function ConnectorRow({
   onConnect,
   onDisconnect,
   onChangeAlerts,
+  onChangeAlways,
 }: ConnectorRowProps) {
-  const { id, name, status, newMailAlerts } = connector;
+  const { id, name, status, newMailAlerts, actions } = connector;
   const [isOpen, setIsOpen] = useState(false);
   const isConnected = status === 'active';
   const canConnect = status === 'not_connected' || status === 'reconnect' || waitingFor !== null;
@@ -78,7 +51,7 @@ export function ConnectorRow({
   return (
     <View>
       <View className="min-h-16 flex-row items-center gap-3 px-3.5 py-2.5">
-        <Tile>{ABOUT[id].logo}</Tile>
+        <AppTile app={id} />
         <View className="min-w-0 flex-1">
           <Text variant="title">{name}</Text>
           <Detail connector={connector} />
@@ -107,6 +80,9 @@ export function ConnectorRow({
                 </View>
                 <Toggle label="New mail alerts" isOn={newMailAlerts} onChange={onChangeAlerts} />
               </View>
+            ) : null}
+            {isConnected && actions.length > 0 ? (
+              <AlwaysApproved actions={actions} onChange={onChangeAlways} />
             ) : null}
             <Disconnect onDisconnect={onDisconnect} />
           </View>
@@ -137,11 +113,43 @@ function Detail({ connector: { id, status, account } }: Pick<ConnectorRowProps, 
               : 'Google has signed Dolphin out',
           'warning',
         ] as const)
-      : ([status === 'unavailable' ? 'Not set up on this server' : ABOUT[id].does, 'muted'] as const);
+      : ([status === 'unavailable' ? 'Not set up on this server' : DOES[id], 'muted'] as const);
   return (
     <Text variant="note" tone={tone} numberOfLines={2}>
       {text}
     </Text>
+  );
+}
+
+/** What Dolphin may do here without asking. Everything else that changes something is asked about in the chat. */
+function AlwaysApproved({
+  actions,
+  onChange,
+}: {
+  actions: ConnectorAction[];
+  onChange: (action: string, isOn: boolean) => void;
+}) {
+  return (
+    <View className="gap-1">
+      <Text variant="label">Always approve</Text>
+      <Text variant="note" tone="muted">
+        Dolphin asks you first for everything that is off
+      </Text>
+      <View className="pt-1">
+        {actions.map(({ id, label, isAlwaysApproved }) => (
+          <View key={id} className="min-h-10 flex-row items-center gap-4">
+            <Text variant="small" className="flex-1">
+              {label}
+            </Text>
+            <Toggle
+              label={`Always approve: ${label}`}
+              isOn={isAlwaysApproved}
+              onChange={(isOn) => onChange(id, isOn)}
+            />
+          </View>
+        ))}
+      </View>
+    </View>
   );
 }
 
@@ -186,18 +194,6 @@ export function NextRow({ icon, name }: { icon: IconName; name: string }) {
       <Text variant="note" tone="muted">
         Soon
       </Text>
-    </View>
-  );
-}
-
-function Tile({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <View
-      className={cn(
-        'size-9 items-center justify-center rounded-[10px] border border-border bg-background',
-        className,
-      )}>
-      {children}
     </View>
   );
 }

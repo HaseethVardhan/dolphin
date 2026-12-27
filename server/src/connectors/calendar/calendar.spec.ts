@@ -8,6 +8,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { INestApplication } from "@nestjs/common";
 
+import { actionsOf } from "../../approvals/policy.ts";
+import { allowAll } from "../../testing/allow.ts";
 import { startChatApp } from "../../testing/chat-app.ts";
 import { startComposio } from "../../testing/composio-server.ts";
 import { replyWithText, replyWithToolCalls, type Respond } from "../../testing/model-server.ts";
@@ -76,6 +78,7 @@ async function connect() {
   const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
   const { status, body } = await ask("POST", "/connectors/complete", { attempt });
   assert.equal(status, 200, JSON.stringify(body));
+  await allowAll(ask, "google_calendar", body.connector.actions);
 }
 
 async function say(text: string, ...steps: Respond[]) {
@@ -102,6 +105,7 @@ describe("connecting Google Calendar", () => {
       status: "not_connected",
       account: null,
       newMailAlerts: false,
+      actions: actionsOf("google_calendar", []),
     });
     await connect();
     assert.equal((await calendarConnector()).status, "active");
@@ -158,7 +162,7 @@ describe("Google Calendar tools in the chat", () => {
     }
   });
 
-  it("executes all 12 event management tools directly without approval prompts", async () => {
+  it("executes all 12 event management tools directly when the user allows them for good", async () => {
     await connect();
     const reply = await say(
       "Manage my events",

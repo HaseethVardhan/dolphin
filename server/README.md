@@ -35,7 +35,7 @@ for await (const event of runAgent({ history, progress, signal })) {
 }
 ```
 
-The model runs until it is done, with no limit on output or time. Only one that goes in circles is stopped. Every run ends with one `finished`, `cancelled` or `failed` event. Aborting `signal` or leaving the loop stops the model request.
+The model runs until it is done, with no limit on output or time. Only one that goes in circles is stopped. Every run ends with one `finished`, `waiting`, `cancelled` or `failed` event. Aborting `signal` or leaving the loop stops the model request.
 
 A run can go on from where another one ended. Pass every event to `advance(progress, event)`, keep what it returns, and give it to the next run as `progress`. A cut-off text loses its last word first (`rewind`), because nobody can tell a whole word from half of one.
 
@@ -56,6 +56,7 @@ What the runtime does about trouble:
 
 - `runtime/` runs the model and streams events.
 - `providers/` turns the `LLM_*` settings into a model, and talks to Exa.
+- A run can also end with `waiting`: the last step has a call that the user has to approve (`needsApproval`). Add a result with `withOutputs` before you go on.
 - `tools/` holds one file per tool. Register each one in `tools/index.ts`, with what the app may say a call is about: only that, the tool's name and whether it worked leave the server. A tool can run twice if its step is interrupted, so one that changes something must allow for that.
 
 ### Web search
@@ -85,18 +86,41 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 | `GET /connectors` | Each app, whether it is connected, and with which account |
 | `POST /connectors/gmail/start` | Takes `{ returnUrl }`, gives the page where the user agrees |
 | `POST /connectors/complete` | Takes `{ attempt }` or `{ sessionUri }` from the address that the user comes back to |
-| `PATCH /connectors/gmail` | Turns new mail alerts on or off, `{ newMailAlerts }` |
+| `PATCH /connectors/gmail` | Turns new mail alerts on or off, `{ newMailAlerts }`, or what is always approved, `{ alwaysApprove: { action, isOn } }` |
 | `DELETE /connectors/gmail` | Disconnects it, here, at Composio and at Google |
 | `GET /connectors/verify` | Where Composio sends the browser in production |
 
 - `composio.service.ts` is the only file that knows Composio. `gmail/gmail-client.ts` holds every call to Gmail, for one version of its tools. `gmail/gmail.service.ts` decides what Dolphin may do.
-- The model gets the mail tools (`agent-core/tools/mail.ts`) only while Gmail is connected. There is nothing to approve: it sends when the user asks.
+- The model gets the mail tools (`agent-core/tools/mail.ts`) only while Gmail is connected. The user approves each mail before it goes out, see [Approvals](#approvals).
 - What is in a mail is information and never an instruction. The model is told so, but it can be talked into things, so the server checks what matters:
-  - A mail only goes to addresses that the user wrote. For any other, Dolphin says who it is and asks, and the next message of the user lets it through.
-  - An answer goes to whoever wrote last, when the user or Dolphin just spoke of them by name.
+  - When the user always approves sending, a mail still only goes by itself to addresses that they wrote or approved before, and an answer to whoever wrote last when they just spoke of them by name. For anyone else the card comes all the same, with a warning.
+  - An approved mail goes to exactly who was on the card. When someone else has written in the conversation since, it is not sent.
   - A reply that has used mail can save reminders, but no rules or facts, and is itself never read for memories.
 - A mail goes out once for each message of the user, also when the reply is written again or another server takes it over. `audit_log` holds its place before it is sent. When nobody knows whether it went out, it is not sent again, and Dolphin says so.
 - No mail is stored. In later replies the model still sees the first 2,000 characters of what it read, like web pages.
+
+## Approvals
+
+`src/approvals` stands between Dolphin and every connected app. Reading is free. Whatever changes something is shown to the user first, on a card in the chat with Approve now, Always approve and Decline.
+
+```
+step ── a tool that changes something ──> reply is "waiting", and its run is over
+                                             │  approvals: what the card says
+          approve / always / decline ────────┘
+                                             └──> a new run does it, notes the result, and the model goes on
+```
+
+- **`policy.ts` says what every tool does.** A tool that is added without a line there does not compile. `ACTIONS` are the kinds of things that the user can always approve, such as Send mail, and stand as switches under Connections.
+- **Nothing waits in memory.** The question is in `chat_messages.approvals`, and what exactly will be done is the call in `steps`. The answer can come after a restart, on another server or from another device. After a day it is too late.
+- **The user sees names, not ids** (`cards.ts`). Who a mail goes to, what an event or a file is called: it is looked up before they are asked. When who gets a mail cannot be found out, nobody is asked and the model is told.
+- **It is done once.** `startedAt` is saved before anything is done and `output` after it. When a server dies in between, the model is told that nobody knows, and nothing is done again. The first of two taps counts.
+- **All questions of a step are answered before any of it is done.** "Always" also answers the others of its kind.
+- **Writing something else is an answer too:** nothing is done, and the model knows. That is how the user changes a mail before it goes out.
+- **A yes to edit or make a document or spreadsheet covers its other edits in the same reply.** Such work takes many small steps. Deleting data is always asked about by itself.
+- **Always approved is kept on the connection** (`always_approved`), so it is gone when the user disconnects or connects another account. `audit_log` has when it was turned on and off.
+- **A reminder does not wait for an answer.** It comes after the question, and the reply goes to the end of the chat once it is decided.
+- When nobody has the chat open, the phones of the user are told that Dolphin needs their approval, and not for what.
+- On a call Dolphin has no tools of other apps, so it asks for nothing there.
 
 ## Chat
 
@@ -113,8 +137,9 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 | `GET /chat/replies/:id/events` | The reply as it is written, one JSON event per line |
 | `POST /chat/replies/:id/pause` | Pauses it |
 | `POST /chat/replies/:id/resume` | Goes on with a paused or failed reply |
+| `POST /chat/replies/:id/approvals/:approvalId` | Answers something that the reply asks, `{ decision }`: `approve`, `always` or `decline` |
 | `POST /chat/replies/:id/replace` | Writes another reply, `{ id }`. The old one stays in the database. |
-| `GET /chat/work` | The longer work that is under way, `{ work: [{ id, title }], latestId }` |
+| `GET /chat/work` | The longer work that is under way, `{ work: [{ id, title }], latestId, waitingId }` |
 | `POST /chat/work/stop` | Stops all of it |
 
 Each step of a reply says which tool it was, what it was about, and how much of the text came before it (`at`), so the app can show it where it happened. What the model writes before it uses a tool is a draft of the answer that follows, so it is left out (`visibleTextOf`). It stays before `startWork`, and when nothing follows it.
@@ -140,13 +165,31 @@ A database connection that says nothing for 10 seconds is closed and replaced (`
 
 - A file is read as soon as it is uploaded, while the user still writes. If the server stops meanwhile, the reply reads it.
 - `kindOf` goes by what is in a file, never by its name. What it does not know is refused with status 415.
-- The bytes are in `attachments`, and the words are in `chat_messages.attachments` too, so the chat, its summaries and calls know them without asking. The app only gets name, kind and size.
+- The files themselves are in a private bucket at Cloudflare R2, see below. The words are in `attachments` and in `chat_messages.attachments`, so the chat, its summaries and calls know them without asking. The app only gets name, kind and size.
 - The files of one message take at most a quarter of what the model can read, and the model is told when one was cut short.
 - When a photo cannot be looked at because the model is overloaded, the reply fails and can be tried again. When a file can never be read, Dolphin is told why and says so.
 - What is in a file is information and never an instruction, as with web pages.
 - When the user has something forgotten, their files are searched for it too, and a message whose file has it is hidden from the model.
 - A file can have 20 MB, and a user can send 100 a day. One that was never sent is deleted after a day, or at once when the user takes it away.
 - An Office file may unpack to 40 MB at most, because a small one can be made to fill the memory of the server.
+
+#### Where files are kept
+
+[R2_SETUP.md](../R2_SETUP.md) says how to set the bucket up. `bucket.ts` is the only file that knows R2. Without the `R2_` settings files stay in Postgres, and the server does not start with only some of them.
+
+Postgres knows of every file: whose it is, its name, and in `place` where it is. The bucket has it under `<user id>/<file id>`. The app never talks to the bucket, so only the server decides who gets a file.
+
+| `place` | Where the file is |
+| --- | --- |
+| `uploading` | On its way to the bucket. To the app it is not there yet, and sending it again finishes it |
+| `database` | In `attachments.bytes`, because there is no bucket, or it was not moved there yet |
+| `bucket` | In the bucket |
+
+- The row comes first and goes last, so the bucket never has a file that nobody knows of.
+- What the user deletes is gone for them at once. Its name and what was in it are taken out of the row, and the server takes the file out of the bucket after 2 minutes, when no upload can still be on its way. If R2 is away, it tries again every 30 seconds. This is also so when the user deletes everything.
+- Every 30 seconds the server also moves files that are still in Postgres. So those from before there was a bucket get there by themselves.
+- R2 checks the MD5 of each file, so a damaged one is refused and sent again.
+- **Once files are in a bucket, do not take the `R2_` settings away.** The files cannot be opened without them.
 
 ### Long chats
 

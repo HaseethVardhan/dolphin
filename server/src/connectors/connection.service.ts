@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 
 import type { AuthenticatedUser } from "../auth/decorators/current-user.decorator.ts";
+import { actionsOf, isAction } from "../approvals/policy.ts";
 import { PrismaService } from "../prisma.service.ts";
 import type { Models } from "../prisma/contract.d.ts";
+import { changeForUser, type Orm } from "../prisma/user-lock.ts";
 import { CONNECTOR_IDS, type ConnectorId, CONNECTORS, GOOGLE_MAPS_ENABLED } from "./catalog.ts";
 import { ComposioService } from "./composio.service.ts";
 import { ConnectorError } from "./connector-error.ts";
@@ -33,6 +35,8 @@ export interface Connector {
   status: "unavailable" | "not_connected" | "active" | "reconnect";
   account: string | null;
   newMailAlerts: boolean;
+  /** The kinds of things that Dolphin asks about here, and which of them the user allows for good. */
+  actions: { id: string; label: string; isAlwaysApproved: boolean }[];
 }
 
 /** How the user comes back: with our own attempt, or with the proof that Composio gives when it is set up to. */
@@ -135,7 +139,9 @@ export class ConnectionService {
       );
     }
 
-    const row = await this.save(user.id, id, accountId, account);
+    // What the user allowed was for the account that they knew. Docs and Sheets do not say which one it is.
+    const isSameAccount = before?.externalAccount === account && id !== "google_docs" && id !== "google_sheets";
+    const row = await this.save(user.id, id, accountId, account, isSameAccount ? [...before.alwaysApproved] : []);
     if (before) await this.composio.forget(before.vendorConnectionId).catch(() => {});
     const { ConnectionAttempt } = this.prisma.db.orm.public;
     this.discard(user.id, await ConnectionAttempt.where({ userId: user.id, connectorId: id }).all());
@@ -151,6 +157,14 @@ export class ConnectionService {
     });
     if (!isFound) throw new ConnectorError("not_connected", `${CONNECTORS[id].name} is not connected.`);
     return this.toConnector(id, await this.find(userId, id));
+  }
+
+  /** Lets Dolphin do one kind of thing without asking, or has it ask again. */
+  async setAlwaysApproved(userId: string, id: ConnectorId, action: string, isOn: boolean): Promise<Connector> {
+    if (!isAction(id, action)) throw new ConnectorError("invalid", `${CONNECTORS[id].name} has nothing like that to approve.`);
+    const row = await changeForUser(this.prisma, userId, (tx) => allowAlways(tx, { userId, connectorId: id }, action, isOn));
+    if (!row) throw new ConnectorError("not_connected", `${CONNECTORS[id].name} is not connected.`);
+    return this.toConnector(id, row);
   }
 
   /** The row goes last. When Composio cannot be reached, the user sees that it is still connected. */
@@ -255,9 +269,9 @@ export class ConnectionService {
     }
   }
 
-  private async save(userId: string, id: ConnectorId, accountId: string, account: string): Promise<ConnectionRow> {
+  private async save(userId: string, id: ConnectorId, accountId: string, account: string, alwaysApproved: string[]): Promise<ConnectionRow> {
     const { ConnectorConnection } = this.prisma.db.orm.public;
-    const values = { vendorConnectionId: accountId, externalAccount: account, status: "active" };
+    const values = { vendorConnectionId: accountId, externalAccount: account, status: "active", alwaysApproved };
     await ConnectorConnection.upsert({
       create: { id: randomUUID(), userId, connectorId: id, ...values },
       update: values,
@@ -272,11 +286,43 @@ export class ConnectionService {
     const { name } = CONNECTORS[id];
     if (!row) {
       const status = this.composio.isConfigured() ? "not_connected" : "unavailable";
-      return { id, name, status, account: null, newMailAlerts: false };
+      return { id, name, status, account: null, newMailAlerts: false, actions: actionsOf(id, []) };
     }
     const status = row.status === "active" ? "active" : "reconnect";
-    return { id, name, status, account: row.externalAccount, newMailAlerts: row.newMailAlerts };
+    return {
+      id,
+      name,
+      status,
+      account: row.externalAccount,
+      newMailAlerts: row.newMailAlerts,
+      actions: actionsOf(id, row.alwaysApproved),
+    };
   }
+}
+
+/**
+ * Notes what the user allows for good, or no longer does, and that they said so. Call it with the lock of the user,
+ * or two changes at the same time could lose one. Null when the app is not connected.
+ */
+export async function allowAlways(
+  { orm }: Orm,
+  connection: { userId: string; connectorId: ConnectorId; id?: string },
+  action: string,
+  isOn: boolean,
+): Promise<ConnectionRow | null> {
+  const row = await orm.public.ConnectorConnection.first(connection);
+  if (!row || row.alwaysApproved.includes(action) === isOn) return row;
+  const alwaysApproved = isOn ? [...row.alwaysApproved, action] : row.alwaysApproved.filter((other) => other !== action);
+  await orm.public.AuditLogEntry.create({
+    id: randomUUID(),
+    userId: row.userId,
+    connectionId: row.id,
+    connectorId: row.connectorId,
+    action: isOn ? "always_approve" : "ask_again",
+    targetIds: [action],
+    result: "completed",
+  });
+  return orm.public.ConnectorConnection.where({ id: row.id }).updateFirst({ alwaysApproved });
 }
 
 function isSame(account: string, email: string | null): boolean {

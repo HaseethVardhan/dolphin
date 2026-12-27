@@ -1,4 +1,11 @@
-import type { AssistantMessage, ChatMessage, ChatPage, UserMessage } from '@/lib/chat/types';
+import type {
+  Approval,
+  AssistantMessage,
+  ChatMessage,
+  ChatPage,
+  Decision,
+  UserMessage,
+} from '@/lib/chat/types';
 
 /** Something the user did that the server has not confirmed. */
 export type Change =
@@ -6,6 +13,7 @@ export type Change =
   /** A message that did not get through. It waits until the user sends it again. */
   | { type: 'unsent'; message: UserMessage; reply: AssistantMessage }
   | { type: 'pause' | 'resume'; replyId: string }
+  | { type: 'decide'; replyId: string; approvalId: string; decision: Decision }
   | { type: 'replace'; replyId: string; reply: AssistantMessage };
 
 /** What the chat will look like once the server has done as asked. */
@@ -26,9 +34,32 @@ export function applyChange(messages: ChatMessage[], change: Change): ChatMessag
           ? { ...reply, status: 'working', failure: null }
           : reply,
       );
+    case 'decide':
+      return updateReply(messages, change.replyId, (reply) => decide(reply, change.approvalId, change.decision));
     case 'replace':
       return updateReply(messages, change.replyId, () => change.reply);
   }
+}
+
+/** The first thing in a reply that the user has not decided about. */
+export function pendingApprovals({ approvals = [] }: Pick<AssistantMessage, 'approvals'>): Approval[] {
+  return approvals.filter(({ status }) => status === 'pending');
+}
+
+/** Dolphin goes on once nothing is left to decide. "Always" also answers what else of the same kind is asked. */
+function decide(reply: AssistantMessage, approvalId: string, decision: Decision): AssistantMessage {
+  const asked = reply.approvals?.find(({ id }) => id === approvalId);
+  if (reply.status !== 'waiting' || asked?.status !== 'pending') return reply;
+
+  const approvals = reply.approvals?.map((approval): Approval => {
+    const isSame = approval.scope !== null && approval.scope === asked.scope && approval.app.id === asked.app.id;
+    const isCovered = decision === 'always' && approval.status === 'pending' && isSame;
+    if (approval !== asked && !isCovered) return approval;
+    if (decision === 'decline') return { ...approval, status: 'declined', card: null };
+    return { ...approval, status: 'approved', outcome: 'running', isAlways: decision === 'always', card: null };
+  });
+  const isOver = pendingApprovals({ approvals }).length === 0;
+  return { ...reply, approvals, ...(isOver && { status: 'working' }) };
 }
 
 /** Puts the server's answer to a change in place. */
@@ -81,11 +112,25 @@ export function latestReplyOf(messages: ChatMessage[]): AssistantMessage | null 
   return last?.role === 'assistant' ? last : null;
 }
 
+const OPEN: AssistantMessage['status'][] = ['working', 'paused', 'waiting'];
+
 /** The server allows one open reply, and stops it when the user sends something new. */
 function stopOpenReplies(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((message) =>
-    message.role === 'assistant' && (message.status === 'working' || message.status === 'paused')
-      ? { ...message, status: 'stopped', isRetrying: false }
+    message.role === 'assistant' && OPEN.includes(message.status)
+      ? {
+          ...message,
+          status: 'stopped',
+          isRetrying: false,
+          ...(message.approvals && {
+            approvals: message.approvals.map((approval) =>
+              // What was approved beside it is not done either.
+              approval.status === 'pending' || (message.status === 'waiting' && approval.outcome === 'running')
+                ? { ...approval, status: 'cancelled', outcome: null, card: null }
+                : approval,
+            ),
+          }),
+        }
       : message,
   );
 }

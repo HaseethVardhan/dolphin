@@ -33,7 +33,10 @@ const completeSchema = z.union([
   z.object({ attempt: z.uuid() }),
   z.object({ sessionUri: z.string().trim().min(1).max(2_000) }),
 ]);
-const changeSchema = z.object({ newMailAlerts: z.boolean() });
+const changeSchema = z.union([
+  z.object({ newMailAlerts: z.boolean() }),
+  z.object({ alwaysApprove: z.object({ action: z.string().max(40), isOn: z.boolean() }) }),
+]);
 
 const connectorId = () => Param("id", { schema: z.enum(CONNECTOR_IDS) });
 
@@ -122,9 +125,13 @@ export class ConnectorsController {
   async change(
     @CurrentUser() { id: userId }: AuthenticatedUser,
     @connectorId() id: ConnectorId,
-    @Body({ schema: changeSchema }) { newMailAlerts }: z.infer<typeof changeSchema>,
+    @Body({ schema: changeSchema }) change: z.infer<typeof changeSchema>,
   ) {
-    return { connector: await this.connections.setNewMailAlerts(userId, id, newMailAlerts) };
+    const connector =
+      "newMailAlerts" in change
+        ? await this.connections.setNewMailAlerts(userId, id, change.newMailAlerts)
+        : await this.connections.setAlwaysApproved(userId, id, change.alwaysApprove.action, change.alwaysApprove.isOn);
+    return { connector };
   }
 
   @Delete(":id")

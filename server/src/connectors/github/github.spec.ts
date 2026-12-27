@@ -9,6 +9,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { INestApplication } from "@nestjs/common";
 
 import { GITHUB_TOOLS } from "../../agent-core/tools/index.ts";
+import { ACTIONS, actionsOf } from "../../approvals/policy.ts";
+import { allowAll } from "../../testing/allow.ts";
 import { startChatApp } from "../../testing/chat-app.ts";
 import { startComposio } from "../../testing/composio-server.ts";
 import { replyWithText, replyWithToolCalls, type Respond } from "../../testing/model-server.ts";
@@ -76,6 +78,7 @@ async function connect() {
   const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
   const { status, body } = await ask("POST", "/connectors/complete", { attempt });
   assert.equal(status, 200, JSON.stringify(body));
+  await allowAll(ask, "github", body.connector.actions);
 }
 
 async function say(text: string, ...steps: Respond[]) {
@@ -102,6 +105,7 @@ describe("connecting GitHub", () => {
       status: "not_connected",
       account: null,
       newMailAlerts: false,
+      actions: actionsOf("github", []),
     });
     await connect();
     assert.deepEqual(await github(), {
@@ -110,6 +114,7 @@ describe("connecting GitHub", () => {
       status: "active",
       account: "octoasha",
       newMailAlerts: false,
+      actions: actionsOf("github", Object.keys(ACTIONS.github)),
     });
     assert.equal(did("GITHUB_GET_THE_AUTHENTICATED_USER").length, 1);
   });

@@ -1,5 +1,7 @@
 import { Module } from "@nestjs/common";
 
+import { ApprovalService } from "../approvals/approval.service.ts";
+import { ApprovalStore } from "../approvals/approval.store.ts";
 import { CallGateway } from "../calls/call.gateway.ts";
 import { CallService } from "../calls/call.service.ts";
 import { CallStore } from "../calls/call.store.ts";
@@ -19,6 +21,8 @@ import { CompactionService } from "./compaction.service.ts";
   imports: [MemoryModule, FilesModule, ConnectorsModule],
   controllers: [AttachmentController, ChatController],
   providers: [
+    ApprovalService,
+    ApprovalStore,
     CallGateway,
     CallService,
     CallStore,

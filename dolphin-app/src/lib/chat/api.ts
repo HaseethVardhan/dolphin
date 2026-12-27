@@ -6,6 +6,7 @@ import type {
   AssistantMessage,
   ChatMessage,
   ChatPage,
+  Decision,
   ReplyEvent,
   WorkNews,
 } from '@/lib/chat/types';
@@ -20,6 +21,8 @@ export interface ChatApi {
     attachmentIds: string[];
   }) => Promise<ChatMessage[]>;
   act: (replyId: string, action: 'pause' | 'resume') => Promise<AssistantMessage>;
+  /** Only the first decision counts. */
+  decide: (replyId: string, approvalId: string, decision: Decision) => Promise<AssistantMessage>;
   replace: (replyId: string, newId: string) => Promise<AssistantMessage>;
   read: (replyId: string, signal: AbortSignal) => Promise<AssistantMessage>;
   loadWork: (signal: AbortSignal) => Promise<WorkNews>;
@@ -47,6 +50,8 @@ export function createChatApi(userId: string): ChatApi {
     send: async (message) =>
       (await request<{ messages: ChatMessage[] }>('/messages', { body: message })).messages,
     act: (replyId, action) => requestReply(`${replyId}/${action}`, { body: {} }),
+    decide: (replyId, approvalId, decision) =>
+      requestReply(`${replyId}/approvals/${approvalId}`, { body: { decision } }),
     replace: (replyId, newId) => requestReply(`${replyId}/replace`, { body: { id: newId } }),
     read: (replyId, signal) => requestReply(replyId, { signal }),
     loadWork: (signal) => request('/work', { signal }),
