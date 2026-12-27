@@ -246,7 +246,7 @@ function InlineToken({ token, isFresh }: { token: MarkedToken; isFresh: boolean 
             href={link.href as ExternalPathString}
             target="_blank"
             className="font-medium underline decoration-control web:underline-offset-4 web:transition-colors web:duration-150 web:hover:decoration-foreground">
-            {words}
+            {link.site ? <Words text={link.site} isFresh={isFresh} /> : words}
           </StyledLink>
           {link.leadsTo ? ` (${link.leadsTo})` : null}
         </>

@@ -10,6 +10,8 @@ interface SafeLink {
   href: string;
   /** Where it really leads, when its words say something else. A phone never shows that before it opens. */
   leadsTo: string | null;
+  /** The name of the site, for a link whose words are its whole address. That is long, and hard to read. */
+  site: string | null;
 }
 
 /** Null when it is not safe to open. Mails and pages of strangers can have a model write any link. */
@@ -18,7 +20,9 @@ export function safeLink(address: string, words: string): SafeLink | null {
   // The app only knows them in small letters.
   const href = address.replace(/^[a-z]+:/i, (scheme) => scheme.toLowerCase());
   const target = targetOf(href);
-  return { href, leadsTo: target && isOther(words.trim(), href, target) ? target : null };
+  const leadsTo = target && isOther(words.trim(), href, target) ? target : null;
+  const isWholeAddress = /^https?:\/\/\S+$/i.test(words.trim()) && href.startsWith('http');
+  return { href, leadsTo, site: target && !leadsTo && isWholeAddress ? target.replace(/^www\./, '') : null };
 }
 
 /** The host of a page, or who a mail goes to. Null for a number, which is dialled only after the user has seen it. */

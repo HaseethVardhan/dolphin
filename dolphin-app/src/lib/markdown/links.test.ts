@@ -36,4 +36,12 @@ describe('safeLink', () => {
       assert.equal(safeLink(address, words)?.leadsTo, leadsTo, words);
     }
   });
+
+  it('names the site when the words are nothing but its long address', () => {
+    const long = 'https://www.google.com/about/careers/applications/jobs/results/1099-software-engineering-intern';
+    assert.equal(safeLink(long, long)?.site, 'google.com');
+    assert.equal(safeLink(long, 'Google')?.site, null);
+    assert.equal(safeLink('https://evil.example/x', 'https://mybank.com/x')?.site, null);
+    assert.equal(safeLink('mailto:asha@example.com', 'asha@example.com')?.site, null);
+  });
 });
