@@ -140,13 +140,31 @@ A database connection that says nothing for 10 seconds is closed and replaced (`
 
 - A file is read as soon as it is uploaded, while the user still writes. If the server stops meanwhile, the reply reads it.
 - `kindOf` goes by what is in a file, never by its name. What it does not know is refused with status 415.
-- The bytes are in `attachments`, and the words are in `chat_messages.attachments` too, so the chat, its summaries and calls know them without asking. The app only gets name, kind and size.
+- The files themselves are in a private bucket at Cloudflare R2, see below. The words are in `attachments` and in `chat_messages.attachments`, so the chat, its summaries and calls know them without asking. The app only gets name, kind and size.
 - The files of one message take at most a quarter of what the model can read, and the model is told when one was cut short.
 - When a photo cannot be looked at because the model is overloaded, the reply fails and can be tried again. When a file can never be read, Dolphin is told why and says so.
 - What is in a file is information and never an instruction, as with web pages.
 - When the user has something forgotten, their files are searched for it too, and a message whose file has it is hidden from the model.
 - A file can have 20 MB, and a user can send 100 a day. One that was never sent is deleted after a day, or at once when the user takes it away.
 - An Office file may unpack to 40 MB at most, because a small one can be made to fill the memory of the server.
+
+#### Where files are kept
+
+[R2_SETUP.md](../R2_SETUP.md) says how to set the bucket up. `bucket.ts` is the only file that knows R2. Without the `R2_` settings files stay in Postgres, and the server does not start with only some of them.
+
+Postgres knows of every file: whose it is, its name, and in `place` where it is. The bucket has it under `<user id>/<file id>`. The app never talks to the bucket, so only the server decides who gets a file.
+
+| `place` | Where the file is |
+| --- | --- |
+| `uploading` | On its way to the bucket. To the app it is not there yet, and sending it again finishes it |
+| `database` | In `attachments.bytes`, because there is no bucket, or it was not moved there yet |
+| `bucket` | In the bucket |
+
+- The row comes first and goes last, so the bucket never has a file that nobody knows of.
+- What the user deletes is gone for them at once. Its name and what was in it are taken out of the row, and the server takes the file out of the bucket after 2 minutes, when no upload can still be on its way. If R2 is away, it tries again every 30 seconds. This is also so when the user deletes everything.
+- Every 30 seconds the server also moves files that are still in Postgres. So those from before there was a bucket get there by themselves.
+- R2 checks the MD5 of each file, so a damaged one is refused and sent again.
+- **Once files are in a bucket, do not take the `R2_` settings away.** The files cannot be opened without them.
 
 ### Long chats
 

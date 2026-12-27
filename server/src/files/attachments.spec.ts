@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { INestApplication } from "@nestjs/common";
 
 import type { AssistantMessage, UserMessage } from "../chat/chat-message.ts";
+import { startBucket } from "../testing/bucket-server.ts";
 import { startChatApp } from "../testing/chat-app.ts";
 import { replyWithError, replyWithText } from "../testing/model-server.ts";
 
@@ -27,6 +28,9 @@ interface ModelRequest {
 let chat: Awaited<ReturnType<typeof startChatApp>>;
 let app: INestApplication;
 let url: string;
+let bucket: Awaited<ReturnType<typeof startBucket>>;
+/** From before there was a bucket. */
+let oldApp: INestApplication;
 let token: string;
 let userId: string;
 let asked: ModelRequest[];
@@ -84,6 +88,21 @@ async function ended(replyId: string): Promise<AssistantMessage> {
   }
 }
 
+const rowOf = (id: string) => chat.db.orm.public.Attachment.where({ id }).first();
+
+const keyOf = (id: string) => `${userId}/${id}`;
+
+async function tidy(): Promise<void> {
+  const { AttachmentService } = await import("./attachment.service.ts");
+  await app.get(AttachmentService, { strict: false }).tidy();
+}
+
+/** As if it had been deleted a while ago. */
+const letTimePass = () =>
+  chat.db.orm.public.Attachment.where({ userId })
+    .where((a) => a.deletedAt.isNotNull())
+    .updateAndCount({ deletedAt: new Date(Date.now() - 3 * 60_000) });
+
 const lastWords = () => String(asked.at(-1)?.messages.at(-1)?.content);
 
 describe("attachments", { timeout: 60_000 }, () => {
@@ -98,12 +117,15 @@ describe("attachments", { timeout: 60_000 }, () => {
         replyWithText(["Done."])(response);
       }
     });
+    ({ app: oldApp } = await chat.startServer());
+    bucket = await startBucket();
     ({ app, url } = await chat.startServer());
   });
 
   after(async () => {
-    await app.close();
+    await Promise.all([app.close(), oldApp.close()]);
     await chat.stop();
+    bucket.stop();
   });
 
   beforeEach(async () => {
@@ -254,5 +276,132 @@ describe("attachments", { timeout: 60_000 }, () => {
     await request(`/replies/${replyId}/resume`, { method: "POST" });
     assert.equal((await ended(replyId)).status, "finished");
     assert.match(lastWords(), /A white dot\./);
+  });
+
+  it("keeps a file in the bucket and not in Postgres", TEST, async () => {
+    const id = await upload("a.png", PNG);
+    assert.deepEqual(bucket.files.get(keyOf(id)), PNG);
+    const row = await rowOf(id);
+    assert.deepEqual([row?.place, row?.bytes], ["bucket", null]);
+  });
+
+  it("moves the files from before there was a bucket, and gives them back before and after", TEST, async () => {
+    const id = randomUUID();
+    await fetch(`${await oldApp.getUrl()}/chat/attachments/${id}?name=a.png`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" },
+      body: new Uint8Array(PNG),
+    });
+    const { replyId } = await send("What is it?", [id]);
+    await ended(replyId);
+    const read = async () => Buffer.from(await (await request(`/attachments/${id}`)).arrayBuffer());
+    assert.equal((await rowOf(id))?.place, "database");
+    assert.deepEqual(await read(), PNG);
+
+    bucket.state.isDown = true;
+    await tidy();
+    bucket.state.isDown = false;
+    assert.equal((await rowOf(id))?.place, "database");
+    assert.deepEqual(await read(), PNG);
+
+    await tidy();
+    const row = await rowOf(id);
+    assert.deepEqual([row?.place, row?.bytes], ["bucket", null]);
+    assert.deepEqual(bucket.files.get(keyOf(id)), PNG);
+    assert.deepEqual(await read(), PNG);
+  });
+
+  it("takes a file again that the bucket did not get, and lets no message have it before", TEST, async () => {
+    const id = randomUUID();
+    bucket.state.isDown = true;
+    assert.equal((await put(id, "a.txt", "one")).status, 503);
+    bucket.state.isDown = false;
+    assert.equal((await request(`/attachments/${id}`)).status, 404);
+    assert.equal((await post({ id: randomUUID(), replyId: randomUUID(), text: "", attachmentIds: [id] })).status, 409);
+    assert.equal((await put(id, "a.txt", "one")).status, 200);
+    assert.equal(await (await request(`/attachments/${id}`)).text(), "one");
+  });
+
+  it("keeps a file that arrives a day after the first try", TEST, async () => {
+    const id = randomUUID();
+    bucket.state.isDown = true;
+    await put(id, "a.txt", "one");
+    bucket.state.isDown = false;
+    await chat.db.orm.public.Attachment.where({ id }).updateAndCount({ createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    assert.equal((await put(id, "a.txt", "one")).status, 200);
+    await ended((await send("What is it?", [id])).replyId);
+    assert.equal(await (await request(`/attachments/${id}`)).text(), "one");
+  });
+
+  it("finds a file again whose id was sent in capital letters", TEST, async () => {
+    const id = randomUUID();
+    assert.equal((await put(id.toUpperCase(), "a.txt", "one")).status, 200);
+    assert.ok(bucket.files.has(keyOf(id)));
+    assert.equal(await (await request(`/attachments/${id}`)).text(), "one");
+  });
+
+  it("does not take a bucket that is down for a file that is gone", TEST, async () => {
+    const id = await upload("a.txt", "one");
+    bucket.state.isDown = true;
+    const { status } = await request(`/attachments/${id}`);
+    bucket.state.isDown = false;
+    assert.ok(status >= 500);
+    assert.equal(await (await request(`/attachments/${id}`)).text(), "one");
+  });
+
+  it("takes a deleted file out of the bucket, also when that fails at first", TEST, async () => {
+    const id = await upload("a.txt", "one");
+    await request(`/attachments/${id}`, { method: "DELETE" });
+    const row = await rowOf(id);
+    assert.deepEqual([row?.name, row?.contents], ["", null]);
+    await letTimePass();
+    bucket.state.isDown = true;
+    await tidy();
+    bucket.state.isDown = false;
+    assert.ok(bucket.files.has(keyOf(id)));
+    await tidy();
+    assert.ok(!bucket.files.has(keyOf(id)));
+    assert.equal(await rowOf(id), null);
+  });
+
+  it("leaves nothing in the bucket of a file that was deleted on its way there", TEST, async () => {
+    const id = randomUUID();
+    bucket.state.beforePut = async () => {
+      await request(`/attachments/${id}`, { method: "DELETE" });
+      await tidy();
+    };
+    await put(id, "a.txt", "one");
+    bucket.state.beforePut = async () => {};
+    assert.equal((await request(`/attachments/${id}`)).status, 404);
+    await letTimePass();
+    await tidy();
+    assert.ok(!bucket.files.has(keyOf(id)));
+    assert.equal(await rowOf(id), null);
+  });
+
+  it("deletes all files when the user deletes everything", TEST, async () => {
+    const [draft, sent] = [await upload("a.txt", "one"), await upload("b.txt", "two")];
+    await ended((await send("", [sent])).replyId);
+    const { MemoryStore } = await import("../memory/memory.store.ts");
+    await app.get(MemoryStore, { strict: false }).deleteAllUserData(userId);
+    for (const id of [draft, sent]) assert.equal((await request(`/attachments/${id}`)).status, 404);
+    await letTimePass();
+    await tidy();
+    for (const id of [draft, sent]) {
+      assert.ok(!bucket.files.has(keyOf(id)));
+      assert.equal(await rowOf(id), null);
+    }
+  });
+
+  it("does not start with wrong settings of a bucket", async () => {
+    const { openBucket } = await import("./bucket.ts");
+    const key = process.env.R2_SECRET_ACCESS_KEY;
+    process.env.R2_SECRET_ACCESS_KEY = "";
+    assert.throws(openBucket, /R2_SECRET_ACCESS_KEY/);
+    process.env.R2_SECRET_ACCESS_KEY = key;
+    const endpoint = process.env.R2_ENDPOINT;
+    process.env.R2_ENDPOINT = `${endpoint}/files`;
+    assert.throws(openBucket, /without the name of the bucket/);
+    process.env.R2_ENDPOINT = endpoint;
   });
 });

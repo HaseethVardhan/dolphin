@@ -65,6 +65,23 @@
     "namespaces": {
       "public": {
         "enum": {
+          "FilePlace": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "uploading",
+                "value": "uploading"
+              },
+              {
+                "name": "database",
+                "value": "database"
+              },
+              {
+                "name": "bucket",
+                "value": "bucket"
+              }
+            ]
+          },
           "JobStatus": {
             "codecId": "pg/text@1",
             "members": [
@@ -244,7 +261,7 @@
           "Attachment": {
             "fields": {
               "bytes": {
-                "nullable": false,
+                "nullable": true,
                 "type": {
                   "codecId": "pg/bytea@1",
                   "kind": "scalar"
@@ -259,6 +276,16 @@
               },
               "createdAt": {
                 "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "deletedAt": {
+                "nullable": true,
                 "type": {
                   "codecId": "pg/timestamptz-date@1",
                   "kind": "scalar",
@@ -302,6 +329,19 @@
                   "kind": "scalar"
                 }
               },
+              "place": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "FilePlace",
+                  "namespaceId": "public",
+                  "plane": "domain"
+                }
+              },
               "size": {
                 "nullable": false,
                 "type": {
@@ -336,6 +376,9 @@
                 "createdAt": {
                   "column": "created_at"
                 },
+                "deletedAt": {
+                  "column": "deleted_at"
+                },
                 "height": {
                   "column": "height"
                 },
@@ -350,6 +393,9 @@
                 },
                 "name": {
                   "column": "name"
+                },
+                "place": {
+                  "column": "place"
                 },
                 "size": {
                   "column": "size"
@@ -1870,11 +1916,18 @@
         "entries": {
           "table": {
             "attachments": {
+              "checks": [
+                {
+                  "expression": "\"place\" IN ('uploading', 'database', 'bucket')",
+                  "name": "attachments_place_check_a6f5167b",
+                  "prefix": "attachments_place_check"
+                }
+              ],
               "columns": {
                 "bytes": {
                   "codecId": "pg/bytea@1",
                   "dataType": "pg/bytea",
-                  "nullable": false
+                  "nullable": true
                 },
                 "contents": {
                   "codecId": "pg/jsonb@1",
@@ -1889,6 +1942,14 @@
                     "kind": "function"
                   },
                   "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "deleted_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
                   "typeParams": {
                     "precision": 3
                   }
@@ -1918,6 +1979,21 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
+                "place": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "default": {
+                    "kind": "literal",
+                    "value": "database"
+                  },
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "FilePlace",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
                 "size": {
                   "codecId": "pg/int4@1",
                   "dataType": "pg/int4",
@@ -1938,12 +2014,30 @@
               "indexes": [
                 {
                   "columns": [
+                    "deleted_at"
+                  ],
+                  "name": "attachments_deleted_2acb3e88",
+                  "prefix": "attachments_deleted",
+                  "unique": false,
+                  "where": "(deleted_at IS NOT NULL)"
+                },
+                {
+                  "columns": [
                     "created_at"
                   ],
                   "name": "attachments_drafts_5adb55f7",
                   "prefix": "attachments_drafts",
                   "unique": false,
                   "where": "(message_id IS NULL)"
+                },
+                {
+                  "columns": [
+                    "id"
+                  ],
+                  "name": "attachments_to_move_8d09676f",
+                  "prefix": "attachments_to_move",
+                  "unique": false,
+                  "where": "(place = 'database')"
                 },
                 {
                   "columns": [
@@ -3279,6 +3373,14 @@
             }
           },
           "valueSet": {
+            "FilePlace": {
+              "kind": "valueSet",
+              "values": [
+                "uploading",
+                "database",
+                "bucket"
+              ]
+            },
             "JobStatus": {
               "kind": "valueSet",
               "values": [
@@ -3366,7 +3468,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "5f2c7be9418e08a86f7ac442f4489e7dbf8c1e6ddcbb612617c024440d379b66"
+    "storageHash": "b3020ff95e721a3e3490bde6fbd938b49e5fff2429437d272d37316e5b898fc2"
   },
   "execution": {
     "executionHash": "20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b",
