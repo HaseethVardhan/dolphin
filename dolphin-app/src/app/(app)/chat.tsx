@@ -141,7 +141,7 @@ export default function ChatScreen() {
           ) : null}
           {notice ? (
             <View className="pb-3">
-              <Alert tone="destructive" message={notice} action={notice.isSignedOut ? <ErrorAction message={notice} /> : undefined} />
+              <Alert tone="destructive" message={notice} action={notice.isSignedOut ? <ErrorAction message={notice} onRetry={session.open} /> : undefined} />
             </View>
           ) : null}
           <Composer

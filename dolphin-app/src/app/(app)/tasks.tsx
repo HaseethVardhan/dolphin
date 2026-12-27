@@ -85,7 +85,11 @@ export default function TasksScreen() {
         <Alert
           tone="destructive"
           message={error.message}
-          action={<ErrorAction message={error.message} onRetry={error.canReload ? load : undefined} />}
+          action={
+            error.canReload || error.message.isSignedOut ? (
+              <ErrorAction message={error.message} onRetry={load} />
+            ) : undefined
+          }
         />
       ) : null}
 

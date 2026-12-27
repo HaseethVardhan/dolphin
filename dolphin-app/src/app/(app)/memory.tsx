@@ -110,7 +110,11 @@ export default function MemoryScreen() {
         <Alert
           tone="destructive"
           message={shownError.message}
-          action={<ErrorAction message={shownError.message} onRetry={shownError.tab ? load : undefined} />}
+          action={
+            shownError.tab || shownError.message.isSignedOut ? (
+              <ErrorAction message={shownError.message} onRetry={load} />
+            ) : undefined
+          }
         />
       ) : null}
 
