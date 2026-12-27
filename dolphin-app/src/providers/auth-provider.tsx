@@ -12,7 +12,7 @@ import {
 } from '@/lib/auth-errors';
 import { authRedirectUrl, completeAuthRedirect } from '@/lib/auth-redirect';
 import type { Message } from '@/lib/message';
-import { stopPushNotifications } from '@/lib/notifications';
+import { unregister } from '@/lib/notifications/device';
 import {
   authStorage,
   isGoogleSignInEnabled,
@@ -136,6 +136,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setNeedsNewPassword(false);
           authStorage.removeItem(NEEDS_NEW_PASSWORD_KEY).catch(() => {});
         }
+        // Also when the server ended it: what is meant for them is not for whoever has the device now.
+        if (event === 'SIGNED_OUT') void unregister();
         setSession(nextSession);
       }
     });
@@ -265,7 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   function signOut() {
     return attempt(async () => {
-      await stopPushNotifications();
+      await unregister(session?.user.id);
       const { error } = await requireSupabaseClient().auth.signOut({ scope: 'local' });
       if (error) throw error;
       return { error: null };

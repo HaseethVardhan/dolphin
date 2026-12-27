@@ -8,5 +8,5 @@ Settings, are signed out, and the server has nothing left of the chat.
 
 Look at the screenshots in both themes and at 320 pixels too: `THEME=dark` and `WIDTH=320 HEIGHT=568`.
 
-Not covered: the question about notifications, which only a real phone has, and a new user whose chat cannot be loaded.
+Not covered: the question about notifications, which only a real phone has at the welcome, and a new user whose chat cannot be loaded.
 They get the app as it is, with the error and "Try again".

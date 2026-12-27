@@ -3,6 +3,7 @@ import type { Metadata } from 'expo-router/server';
 import { useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 
+import { NotificationsHint } from '@/components/notifications/notifications-hint';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -112,6 +113,9 @@ export default function TasksScreen() {
               onPress={() => void refresh()}
             />
           </View>
+          {userId && items.some(({ reminder }) => reminder && isOpen(reminder)) ? (
+            <NotificationsHint userId={userId} />
+          ) : null}
           {items.map((item) =>
             item.reminder ? (
               <TaskCard

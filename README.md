@@ -99,6 +99,7 @@ Fill in `server/.env`:
 | `SUPABASE_URL` | Required. Your project's address |
 | `LLM_API_KEY` | Required. Your Sarvam key. It covers the chat, calls, photos, scans and memory |
 | `EXA_API_KEY` | For [web search](https://dashboard.exa.ai/api-keys). Without it, Dolphin says that it cannot look things up |
+| `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` | Optional. For notifications in browsers. See [NOTIFICATIONS_SETUP.md](NOTIFICATIONS_SETUP.md), also for phones |
 | `COMPOSIO_API_KEY` | For Gmail, Calendar, Drive, Docs and Sheets. See [GMAIL_SETUP.md](GMAIL_SETUP.md) |
 | `PINECONE_API_KEY`, `PINECONE_INDEX` | Optional. Without them, memory is searched in Postgres |
 | `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | Optional. A Cloudflare R2 bucket for photos and files. Without it, they stay in Postgres. See [R2_SETUP.md](R2_SETUP.md) |

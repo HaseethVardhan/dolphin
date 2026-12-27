@@ -22,7 +22,8 @@ export function MenuButton({ isOpen, look = 'cross', onPress, ref }: MenuButtonP
       ref={ref}
       accessibilityLabel={isOpen ? 'Close menu' : 'Open menu'}
       accessibilityRole="button"
-      accessibilityState={{ expanded: isOpen }}
+      // Unlike `accessibilityState`, the web knows this too.
+      aria-expanded={isOpen}
       hitSlop={6}
       onPress={onPress}
       pressedScale={0.9}

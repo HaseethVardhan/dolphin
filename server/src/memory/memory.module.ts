@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 
+import { NotificationsModule } from "../notifications/notifications.module.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { EmbeddingsService } from "./embeddings.service.ts";
 import { MemoryJobsService } from "./memory-jobs.service.ts";
@@ -9,6 +10,7 @@ import { MemoryStore } from "./memory.store.ts";
 import { PineconeService } from "./pinecone.service.ts";
 
 @Module({
+  imports: [NotificationsModule],
   controllers: [MemoryController, DueRemindersController],
   providers: [
     PrismaService,

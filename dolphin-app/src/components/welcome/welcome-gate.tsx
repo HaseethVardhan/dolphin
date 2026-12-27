@@ -5,7 +5,6 @@ import { View } from 'react-native';
 import { TravelDot } from '@/components/ui/motion';
 import { Welcome } from '@/components/welcome/welcome';
 import { readFirstTask } from '@/lib/first-task';
-import { syncPushNotifications } from '@/lib/notifications';
 import { setPreference, usePreference } from '@/lib/preferences';
 import { usePast } from '@/providers/chat-provider';
 
@@ -19,10 +18,6 @@ export function WelcomeGate({ user, children }: { user: User; children: ReactNod
   if (hasMet && !isSettled) setIsSettled(true);
   // They have typed a task on the landing page already, and want it done.
   const [hasTask] = useState(() => readFirstTask() !== '');
-
-  useEffect(() => {
-    if (hasMet) void syncPushNotifications(userId);
-  }, [hasMet, userId]);
 
   // They know Dolphin from another device, or from before there was a welcome.
   const isBack = !isSettled && past === 'some';

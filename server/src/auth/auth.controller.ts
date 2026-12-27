@@ -4,6 +4,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Inject,
   Post,
   StandardSchemaValidationPipe,
   UseGuards,
@@ -24,7 +25,7 @@ const timezoneSchema = z.object({
 @Controller("auth")
 @UsePipes(StandardSchemaValidationPipe)
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(@Inject(AuthService) private readonly authService: AuthService) {}
 
   @Get("me")
   @UseGuards(SupabaseAuthGuard)

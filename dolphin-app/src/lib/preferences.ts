@@ -19,6 +19,8 @@ export interface Preferences {
   hasAgreedToCalls: boolean;
   voice: VoiceId;
   callPace: Pace;
+  /** Whether this device is notified, once the system allows it. */
+  wantsNotifications: boolean;
   /** Who has met Dolphin on this device, and what it calls them. */
   welcomed: { userId: string; name: string } | null;
 }
@@ -30,6 +32,7 @@ const DEFAULTS: Preferences = {
   hasAgreedToCalls: false,
   voice: 'ishita',
   callPace: 'natural',
+  wantsNotifications: true,
   welcomed: null,
 };
 const listeners = new Set<() => void>();

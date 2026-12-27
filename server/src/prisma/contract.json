@@ -44,6 +44,10 @@
       "model": "Memory",
       "namespace": "public"
     },
+    "presence": {
+      "model": "Presence",
+      "namespace": "public"
+    },
     "push_tokens": {
       "model": "PushToken",
       "namespace": "public"
@@ -1426,6 +1430,63 @@
               "table": "memories"
             }
           },
+          "Presence": {
+            "fields": {
+              "hereUntil": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "usedAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "userId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "fields": {
+                "hereUntil": {
+                  "column": "here_until"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "usedAt": {
+                  "column": "used_at"
+                },
+                "userId": {
+                  "column": "user_id"
+                }
+              },
+              "namespaceId": "public",
+              "table": "presence"
+            }
+          },
           "PushToken": {
             "fields": {
               "createdAt": {
@@ -1475,6 +1536,13 @@
                   "codecId": "pg/uuid@1",
                   "kind": "scalar"
                 }
+              },
+              "webKeys": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
               }
             },
             "relations": {},
@@ -1497,6 +1565,9 @@
                 },
                 "userId": {
                   "column": "user_id"
+                },
+                "webKeys": {
+                  "column": "web_keys"
                 }
               },
               "namespaceId": "public",
@@ -1892,6 +1963,16 @@
                   "kind": "scalar"
                 }
               },
+              "mutedNotifications": {
+                "many": {
+                  "elementNullable": false
+                },
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "timezone": {
                 "nullable": false,
                 "type": {
@@ -1921,6 +2002,9 @@
                 },
                 "id": {
                   "column": "id"
+                },
+                "mutedNotifications": {
+                  "column": "muted_notifications"
                 },
                 "timezone": {
                   "column": "timezone"
@@ -2973,6 +3057,53 @@
               },
               "uniques": []
             },
+            "presence": {
+              "columns": {
+                "here_until": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "used_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "user_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [
+                {
+                  "columns": [
+                    "user_id"
+                  ],
+                  "name": "presence_user_id_idx_6c952402",
+                  "prefix": "presence_user_id_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": []
+            },
             "push_tokens": {
               "columns": {
                 "created_at": {
@@ -3014,6 +3145,11 @@
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
                   "nullable": false
+                },
+                "web_keys": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": true
                 }
               },
               "foreignKeys": [],
@@ -3381,6 +3517,13 @@
               "uniques": []
             },
             "user_profiles": {
+              "checks": [
+                {
+                  "expression": "array_position(\"muted_notifications\", NULL) IS NULL",
+                  "name": "user_profiles_muted_notifications_elem_not_null_eeab2e57",
+                  "prefix": "user_profiles_muted_notifications_elem_not_null"
+                }
+              ],
               "columns": {
                 "created_at": {
                   "codecId": "pg/timestamptz-date@1",
@@ -3402,6 +3545,18 @@
                 "id": {
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "muted_notifications": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "default": {
+                    "kind": "literal",
+                    "value": []
+                  },
+                  "many": {
+                    "elementNullable": false
+                  },
                   "nullable": false
                 },
                 "timezone": {
@@ -3529,7 +3684,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "45a22aa4e69f85ee915d8bc49fa0911271779f7522352b64ee7c08c802c1024b"
+    "storageHash": "6b18e833ee7ca52aa052656d59bdf2f1297387ff6e3920482aa70e05e5d3d2e3"
   },
   "execution": {
     "executionHash": "20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b",

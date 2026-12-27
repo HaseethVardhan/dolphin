@@ -20,13 +20,13 @@ import { Field } from '@/components/ui/field';
 import { Appear } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
 import { StepDashes } from '@/components/welcome/step-dashes';
-import { askForNotifications, CAN_NOTIFY } from '@/lib/notifications';
+import { askForAccess, IS_ASKED_AT_WELCOME } from '@/lib/notifications/device';
 import { setPreference } from '@/lib/preferences';
 import { firstNameOf, LONGEST_NAME, saveName } from '@/lib/welcome';
 
 type Step = 'hello' | 'name' | 'voice' | 'alerts';
 
-const STEPS: Step[] = CAN_NOTIFY ? ['hello', 'name', 'voice', 'alerts'] : ['hello', 'name', 'voice'];
+const STEPS: Step[] = IS_ASKED_AT_WELCOME ? ['hello', 'name', 'voice', 'alerts'] : ['hello', 'name', 'voice'];
 
 const WORDS: Record<Step, { title: string; detail: string }> = {
   hello: {
@@ -77,7 +77,7 @@ export function Welcome({ user }: { user: User }) {
 
   async function turnOnAlerts() {
     setIsBusy(true);
-    await askForNotifications().catch(console.warn);
+    await askForAccess().catch(console.warn);
     goTo(index + 1);
   }
 

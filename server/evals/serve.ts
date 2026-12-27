@@ -27,8 +27,8 @@ composio.mails.push(
     messageId, threadId, sender, subject, messageText, to: "test@gmail.com", messageTimestamp: new Date().toISOString(), labelIds: ["INBOX", "UNREAD"],
   })),
 );
-const { ChatModule } = await import("../src/chat/chat.module.ts");
-const app = await NestFactory.create(ChatModule, { forceCloseConnections: true });
+const { AppModule } = await import("../src/app.module.ts");
+const app = await NestFactory.create(AppModule, { forceCloseConnections: true });
 app.enableCors();
 app.enableShutdownHooks();
 await app.listen(port, "127.0.0.1");

@@ -34,7 +34,6 @@ import { holdsSecret } from "./secrets.ts";
 type MemoryRow = Models.public_Memory;
 type ReminderRow = Models.public_Reminder;
 type ChatSummaryRow = Models.public_ChatSummary;
-type PushTokenRow = Models.public_PushToken;
 type MessageRow = Models.public_ChatMessage;
 export type ForgottenRow = Models.public_ForgottenMemory;
 type Transaction = Parameters<Parameters<PrismaService["db"]["transaction"]>[0]>[0];
@@ -1407,32 +1406,6 @@ export class MemoryStore {
     return rows.reverse();
   }
 
-  /** Saves an Expo push token for a user. */
-  async savePushToken(userId: string, token: string, platform: "android" | "ios"): Promise<PushTokenRow> {
-    const existing = await this.prisma.db.orm.public.PushToken.first({ token });
-    if (existing) {
-      const updated = await this.prisma.db.orm.public.PushToken.where({ id: existing.id }).updateFirst({
-        userId,
-        platform,
-      });
-      return updated ?? existing;
-    }
-    return this.prisma.db.orm.public.PushToken.create({
-      id: randomUUID(),
-      userId,
-      token,
-      platform,
-    });
-  }
-
-  async deletePushToken(userId: string, token: string): Promise<void> {
-    await this.prisma.db.orm.public.PushToken.where({ userId, token }).deleteAll();
-  }
-
-  async getPushTokens(userId: string): Promise<PushTokenRow[]> {
-    return this.prisma.db.orm.public.PushToken.where({ userId }).all();
-  }
-
   /** Permanently deletes ALL data belonging to a user (account deletion, spec Section 8). */
   async deleteAllUserData(userId: string): Promise<void> {
     // First, because after the rest nothing here would know of it, and until then nothing is lost when it fails.
@@ -1448,6 +1421,7 @@ export class MemoryStore {
       // Their subtasks go with them, so whatever still works on one can save nothing more.
       await tx.orm.public.Job.where({ userId }).deleteAll();
       await tx.orm.public.PushToken.where({ userId }).deleteAll();
+      await tx.orm.public.Presence.where({ userId }).deleteAll();
       await deleteFiles(tx, userId);
       await tx.orm.public.ChatMessage.where({ userId }).deleteAll();
       await tx.orm.public.UserProfile.where({ id: userId }).deleteAll();

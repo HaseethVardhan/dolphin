@@ -570,6 +570,36 @@ describe("What a voice call does in the user's apps", { timeout: 180_000 }, () =
     await line.end();
   });
 
+  it("notifies the user of a question that a call leaves, but not of an answer that is not in the chat", async () => {
+    await connect("gmail");
+    await chat.db.orm.public.PushToken.create({ id: randomUUID(), userId, token: `ExponentPushToken[${userId}]`, platform: "android", webKeys: null });
+    const pushed: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | globalThis.Request, init?: RequestInit) => {
+      if (!String(input).startsWith("https://exp.host/")) return realFetch(input, init);
+      pushed.push(String(init?.body));
+      return Response.json({ data: [{ status: "ok", id: randomUUID() }] });
+    }) as typeof fetch;
+    try {
+      const line = await phone();
+      await line.say("Mail priya@example.com that I am late", send());
+      says.push(replyWithText(["Sent."]));
+      await tap((await pending())[0]!, "approve");
+      await eventually(() => speech.spoken.includes("Sent."), "Dolphin to say it");
+      await line.listens();
+      await delay(300);
+      assert.deepEqual(pushed, []);
+
+      await line.say("And ravi@example.com", send({ to: ["ravi@example.com"] }));
+      await line.end();
+      await eventually(() => pushed.length > 0, "the notification");
+      assert.match(pushed.join(), /needs your approval/);
+      assert.doesNotMatch(pushed.join(), /replied/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it("adds an event after a tap, and a changed one takes the place of the first", async () => {
     await connect("google_calendar");
     const line = await phone();

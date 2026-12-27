@@ -669,12 +669,12 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     await Promise.race([saving, delay(TELLS_WITHIN_MS, undefined, { ref: false })]);
     call.caller?.onEnd(reason, seconds, isSaved);
     if (!isSaved) void saving.then(() => call.caller?.onSaved());
-    // Their phone may be in their pocket, and nothing is done before they answer.
-    if (!call.caller && call.hasCards) void this.remindOfCards(call).catch((error: unknown) => this.warn(call, error));
+    // They may have put the phone away, and nothing is done before they answer. Who still looks at it is not told.
+    if (call.hasCards) void this.remindOfCards(call).catch((error: unknown) => this.warn(call, error));
   }
 
   private async remindOfCards(call: LiveCall): Promise<void> {
-    await this.approvals.notify(call.userId, (await this.cardsOf(call)).flatMap(approvalsOf));
+    this.approvals.notify(call.userId, (await this.cardsOf(call)).flatMap(approvalsOf));
   }
 
   private async saveEndOf(call: LiveCall, seconds: number): Promise<void> {

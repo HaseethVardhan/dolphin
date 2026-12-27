@@ -20,8 +20,7 @@ import { type RunKey, saveEnd } from "../chat/run-lease.ts";
 import { type ConnectionRow, ConnectionService } from "../connectors/connection.service.ts";
 import { ConnectorError } from "../connectors/connector-error.ts";
 import { targetIdOf } from "../connectors/workspace-helpers.ts";
-import { sendPush } from "../notifications/push.ts";
-import { PrismaService } from "../prisma.service.ts";
+import { NotificationService } from "../notifications/notification.service.ts";
 import {
   answered,
   type Approval,
@@ -64,7 +63,7 @@ export class ApprovalService {
   constructor(
     @Inject(ApprovalStore) private readonly store: ApprovalStore,
     @Inject(ConnectionService) private readonly connections: ConnectionService,
-    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
   ) {}
 
   /** Whether the user has to agree to a call first. When that cannot be found out, they do. */
@@ -161,19 +160,16 @@ export class ApprovalService {
   }
 
   /** For someone who has put the phone away. It says nothing of what it is about. */
-  async notify(userId: string, approvals: Approval[]): Promise<void> {
+  notify(userId: string, approvals: Approval[]): void {
     const [first, ...others] = approvals.filter(isPending);
     if (!first) return;
-    const { PushToken } = this.prisma.db.orm.public;
-    const tokens = await PushToken.where({ userId }).all();
-    const gone = await sendPush(tokens.map(({ token }) => token), {
+    this.notifications.tell(userId, {
+      kind: "approvals",
       title: "Dolphin needs your approval",
       body: others.length > 0 ? `${others.length + 1} things are waiting for you.` : first.card.title,
-      data: { screen: "/chat" },
-      priority: "high",
-      channelId: "reminders",
+      url: "/chat",
+      tag: "approval",
     });
-    for (const token of gone) await PushToken.where({ userId, token }).deleteAndCount();
   }
 
   /** A mail to somebody whom the user has not named: a mail that Dolphin read may have talked it into that. */

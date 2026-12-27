@@ -51,7 +51,7 @@ function Asking({ approval, more, decide }: Extract<CallCard, { is: 'asking' }>)
       </ScrollView>
       <View className="gap-3 p-3.5 pt-3">
         <Hint card={card} />
-        <Answer appName={app.name} scope={scope} onDecide={decide} isNarrow />
+        <Answer appName={app.name} scope={scope} onDecide={decide} isInCall />
       </View>
     </View>
   );

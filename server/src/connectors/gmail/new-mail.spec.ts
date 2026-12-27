@@ -24,7 +24,9 @@ describe("new mail alerts", () => {
   it("looks once in half an hour, and misses nothing when Gmail could not be reached", async () => {
     const { NewMailService } = await import("./new-mail.service.ts");
     const { app } = await chat.startServer();
+    const { NotificationService } = await import("../../notifications/notification.service.ts");
     const service = app.get(NewMailService, { strict: false });
+    const notifications = app.get(NotificationService, { strict: false });
     const { ConnectorConnection } = chat.db.orm.public;
     const id = randomUUID();
     const start = new Date(Date.now() - 60 * MINUTE);
@@ -77,6 +79,7 @@ describe("new mail alerts", () => {
     composio.answer = undefined;
     await ConnectorConnection.where({ id }).updateAndCount({ newMailAlerts: true });
     await service.look(at(120));
+    await notifications.whenDone();
     assert.equal(pushed.length, 1);
     push.mock.restore();
     await app.close();

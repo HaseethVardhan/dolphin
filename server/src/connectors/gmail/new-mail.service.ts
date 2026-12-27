@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { or } from "@prisma/orm-postgres/orm-client";
 
-import { sendPush } from "../../notifications/push.ts";
+import { NotificationService } from "../../notifications/notification.service.ts";
 import { PrismaService } from "../../prisma.service.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
 import { ConnectorError } from "../connector-error.ts";
@@ -33,6 +33,7 @@ export class NewMailService implements OnApplicationBootstrap, BeforeApplication
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ConnectionService) private readonly connections: ConnectionService,
     @Inject(GmailClient) private readonly gmail: GmailClient,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -68,9 +69,8 @@ export class NewMailService implements OnApplicationBootstrap, BeforeApplication
     const isOurs = await this.prisma.db.orm.public.ConnectorConnection.where({ id: row.id, mailCheckedAt: row.mailCheckedAt })
       .updateAndCount({ mailCheckedAt: now });
     if (!isOurs) return;
-    const tokens = await this.prisma.db.orm.public.PushToken.where({ userId: row.userId }).all();
-    // There is no phone to tell, and each look counts at Composio.
-    if (tokens.length === 0) return;
+    // There is no device to tell, and each look counts at Composio.
+    if (!(await this.prisma.db.orm.public.PushToken.first({ userId: row.userId }))) return;
     try {
       const count = await this.gmail.count(
         { userId: row.userId, accountId: row.vendorConnectionId },
@@ -81,12 +81,13 @@ export class NewMailService implements OnApplicationBootstrap, BeforeApplication
       // The user may have turned them off, or disconnected it, while Gmail took its time.
       if (!(await this.prisma.db.orm.public.ConnectorConnection.first({ id: row.id, newMailAlerts: true }))) return;
       const what = count === 1 ? "One important mail" : `${count === MOST_COUNTED ? "Many" : count} important mails`;
-      const gone = await sendPush(tokens.map(({ token }) => token), {
+      this.notifications.tell(row.userId, {
+        kind: "mail",
         title: "New in Gmail",
         body: `${what} came in. Ask Dolphin what ${count === 1 ? "it says" : "they say"}.`,
-        data: { screen: "/chat" },
+        url: "/chat",
+        tag: "mail",
       });
-      for (const token of gone) await this.prisma.db.orm.public.PushToken.where({ userId: row.userId, token }).deleteAndCount();
     } catch (error) {
       if (error instanceof ConnectorError && error.reason === "reconnect") return this.connections.markEnded(row);
       // What came in since then is still news the next time.

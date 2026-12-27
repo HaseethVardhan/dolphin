@@ -37,15 +37,6 @@ const reminderActionSchema = z.object({
   repeatRule: z.string().trim().max(200).optional(),
 });
 
-const pushTokenSchema = z.object({
-  token: z.string().trim().min(10).max(500),
-  platform: z.enum(["android", "ios"]),
-});
-
-const deletePushTokenSchema = z.object({
-  token: z.string().trim().min(1).max(500),
-});
-
 @Controller("memory")
 @UseGuards(SupabaseAuthGuard)
 @UsePipes(StandardSchemaValidationPipe)
@@ -89,26 +80,6 @@ export class MemoryController {
     });
     if (!updated) throw new NotFoundException("Reminder not found.");
     return { reminder: updated };
-  }
-
-  @Post("push-tokens")
-  @HttpCode(200)
-  async registerPushToken(
-    @CurrentUser() { id: userId }: AuthenticatedUser,
-    @Body({ schema: pushTokenSchema }) body: z.infer<typeof pushTokenSchema>,
-  ) {
-    await this.memory.registerPushToken(userId, body.token, body.platform);
-    return { saved: true };
-  }
-
-  @Delete("push-tokens")
-  @HttpCode(200)
-  async unregisterPushToken(
-    @CurrentUser() { id: userId }: AuthenticatedUser,
-    @Body({ schema: deletePushTokenSchema }) body: z.infer<typeof deletePushTokenSchema>,
-  ) {
-    await this.memory.removePushToken(userId, body.token);
-    return { deleted: true };
   }
 
   @Delete("account")

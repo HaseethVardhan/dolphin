@@ -44,6 +44,8 @@ interface ButtonProps {
   icon?: IconName;
   leading?: ReactNode;
   busyTitle?: string;
+  /** The shortcut that does the same, see `shortcutLabel`. */
+  keys?: string | null;
   disabled?: boolean;
 }
 
@@ -56,6 +58,7 @@ export function Button({
   icon,
   leading,
   busyTitle,
+  keys,
   disabled = false,
 }: ButtonProps) {
   const isBusy = busyTitle !== undefined;
@@ -86,6 +89,11 @@ export function Button({
       <Text variant="label" tone={look.tone}>
         {busyTitle ?? title}
       </Text>
+      {keys && !isBusy ? (
+        <Text aria-hidden variant="note" tone={look.tone} className="opacity-60">
+          {keys}
+        </Text>
+      ) : null}
     </Press>
   );
 }

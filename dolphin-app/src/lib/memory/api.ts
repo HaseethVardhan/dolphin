@@ -64,21 +64,3 @@ export async function actOnReminder(
   );
   return result.reminder;
 }
-
-export async function registerPushToken(
-  userId: string,
-  token: string,
-  platform: 'android' | 'ios',
-): Promise<void> {
-  await authorizedJson<{ saved: boolean }>(userId, '/memory/push-tokens', {
-    method: 'POST',
-    body: { token, platform },
-  });
-}
-
-export async function unregisterPushToken(userId: string, token: string): Promise<void> {
-  await authorizedJson<{ deleted: boolean }>(userId, '/memory/push-tokens', {
-    method: 'DELETE',
-    body: { token },
-  });
-}

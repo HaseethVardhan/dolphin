@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { usePathname } from 'expo-router';
+import { type ComponentRef, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { FadeIn } from '@/components/chat/fade-in';
@@ -9,8 +10,11 @@ import type { IconName } from '@/components/ui/icon-paths';
 import { Appear } from '@/components/ui/motion';
 import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
+import { useApproveShortcut } from '@/hooks/use-approve-shortcut';
+import { shortcutLabel } from '@/hooks/use-shortcut';
 import { approvalLabelsOf } from '@/lib/chat/labels';
 import type { Approval, ApprovalCard as Card, Decision } from '@/lib/chat/types';
+import { useDraftState } from '@/providers/attachments-provider';
 
 /** Longer texts are folded, so that the buttons stay in sight. */
 const FOLDED_LINES = 6;
@@ -161,14 +165,21 @@ interface AnswerProps {
   appName: string;
   scope: string | null;
   onDecide: (decision: Decision) => void;
-  /** Where it stands is narrow, however wide the screen is. */
-  isNarrow?: boolean;
+  /** It stands in the call, which is narrow however wide the screen is, and on every screen. */
+  isInCall?: boolean;
 }
 
 /** "Always" is asked once more, because it is about everything of its kind from now on. */
-export function Answer({ appName, scope, onDecide, isNarrow = false }: AnswerProps) {
+export function Answer({ appName, scope, onDecide, isInCall = false }: AnswerProps) {
   const [isAsking, setIsAsking] = useState(false);
-  const half = cn('flex-1', !isNarrow && 'sm:flex-none');
+  const half = cn('flex-1', !isInCall && 'sm:flex-none');
+  const buttonsRef = useRef<ComponentRef<typeof View>>(null);
+  const isInChat = usePathname() === '/chat';
+  // The chat stays there while another screen shows, and the call is on every screen.
+  const isShown = isInChat || isInCall;
+  // With a file in the message box, the same keys send it.
+  const hasFiles = useDraftState().files.length > 0;
+  useApproveShortcut(buttonsRef, () => onDecide('approve'), isShown && !isAsking && !hasFiles);
 
   if (isAsking && scope) {
     return (
@@ -192,15 +203,20 @@ export function Answer({ appName, scope, onDecide, isNarrow = false }: AnswerPro
   }
 
   return (
-    <View className={cn('gap-2', !isNarrow && 'sm:flex-row sm:items-center')}>
-      <Button title="Approve now" variant="primary" onPress={() => onDecide('approve')} />
-      <View className={cn('flex-row gap-2', !isNarrow && 'sm:flex-1')}>
+    <View ref={buttonsRef} className={cn('gap-2', !isInCall && 'sm:flex-row sm:items-center')}>
+      <Button
+        title="Approve now"
+        variant="primary"
+        keys={shortcutLabel('approve')}
+        onPress={() => onDecide('approve')}
+      />
+      <View className={cn('flex-row gap-2', !isInCall && 'sm:flex-1')}>
         {scope ? (
           <View className={half}>
             <Button title="Always approve" onPress={() => setIsAsking(true)} />
           </View>
         ) : null}
-        <View className={cn(half, !isNarrow && 'sm:ml-auto')}>
+        <View className={cn(half, !isInCall && 'sm:ml-auto')}>
           <Button title="Decline" variant="ghost" onPress={() => onDecide('decline')} />
         </View>
       </View>

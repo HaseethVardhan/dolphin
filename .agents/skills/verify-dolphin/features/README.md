@@ -12,5 +12,7 @@ One file for each thing a user can do. When a change touches one, run its flow, 
 | Meeting Dolphin for the first time, and deleting everything | [welcome.md](welcome.md) | `welcome` |
 | Reading and sending mail in Gmail | [mail.md](mail.md) | `mail` |
 | Approving what Dolphin does in connected apps | [approvals.md](approvals.md) | `approve` |
+| Hearing of things while doing something else | [notifications.md](notifications.md) | `notify.mjs` |
+| Using it with the keyboard | [keyboard.md](keyboard.md) | `keys` |
 
 Before every flow: `up.sh` has run and the doctor says `ok` five times. A flow that cannot be run is reported as not verified, with the command and what was missing. It is not covered by another one.

@@ -1,3 +1,4 @@
+import { usePathname } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform, useWindowDimensions, View } from 'react-native';
@@ -15,6 +16,7 @@ import { Button, IconButton } from '@/components/ui/button';
 import { Fade } from '@/components/ui/fade';
 import { Appear, TravelDot } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
+import { useShortcut } from '@/hooks/use-shortcut';
 import { latestReplyOf } from '@/lib/chat/changes';
 import { useAuth } from '@/providers/auth-provider';
 import { useCall } from '@/providers/call-provider';
@@ -62,6 +64,9 @@ export default function ChatScreen() {
   const replyStatus = latestReply?.status ?? null;
   const replyId = latestReply?.id;
   const announcement = replyStatus && ANNOUNCEMENTS[replyStatus];
+  // The chat stays there while another screen shows.
+  const isShown = usePathname() === '/chat';
+  useShortcut('pause', () => session.pause(), isShown && replyStatus === 'working');
 
   useEffect(() => {
     if (announcement) {
