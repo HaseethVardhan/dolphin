@@ -64,10 +64,6 @@
       "model": "ReportedReply",
       "namespace": "public"
     },
-    "service_settings": {
-      "model": "ServiceSetting",
-      "namespace": "public"
-    },
     "subtasks": {
       "model": "Subtask",
       "namespace": "public"
@@ -1941,50 +1937,6 @@
               "table": "reported_replies"
             }
           },
-          "ServiceSetting": {
-            "fields": {
-              "id": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
-              "updatedAt": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "kind": "scalar",
-                  "typeParams": {
-                    "precision": 3
-                  }
-                }
-              },
-              "value": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              }
-            },
-            "relations": {},
-            "storage": {
-              "fields": {
-                "id": {
-                  "column": "id"
-                },
-                "updatedAt": {
-                  "column": "updated_at"
-                },
-                "value": {
-                  "column": "value"
-                }
-              },
-              "namespaceId": "public",
-              "table": "service_settings"
-            }
-          },
           "Subtask": {
             "fields": {
               "brief": {
@@ -2460,11 +2412,6 @@
               "kind": "rls",
               "namespaceId": "public",
               "tableName": "reported_replies"
-            },
-            "service_settings": {
-              "kind": "rls",
-              "namespaceId": "public",
-              "tableName": "service_settings"
             },
             "subtasks": {
               "kind": "rls",
@@ -3960,40 +3907,6 @@
               },
               "uniques": []
             },
-            "service_settings": {
-              "columns": {
-                "id": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": false
-                },
-                "updated_at": {
-                  "codecId": "pg/timestamptz-date@1",
-                  "dataType": "pg/timestamptz",
-                  "default": {
-                    "expression": "now()",
-                    "kind": "function"
-                  },
-                  "nullable": false,
-                  "typeParams": {
-                    "precision": 3
-                  }
-                },
-                "value": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": false
-                }
-              },
-              "foreignKeys": [],
-              "indexes": [],
-              "primaryKey": {
-                "columns": [
-                  "id"
-                ]
-              },
-              "uniques": []
-            },
             "subtasks": {
               "checks": [
                 {
@@ -4229,17 +4142,7 @@
                 }
               },
               "foreignKeys": [],
-              "indexes": [
-                {
-                  "columns": [
-                    "day",
-                    "kind"
-                  ],
-                  "name": "usage_day_kind_idx_6fa40857",
-                  "prefix": "usage_day_kind_idx",
-                  "unique": false
-                }
-              ],
+              "indexes": [],
               "primaryKey": {
                 "columns": [
                   "user_id",
@@ -4442,7 +4345,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "38873f71fd82a8fd4d760dff1cab563a0c82733bd2996c8c803acad410d257d9"
+    "storageHash": "669e9dcf31a3ef5906338b6dfcbcbafde0fb896d94896476e377834bdae6ca98"
   },
   "execution": {
     "executionHash": "20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b",

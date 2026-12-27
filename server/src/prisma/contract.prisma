@@ -439,18 +439,7 @@ model Usage {
   updatedAt DateTime            @default(now()) @map("updated_at")
 
   @@id([userId, day, kind])
-  @@index([day, kind])
   @@map("usage")
-  @@rls
-}
-
-/// What an operator can change while the servers run, such as a pause. See `UsageService`.
-model ServiceSetting {
-  id        String   @id
-  value     String
-  updatedAt DateTime @default(now()) @map("updated_at")
-
-  @@map("service_settings")
   @@rls
 }
 

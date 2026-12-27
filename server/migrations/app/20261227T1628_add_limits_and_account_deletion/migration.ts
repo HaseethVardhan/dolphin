@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/38873f71fd82a8fd4d760dff1cab563a0c82733bd2996c8c803acad410d257d9/contract';
-import endContract from '../../snapshots/38873f71fd82a8fd4d760dff1cab563a0c82733bd2996c8c803acad410d257d9/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/669e9dcf31a3ef5906338b6dfcbcbafde0fb896d94896476e377834bdae6ca98/contract';
+import endContract from '../../snapshots/669e9dcf31a3ef5906338b6dfcbcbafde0fb896d94896476e377834bdae6ca98/contract.json' with { type: 'json' };
 import type { Contract as Start } from '../../snapshots/6b18e833ee7ca52aa052656d59bdf2f1297387ff6e3920482aa70e05e5d3d2e3/contract';
 import startContract from '../../snapshots/6b18e833ee7ca52aa052656d59bdf2f1297387ff6e3920482aa70e05e5d3d2e3/contract.json' with { type: 'json' };
 import {
@@ -72,20 +72,6 @@ export default class M extends Migration<Start, End> {
           col('user_id', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
         ],
         constraints: [primaryKey(['reply_id'])],
-      }),
-      this.createTable({
-        schema: 'public',
-        table: 'service_settings',
-        columns: [
-          col('id', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('updated_at', 'timestamptz(3)', {
-            notNull: true,
-            default: fn(sql`now()`),
-            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
-          }),
-          col('value', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-        ],
-        constraints: [primaryKey(['id'])],
       }),
       this.createTable({
         schema: 'public',
@@ -181,12 +167,6 @@ export default class M extends Migration<Start, End> {
         index: 'reported_replies_user_id_created_at_idx_b562028f',
         columns: ['user_id', 'created_at'],
       }),
-      this.createIndex({
-        schema: 'public',
-        table: 'usage',
-        index: 'usage_day_kind_idx_6fa40857',
-        columns: ['day', 'kind'],
-      }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'account_deletions' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'attachments' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'audit_log' }),
@@ -202,7 +182,6 @@ export default class M extends Migration<Start, End> {
       this.enableRowLevelSecurity({ schema: 'public', table: 'push_tokens' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'reminders' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'reported_replies' }),
-      this.enableRowLevelSecurity({ schema: 'public', table: 'service_settings' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'subtasks' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'usage' }),
       this.enableRowLevelSecurity({ schema: 'public', table: 'user_profiles' }),

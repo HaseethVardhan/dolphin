@@ -98,55 +98,6 @@
     ]
   },
   {
-    "id": "table.service_settings",
-    "label": "Create table \"service_settings\"",
-    "summary": "Creates table \"service_settings\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "table",
-        "name": "service_settings"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure table \"service_settings\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"service_settings\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "table \"service_settings\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create table \"service_settings\"",
-        "sql": "CREATE TABLE \"public\".\"service_settings\" (\n  \"id\" text NOT NULL,\n  \"updated_at\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"value\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify table \"service_settings\" exists",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
-        "params": [
-          "\"public\".\"service_settings\"",
-          "r",
-          "p"
-        ],
-        "expectation": {
-          "expects": "present",
-          "object": "table \"service_settings\""
-        }
-      }
-    ]
-  },
-  {
     "id": "table.usage",
     "label": "Create table \"usage\"",
     "summary": "Creates table \"usage\"",
@@ -843,55 +794,6 @@
     ]
   },
   {
-    "id": "index.usage.usage_day_kind_idx_6fa40857",
-    "label": "Create index \"usage_day_kind_idx_6fa40857\" on \"usage\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "usage_day_kind_idx_6fa40857",
-        "table": "usage"
-      }
-    },
-    "precheck": [
-      {
-        "description": "ensure index \"usage_day_kind_idx_6fa40857\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"usage_day_kind_idx_6fa40857\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"usage_day_kind_idx_6fa40857\""
-        }
-      }
-    ],
-    "execute": [
-      {
-        "description": "create index \"usage_day_kind_idx_6fa40857\"",
-        "sql": "CREATE INDEX \"usage_day_kind_idx_6fa40857\" ON \"public\".\"usage\" (\"day\", \"kind\")",
-        "params": []
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify index \"usage_day_kind_idx_6fa40857\" exists on \"usage\" with the planned definition",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
-        "params": [
-          "\"public\".\"usage_day_kind_idx_6fa40857\"",
-          "i",
-          "I",
-          "\"public\".\"usage\"",
-          "btree",
-          "[\"day\",\"kind\"]",
-          "[0,0]"
-        ]
-      }
-    ]
-  },
-  {
     "id": "rowLevelSecurity.public.account_deletions",
     "label": "Enable row-level security on \"account_deletions\"",
     "operationClass": "additive",
@@ -1472,45 +1374,6 @@
         "params": [
           "public",
           "reported_replies"
-        ]
-      }
-    ]
-  },
-  {
-    "id": "rowLevelSecurity.public.service_settings",
-    "label": "Enable row-level security on \"service_settings\"",
-    "operationClass": "additive",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "rowLevelSecurity",
-        "name": "service_settings"
-      }
-    },
-    "precheck": [
-      {
-        "description": "check RLS is not already enabled on \"service_settings\"",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
-        "params": [
-          "public",
-          "service_settings"
-        ]
-      }
-    ],
-    "execute": [
-      {
-        "description": "enable row-level security on \"service_settings\"",
-        "sql": "ALTER TABLE \"public\".\"service_settings\" ENABLE ROW LEVEL SECURITY"
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify row-level security is enabled on \"service_settings\"",
-        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
-        "params": [
-          "public",
-          "service_settings"
         ]
       }
     ]

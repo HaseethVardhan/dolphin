@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'38873f71fd82a8fd4d760dff1cab563a0c82733bd2996c8c803acad410d257d9'>;
+  StorageHashBase<'669e9dcf31a3ef5906338b6dfcbcbafde0fb896d94896476e377834bdae6ca98'>;
 export type ExecutionHash =
   ExecutionHashBase<'20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b'>;
 export type ProfileHash =
@@ -619,12 +619,6 @@ export namespace Models {
     userId: FieldOutputTypes['public']['ReportedReply']['userId'];
     readonly [RelationKeys]?: never;
   };
-  export type public_ServiceSetting = {
-    id: FieldOutputTypes['public']['ServiceSetting']['id'];
-    updatedAt: FieldOutputTypes['public']['ServiceSetting']['updatedAt'];
-    value: FieldOutputTypes['public']['ServiceSetting']['value'];
-    readonly [RelationKeys]?: never;
-  };
   export type public_Subtask = {
     brief: FieldOutputTypes['public']['Subtask']['brief'];
     createdAt: FieldOutputTypes['public']['Subtask']['createdAt'];
@@ -684,7 +678,6 @@ export declare const models: {
     PushToken: Models.public_PushToken;
     Reminder: Models.public_Reminder;
     ReportedReply: Models.public_ReportedReply;
-    ServiceSetting: Models.public_ServiceSetting;
     Subtask: Models.public_Subtask;
     Usage: Models.public_Usage;
     UserProfile: Models.public_UserProfile;
@@ -1915,34 +1908,6 @@ type ContractBase = Omit<
               ];
               foreignKeys: readonly [];
             };
-            readonly service_settings: {
-              columns: {
-                readonly id: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly updated_at: {
-                  readonly dataType: 'pg/timestamptz';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly nullable: false;
-                  readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
-                  readonly typeParams: { readonly precision: 3 };
-                  readonly many: false;
-                };
-                readonly value: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-              };
-              primaryKey: { readonly columns: readonly ['id'] };
-              uniques: readonly [];
-              indexes: readonly [];
-              foreignKeys: readonly [];
-            };
             readonly subtasks: {
               columns: {
                 readonly brief: {
@@ -2144,14 +2109,7 @@ type ContractBase = Omit<
               };
               primaryKey: { readonly columns: readonly ['user_id', 'day', 'kind'] };
               uniques: readonly [];
-              indexes: readonly [
-                {
-                  readonly name: 'usage_day_kind_idx_6fa40857';
-                  readonly prefix: 'usage_day_kind_idx';
-                  readonly columns: readonly ['day', 'kind'];
-                  readonly unique: false;
-                },
-              ];
+              indexes: readonly [];
               foreignKeys: readonly [];
             };
             readonly user_profiles: {
@@ -2345,10 +2303,6 @@ type ContractBase = Omit<
     readonly reported_replies: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'ReportedReply';
-    };
-    readonly service_settings: {
-      readonly namespace: 'public' & NamespaceId;
-      readonly model: 'ServiceSetting';
     };
     readonly subtasks: { readonly namespace: 'public' & NamespaceId; readonly model: 'Subtask' };
     readonly usage: { readonly namespace: 'public' & NamespaceId; readonly model: 'Usage' };
@@ -3330,36 +3284,6 @@ type ContractBase = Omit<
                 readonly reason: { readonly column: 'reason' };
                 readonly replyId: { readonly column: 'reply_id' };
                 readonly userId: { readonly column: 'user_id' };
-              };
-            };
-          };
-          readonly ServiceSetting: {
-            readonly fields: {
-              readonly id: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
-              readonly updatedAt: {
-                readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'scalar';
-                  readonly codecId: 'pg/timestamptz-date@1';
-                  readonly typeParams: { readonly precision: 3 };
-                };
-              };
-              readonly value: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
-            };
-            readonly relations: Record<string, never>;
-            readonly storage: {
-              readonly table: 'service_settings';
-              readonly namespaceId: 'public';
-              readonly fields: {
-                readonly id: { readonly column: 'id' };
-                readonly updatedAt: { readonly column: 'updated_at' };
-                readonly value: { readonly column: 'value' };
               };
             };
           };
