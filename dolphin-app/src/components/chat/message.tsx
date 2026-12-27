@@ -19,6 +19,7 @@ import type { ChatSession } from '@/lib/chat/session';
 import type { AssistantMessage, UserMessage } from '@/lib/chat/types';
 import { toPlainText } from '@/lib/markdown/plain-text';
 import { HAS_TOUCH } from '@/lib/touch';
+import { useIsOnCall } from '@/providers/call-provider';
 
 interface UserMessageViewProps {
   message: UserMessage;
@@ -84,6 +85,7 @@ export function AssistantMessageView({
   session,
 }: AssistantMessageViewProps) {
   const { status, text, failure } = message;
+  const isInCall = useIsOnCall();
   const [isPicked, setIsPicked] = useState(false);
   const [isStepsOpen, setIsStepsOpen] = useState(false);
   const steps = message.steps.map(toAgentStep);
@@ -108,6 +110,7 @@ export function AssistantMessageView({
       message={message}
       isConnectionLost={isConnectionLost}
       onDecide={(approvalId, decision) => session.decide(message.id, approvalId, decision)}
+      isInCall={isInCall}
       tray={tray}>
       <Reveal>{isStepsOpen ? <StepList steps={steps} /> : null}</Reveal>
       {status === 'paused' || (status === 'stopped' && !isLeft) ? (

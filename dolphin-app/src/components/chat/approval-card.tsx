@@ -5,7 +5,9 @@ import { FadeIn } from '@/components/chat/fade-in';
 import { AppTile } from '@/components/connections/app-tile';
 import { Button, TextLink } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
+import type { IconName } from '@/components/ui/icon-paths';
 import { Appear } from '@/components/ui/motion';
+import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 import { approvalLabelsOf } from '@/lib/chat/labels';
 import type { Approval, ApprovalCard as Card, Decision } from '@/lib/chat/types';
@@ -18,10 +20,12 @@ interface ApprovalsProps {
   approvals: Approval[];
   /** Without it, they are only to be read. */
   onDecide?: (approvalId: string, decision: Decision) => void;
+  /** The question stands in the call at the top, and is not asked twice on one screen. */
+  isInCall?: boolean;
 }
 
 /** What Dolphin has asked in one place of a reply: one question at a time, and a line for each that is over. */
-export function Approvals({ approvals, onDecide }: ApprovalsProps) {
+export function Approvals({ approvals, onDecide, isInCall = false }: ApprovalsProps) {
   const pending = approvals.filter(({ status, card }) => status === 'pending' && card !== null);
   const [next] = pending;
   const decided = approvals.filter(({ status }) => status !== 'pending');
@@ -33,9 +37,14 @@ export function Approvals({ approvals, onDecide }: ApprovalsProps) {
           <Receipt approval={approval} isHeld={pending.length > 0 && approval.outcome === 'running'} />
         </FadeIn>
       ))}
-      {next?.card && onDecide ? (
+      {next?.card && isInCall ? (
+        <FadeIn key={`call ${next.id}`}>
+          <Line icon="clock" tone="text-control" what={next.card.title} answer="Waiting in your call" />
+        </FadeIn>
+      ) : null}
+      {next?.card && onDecide && !isInCall ? (
         <Appear key={next.id}>
-          <Question
+          <QuestionCard
             approval={next}
             card={next.card}
             more={pending.length - 1}
@@ -47,7 +56,7 @@ export function Approvals({ approvals, onDecide }: ApprovalsProps) {
   );
 }
 
-interface QuestionProps {
+export interface QuestionProps {
   approval: Approval;
   card: Card;
   /** How many wait behind it. */
@@ -55,15 +64,28 @@ interface QuestionProps {
   onDecide: (decision: Decision) => void;
 }
 
-function Question({ approval: { app, scope }, card, more, onDecide }: QuestionProps) {
-  const { title, details, text, hint, isWarning } = card;
+function QuestionCard({ onDecide, ...question }: QuestionProps) {
+  const { app, scope } = question.approval;
 
   return (
     <View
-      aria-label={title}
+      aria-label={question.card.title}
       role="group"
       className="gap-4 rounded-[20px] border border-border bg-card p-4"
       style={{ borderCurve: 'continuous' }}>
+      <Question {...question} />
+      <Hint card={question.card} />
+      <Answer appName={app.name} scope={scope} onDecide={onDecide} />
+    </View>
+  );
+}
+
+/** What it is about, without the hint and the buttons. `isWhole` does not fold a long text, for where it can be scrolled. */
+export function Question({ approval: { app }, card, more, isWhole = false }: Omit<QuestionProps, 'onDecide'> & { isWhole?: boolean }) {
+  const { title, details, text } = card;
+
+  return (
+    <>
       <View className="flex-row items-center gap-3">
         <AppTile app={app.id} />
         <View className="min-w-0 flex-1">
@@ -94,23 +116,27 @@ function Question({ approval: { app, scope }, card, more, onDecide }: QuestionPr
           ))}
         </View>
       ) : null}
-      {text ? <Writing key={text} text={text} /> : null}
-      {hint ? (
-        <View className="flex-row gap-2">
-          {isWarning ? <Icon name="alert" size={14} className="mt-[3px] text-warning" /> : null}
-          <Text variant="note" tone={isWarning ? 'warning' : 'muted'} className="flex-1 web:wrap-anywhere">
-            {hint}
-          </Text>
-        </View>
-      ) : null}
-      <Answer appName={app.name} scope={scope} onDecide={onDecide} />
+      {text ? <Writing key={text} text={text} isWhole={isWhole} /> : null}
+    </>
+  );
+}
+
+/** Right above the buttons, because it can be a warning that has to be seen before they are used. */
+export function Hint({ card: { hint, isWarning } }: { card: Card }) {
+  if (!hint) return null;
+  return (
+    <View className="flex-row gap-2">
+      {isWarning ? <Icon name="alert" size={14} className="mt-[3px] text-warning" /> : null}
+      <Text variant="note" tone={isWarning ? 'warning' : 'muted'} className="flex-1 web:wrap-anywhere">
+        {hint}
+      </Text>
     </View>
   );
 }
 
 /** All of what will be written. Nothing is approved that could not be read here. */
-function Writing({ text }: { text: string }) {
-  const isLong = text.length > FOLDED_LENGTH || text.split('\n').length > FOLDED_LINES;
+function Writing({ text, isWhole }: { text: string; isWhole: boolean }) {
+  const isLong = !isWhole && (text.length > FOLDED_LENGTH || text.split('\n').length > FOLDED_LINES);
   const [isOpen, setIsOpen] = useState(!isLong);
 
   return (
@@ -135,11 +161,14 @@ interface AnswerProps {
   appName: string;
   scope: string | null;
   onDecide: (decision: Decision) => void;
+  /** Where it stands is narrow, however wide the screen is. */
+  isNarrow?: boolean;
 }
 
 /** "Always" is asked once more, because it is about everything of its kind from now on. */
-function Answer({ appName, scope, onDecide }: AnswerProps) {
+export function Answer({ appName, scope, onDecide, isNarrow = false }: AnswerProps) {
   const [isAsking, setIsAsking] = useState(false);
+  const half = cn('flex-1', !isNarrow && 'sm:flex-none');
 
   if (isAsking && scope) {
     return (
@@ -149,11 +178,11 @@ function Answer({ appName, scope, onDecide }: AnswerProps) {
             {`${scope} without asking from now on? You can change this under Connections, in ${appName}.`}
           </Text>
           <View className="flex-row gap-2">
-            <View className="flex-1 sm:flex-none">
+            <View className={half}>
               <Button title="Always approve" variant="primary" onPress={() => onDecide('always')} />
             </View>
             {/* It comes to where the other button was, so a double click allows nothing. */}
-            <View className="flex-1 sm:flex-none">
+            <View className={half}>
               <Button title="Back" onPress={() => setIsAsking(false)} />
             </View>
           </View>
@@ -163,15 +192,15 @@ function Answer({ appName, scope, onDecide }: AnswerProps) {
   }
 
   return (
-    <View className="gap-2 sm:flex-row sm:items-center">
+    <View className={cn('gap-2', !isNarrow && 'sm:flex-row sm:items-center')}>
       <Button title="Approve now" variant="primary" onPress={() => onDecide('approve')} />
-      <View className="flex-row gap-2 sm:flex-1">
+      <View className={cn('flex-row gap-2', !isNarrow && 'sm:flex-1')}>
         {scope ? (
-          <View className="flex-1 sm:flex-none">
+          <View className={half}>
             <Button title="Always approve" onPress={() => setIsAsking(true)} />
           </View>
         ) : null}
-        <View className="flex-1 sm:ml-auto sm:flex-none">
+        <View className={cn(half, !isNarrow && 'sm:ml-auto')}>
           <Button title="Decline" variant="ghost" onPress={() => onDecide('decline')} />
         </View>
       </View>
@@ -192,21 +221,35 @@ function Receipt({ approval, isHeld }: ReceiptProps) {
   const isBad = outcome === 'failed';
 
   return (
+    <Line
+      icon={isBad ? 'alert' : isHeld ? 'clock' : status === 'approved' ? 'check' : 'minus'}
+      tone={isBad ? 'text-warning' : status === 'approved' && !isHeld ? 'text-success' : 'text-control'}
+      what={what}
+      answer={answer && isHeld ? `${answer}, up next` : answer}
+    />
+  );
+}
+
+interface LineProps {
+  icon: IconName;
+  tone: string;
+  what: string;
+  answer: string | null;
+}
+
+function Line({ icon, tone, what, answer }: LineProps) {
+  return (
     <View
       accessible
       aria-label={answer ? `${what}. ${answer}` : what}
       className="min-h-8 flex-row items-center gap-1.5 pl-1.5">
-      <Icon
-        name={isBad ? 'alert' : isHeld ? 'clock' : status === 'approved' ? 'check' : 'minus'}
-        size={14}
-        className={isBad ? 'text-warning' : status === 'approved' && !isHeld ? 'text-success' : 'text-control'}
-      />
+      <Icon name={icon} size={14} className={tone} />
       <Text variant="small" tone="soft" numberOfLines={1} className="shrink">
         {what}
       </Text>
       {answer ? (
         <Text variant="small" tone="soft" className="shrink-0">
-          {`·  ${answer}${isHeld ? ', up next' : ''}`}
+          {`·  ${answer}`}
         </Text>
       ) : null}
     </View>

@@ -7,6 +7,7 @@ import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
 
 import type { ChatApi } from '@/lib/chat/api';
 import { ChatError, noSessionError } from '@/lib/chat/errors';
+import { approvalIn, askingReplyOf } from '@/lib/chat/changes';
 import { ChatSession } from '@/lib/chat/session';
 import type { Approval, AssistantMessage, ChatMessage, ReplyEvent } from '@/lib/chat/types';
 
@@ -610,6 +611,16 @@ describe('ChatSession', () => {
       assert.equal(notice?.title, 'Your answer did not get through');
       assert.deepEqual(statuses(lastReply(messages)), ['pending']);
       session.close();
+    });
+
+    it('is found during a call, also when the call or something else stands after it', () => {
+      const messages = [question('q'), waiting(asked('a', { status: 'declined', card: null }), asked('b')), question('call'), reply('later')];
+      assert.equal(askingReplyOf(messages)?.id, 'r');
+      assert.equal(approvalIn(messages, 'b')?.status, 'pending');
+      assert.equal(approvalIn(messages, 'nothing'), null);
+      assert.equal(askingReplyOf([question('q'), waiting(asked('a', { status: 'expired', card: null }))]), null);
+      // The same as long as nothing changes, so that nobody draws it again.
+      assert.equal(askingReplyOf(messages), askingReplyOf(messages));
     });
 
     it('is over when the user writes something else', TEST, async () => {

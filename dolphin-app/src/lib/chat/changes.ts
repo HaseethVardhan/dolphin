@@ -46,6 +46,22 @@ export function pendingApprovals({ approvals = [] }: Pick<AssistantMessage, 'app
   return approvals.filter(({ status }) => status === 'pending');
 }
 
+/** The reply that waits for the user. During a call it can stand further up than the latest message. */
+export function askingReplyOf(messages: ChatMessage[]): AssistantMessage | null {
+  const asking = messages.findLast(
+    (message) => message.role === 'assistant' && message.status === 'waiting' && pendingApprovals(message).length > 0,
+  );
+  return asking?.role === 'assistant' ? asking : null;
+}
+
+export function approvalIn(messages: ChatMessage[], approvalId: string): Approval | null {
+  for (const message of messages) {
+    const found = message.role === 'assistant' && message.approvals?.find(({ id }) => id === approvalId);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** Dolphin goes on once nothing is left to decide. "Always" also answers what else of the same kind is asked. */
 function decide(reply: AssistantMessage, approvalId: string, decision: Decision): AssistantMessage {
   const asked = reply.approvals?.find(({ id }) => id === approvalId);

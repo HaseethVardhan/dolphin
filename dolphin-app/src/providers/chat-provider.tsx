@@ -2,10 +2,10 @@ import { createContext, type ReactNode, useContext, useSyncExternalStore } from 
 
 import type { Mood } from '@/components/dolphin/swim';
 import { useChatSession } from '@/hooks/use-chat-session';
-import { latestReplyOf, pendingApprovals } from '@/lib/chat/changes';
+import { approvalIn, askingReplyOf, latestReplyOf, pendingApprovals } from '@/lib/chat/changes';
 import { activityOf, workLabelOf } from '@/lib/chat/labels';
 import type { ChatSession, ChatState } from '@/lib/chat/session';
-import type { ReplyStatus } from '@/lib/chat/types';
+import type { Approval, AssistantMessage, Decision, ReplyStatus } from '@/lib/chat/types';
 
 const ChatContext = createContext<ChatSession | null>(null);
 
@@ -29,6 +29,24 @@ export function useChat(): ChatState & { session: ChatSession } {
 /** Asks the server for the newest messages. */
 export function useRefreshChat(): () => void {
   return useSession().open;
+}
+
+/** What Dolphin has asked the user and they have not answered, for whoever shows it outside the chat. */
+export function useAskingReply(): AssistantMessage | null {
+  const session = useSession();
+  const getReply = () => askingReplyOf(session.getState().messages);
+  return useSyncExternalStore(session.subscribe, getReply, getReply);
+}
+
+/** One of them as it is now, also once it is answered. */
+export function useApproval(id: string | null): Approval | null {
+  const session = useSession();
+  const getApproval = () => (id === null ? null : approvalIn(session.getState().messages, id));
+  return useSyncExternalStore(session.subscribe, getApproval, getApproval);
+}
+
+export function useDecide(): (replyId: string, approvalId: string, decision: Decision) => void {
+  return useSession().decide;
 }
 
 /** Changes far less often than the chat, which changes with every few words. */

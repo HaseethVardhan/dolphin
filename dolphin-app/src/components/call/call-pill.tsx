@@ -2,6 +2,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { type ReactNode, useCallback, useEffect } from 'react';
 import { AccessibilityInfo, useWindowDimensions, View } from 'react-native';
 
+import { CallApproval } from '@/components/call/call-approval';
 import { useCallClock } from '@/components/call/call-clock';
 import { VoiceChips } from '@/components/call/voice-picker';
 import { VoiceBars } from '@/components/call/voice-bars';
@@ -16,23 +17,27 @@ import { useCall } from '@/providers/call-provider';
 
 const KEEP_AWAKE = 'call';
 const CARD_WIDTH = 316;
+/** A mail has to be read before it is approved. */
+const APPROVAL_WIDTH = 368;
 const ASKING = {
   title: 'Talk with Dolphin',
   text: 'Your voice goes to Dolphin and to Sarvam AI, which turns it into words. Dolphin remembers what you talked about, but keeps no recording.',
 };
 
 /** What the label under Dolphin becomes, or null while there is nothing about a call. */
-export function callPillId({ state, isAsking, isTuning }: ReturnType<typeof useCall>): string | null {
+export function callPillId({ state, isAsking, isTuning, card }: ReturnType<typeof useCall>): string | null {
   if (isAsking) return 'asking';
   if (!state) return null;
   if (state.problem) return 'problem';
   if (state.phase === 'ended') return 'ended';
-  return isTuning ? 'tuning' : 'call';
+  if (isTuning) return 'tuning';
+  // All of them are one, so that the controls above stay where they are.
+  return card ? 'card' : 'call';
 }
 
 /** Everything there is to see of a call. The rest of the screen stays as it is, so the user can go on typing. */
 export function CallPill() {
-  const { state, isAsking, isTuning, session, agree, dismiss } = useCall();
+  const { state, isAsking, isTuning, session, agree, dismiss, card } = useCall();
   const { width } = useWindowDimensions();
   const isOn = state !== null && state.phase !== 'ended';
   const news = isAsking
@@ -69,6 +74,14 @@ export function CallPill() {
     return (
       <View className="h-[34px] justify-center px-4">
         <Text variant="status">Call ended</Text>
+      </View>
+    );
+  }
+  if (card && !isTuning) {
+    return (
+      <View style={{ width: Math.min(APPROVAL_WIDTH, width - 24) }}>
+        <Live state={state} />
+        <CallApproval card={card} />
       </View>
     );
   }

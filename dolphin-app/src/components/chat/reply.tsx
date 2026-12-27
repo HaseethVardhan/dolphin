@@ -19,6 +19,8 @@ interface ReplyProps {
   isConnectionLost?: boolean;
   surface?: 'background' | 'card';
   onDecide?: (approvalId: string, decision: Decision) => void;
+  /** What it asks stands in the call at the top. */
+  isInCall?: boolean;
   /** Stands beside the last bubble, or under it, once Dolphin is done. */
   tray?: ReactNode;
   /** Comes after everything, once Dolphin is done. */
@@ -26,7 +28,7 @@ interface ReplyProps {
 }
 
 /** What Dolphin says, bubble by bubble, and under it what it is doing. */
-export function Reply({ message, isConnectionLost = false, surface, onDecide, tray, children }: ReplyProps) {
+export function Reply({ message, isConnectionLost = false, surface, onDecide, isInCall, tray, children }: ReplyProps) {
   const { status, steps, text, approvals = [] } = message;
   const isWritten = status !== 'working';
   const [reader] = useState(() => new BubbleReader());
@@ -48,7 +50,7 @@ export function Reply({ message, isConnectionLost = false, surface, onDecide, tr
   // What was asked stands where it was asked: after what Dolphin had said by then, and before what came of it.
   const askedBetween = (from: number, to: number) => {
     const asked = approvals.filter(({ at }) => at > from && at <= to);
-    return asked.length > 0 ? [<Approvals key={asked[0].id} approvals={asked} onDecide={onDecide} />] : [];
+    return asked.length > 0 ? [<Approvals key={asked[0].id} approvals={asked} onDecide={onDecide} isInCall={isInCall} />] : [];
   };
   // One flat list, so that nothing comes in again when a bubble takes its place after it.
   const said = shown.flatMap(({ at, kind, text, isWhole }, index) => [

@@ -19,6 +19,7 @@ import { readPreference, setPreference, usePreference } from '@/lib/preferences'
 import { requireSupabaseClient } from '@/lib/supabase';
 import { createUuid } from '@/lib/uuid';
 import { useRefreshChat } from '@/providers/chat-provider';
+import { type CallCard, useCallCard } from '@/hooks/use-call-card';
 
 interface Call {
   session: CallSession;
@@ -31,6 +32,8 @@ interface Call {
   agree: () => void;
   /** Puts away the question, or what went wrong. */
   dismiss: () => void;
+  /** Something that Dolphin asks for during the call, or what came of it. */
+  card: CallCard | null;
 }
 
 const CallContext = createContext<Call | null>(null);
@@ -72,6 +75,15 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   // Signing out ends the call too.
   useEffect(() => () => session.hangUp(), [session]);
 
+  const card = useCallCard(useIsOn(session));
+  // A new question comes before picking a voice, and the user can go back to that.
+  const askedId = card?.is === 'asking' ? card.approval.id : null;
+  const [lastAskedId, setLastAskedId] = useState(askedId);
+  if (askedId !== lastAskedId) {
+    setLastAskedId(askedId);
+    if (askedId) setIsTuning(false);
+  }
+
   const start = useCallback(() => {
     setIsAsking(false);
     setIsTuning(false);
@@ -93,15 +105,34 @@ export function CallProvider({ userId, children }: { userId: string; children: R
         setIsAsking(false);
         session.dismiss();
       },
+      card,
     }),
-    [hasAgreed, isAsking, isTuning, session, start],
+    [card, hasAgreed, isAsking, isTuning, session, start],
   );
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>;
 }
 
-export function useCall(): Call & { state: CallState | null } {
+function useIsOn(session: CallSession): boolean {
+  const getIsOn = () => {
+    const state = session.getState();
+    return state !== null && state.phase !== 'ended';
+  };
+  return useSyncExternalStore(session.subscribe, getIsOn, getIsOn);
+}
+
+/** Changes far less often than the call, which changes with every turn. */
+export function useIsOnCall(): boolean {
+  return useIsOn(useCallContext().session);
+}
+
+function useCallContext(): Call {
   const call = useContext(CallContext);
   if (!call) throw new Error('A call must be used within a CallProvider.');
+  return call;
+}
+
+export function useCall(): Call & { state: CallState | null } {
+  const call = useCallContext();
   const { subscribe, getState } = call.session;
   return { ...call, state: useSyncExternalStore(subscribe, getState, getState) };
 }

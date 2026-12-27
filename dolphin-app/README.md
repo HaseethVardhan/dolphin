@@ -128,6 +128,7 @@ pill with the time, Voice, Mute and End, on every screen, and the user goes on t
 - `src/lib/call/session.ts` is the call without any React: it opens the microphone, connects, and calls again
   when the line breaks. Who may speak is decided on the server.
 - `call-pill.tsx` is all there is to see of a call, and `morph.tsx` lets the label flow from one size to the next.
+- **What Dolphin wants to do in an app opens in the same label** (`call-approval.tsx`), under the controls of the call, and shrinks to what came of it. `use-call-card.ts` takes it from the chat, so it is one question that can be answered in either place. While the call goes on, the chat has only a line for it. A warning stands above the buttons and never scrolls away.
 - Dolphin has the voice of Ishita until the user picks another of the six, and how fast it speaks, in Settings or with the Voice button during a call.
   `src/lib/call/voices.ts` has the list, and the server has the same ids in its own `voices.ts`. A new voice needs
   a sample in `assets/voices` too. The choice stays on the device.
