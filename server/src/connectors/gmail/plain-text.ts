@@ -1,14 +1,19 @@
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", zwnj: "", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”", ndash: "–", mdash: "—", hellip: "…", rupee: "₹" };
 
-/** What a mail says, without its markup. Nothing in it is loaded. */
+/** With what follows the name, because `<p.rao@example.com>` in a plain mail is no markup. */
+const MARKUP = /<(?:html|body|div|p|br|table|span|a|td)(?=[\s/>])[^<>]*>/i;
+
+/**
+ * What a mail says, without its markup. Nothing in it is loaded. Anyone can send one, so no pattern may look for
+ * an end that is not there again and again: a mail of a few hundred kilobytes would hold up the server for minutes.
+ */
 export function plainTextOf(mail: string): string {
-  const isHtml = /<(?:html|body|div|p|br|table|span|a|td)\b[^>]*>/i.test(mail);
-  const text = isHtml
+  const text = MARKUP.test(mail)
     ? mail
-        .replace(/<!--[\s\S]*?-->/g, "")
-        .replace(/<(style|script|head|title)\b[\s\S]*?<\/\1\s*>/gi, "")
-        .replace(/<br\b[^>]*>|<\/(?:p|div|tr|li|h[1-6]|table|blockquote)\s*>/gi, "\n")
-        .replace(/<[^>]*>/g, " ")
+        .replace(/<!--(?:-?>|[\s\S]*?(?:-->|$))/g, "")
+        .replace(/<(style|script|title)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+        .replace(/<br\b[^<>]*>|<\/(?:p|div|tr|li|h[1-6]|table|blockquote)\s*>/gi, "\n")
+        .replace(/<[^<>]*>/g, " ")
         .replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, decodeEntity)
     : mail;
   return text

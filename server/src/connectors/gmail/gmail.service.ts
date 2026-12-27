@@ -104,7 +104,7 @@ export class GmailService {
       send: (mail) =>
         use(async () => {
           const all = [...mail.to, ...(mail.cc ?? []), ...(mail.bcc ?? [])];
-          return sendOnce("send", [...all].sort().join(), async () => {
+          return sendOnce("send", whoIsIn(all), async () => {
             refuseStrangers(strangersAmong(all, known));
             await this.gmail.send(mailbox, mail);
             return all;
@@ -125,7 +125,7 @@ export class GmailService {
 
       forward: ({ messageId, to, note }) =>
         use(() =>
-          sendOnce("forward", [messageId, ...to].sort().join(), async () => {
+          sendOnce("forward", `${messageId},${whoIsIn(to)}`, async () => {
             refuseStrangers(strangersAmong(to, known));
             await this.gmail.forward(mailbox, messageId, to, note);
             return to;
@@ -247,6 +247,11 @@ function headOf({ messageId, threadId, from, subject, date }: Mail) {
 
 function toResult(mail: Mail) {
   return { ...headOf(mail), isUnread: mail.isUnread, starts: shorten(mail.text, FIRST_WORDS) };
+}
+
+/** The same for the same people, however the model writes and orders them this time. */
+function whoIsIn(addresses: string[]): string {
+  return [...new Set(addresses.map((address) => address.toLowerCase()))].sort().join();
 }
 
 function refuseStrangers(strangers: string[]): void {

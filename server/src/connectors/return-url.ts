@@ -16,7 +16,7 @@ export function isOurApp(url: string): boolean {
   if (!URL.canParse(url)) return false;
   const { protocol, origin, hostname } = new URL(url);
   if (protocol === "dolphin:") return true;
-  if (webAppUrl() && origin === new URL(webAppUrl()).origin) return true;
+  if (URL.canParse(webAppUrl()) && origin === new URL(webAppUrl()).origin) return true;
   if (!isDevelopment()) return false;
   return protocol === "exp:" || (/^https?:$/.test(protocol) && isNearby(hostname));
 }

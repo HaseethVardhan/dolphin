@@ -65,9 +65,13 @@ export class ConnectionService {
       throw new ConnectorError("not_allowed", `${CONNECTORS[id].name} is already connected.`);
     }
     const { ConnectionAttempt } = this.prisma.db.orm.public;
-    const past = await ConnectionAttempt.where({ userId }).where((a) => a.expiresAt.lt(new Date())).all();
+    const now = new Date();
+    const past = await ConnectionAttempt.where({ userId }).where((a) => a.expiresAt.lt(now)).all();
     this.discard(userId, past);
-    const open = await ConnectionAttempt.where({ userId }).aggregate((all) => ({ count: all.count() }));
+    // Those that are over can still be there, because nobody waits until they are removed.
+    const open = await ConnectionAttempt.where({ userId })
+      .where((a) => a.expiresAt.gte(now))
+      .aggregate((all) => ({ count: all.count() }));
     if (open.count >= MOST_ATTEMPTS) {
       throw new ConnectorError("busy", "That was tried many times just now. Wait a few minutes.");
     }
