@@ -6,9 +6,9 @@ import { AttachmentService } from "../../files/attachment.service.ts";
 import { PrismaService } from "../../prisma.service.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
 import {
-  assertDailyFileQuota,
   downloadableFileSchema,
-  saveDownloadedFile,
+  readDownloadedFile,
+  requireFilesLeft,
 } from "../drive-file-limit.ts";
 import { parseResponse } from "../workspace-helpers.ts";
 import { aboutKey, createWorkspaceRunner, idsOf, type WorkspaceReplyInfo } from "../workspace-runner.ts";
@@ -49,7 +49,7 @@ export class SheetsService {
 
     const exportFile = (tool: "GOOGLESHEETS_EXPORT_DRIVE_FILE" | "GOOGLESHEETS_EXPORT_SHEET_AS_PDF", input: Record<string, unknown>) =>
       use(async () => {
-        await assertDailyFileQuota(this.attachments, row.userId);
+        await requireFilesLeft(this.attachments, row.userId);
         const raw = await this.sheets.call(account, tool, input);
         const parsed = parseResponse("Google Sheets", exportFileSchema, raw);
         const fileId =
@@ -58,7 +58,7 @@ export class SheetsService {
             : typeof input.spreadsheet_id === "string"
               ? input.spreadsheet_id
               : undefined;
-        return saveDownloadedFile(this.attachments, row.userId, parsed.file, { signal: info.signal, fileId });
+        return readDownloadedFile(this.attachments, row.userId, parsed.file, { signal: info.signal, fileId });
       });
 
     return {

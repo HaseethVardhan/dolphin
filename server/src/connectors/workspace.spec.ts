@@ -12,6 +12,7 @@ import { allowAll } from "../testing/allow.ts";
 import { startChatApp } from "../testing/chat-app.ts";
 import { startComposio } from "../testing/composio-server.ts";
 import { replyWithText, replyWithToolCalls, type Respond } from "../testing/model-server.ts";
+import { dayOf } from "../usage/limits.ts";
 
 const APP = "http://localhost:8081/connections";
 const ADDRESS = "asha@gmail.com";
@@ -24,16 +25,12 @@ let userId: string;
 let token: string;
 let responses: Respond[];
 let asked: string[];
-let MOST_BYTES: number;
-let MOST_FILES_A_DAY: number;
 
 before(async () => {
   chat = await startChatApp((body, response) => {
     asked.push(body);
     (responses.shift() ?? replyWithText(["Done."]))(response);
   });
-  // It opens the database when it is loaded, so it has to wait until that is the one of the test.
-  ({ MOST_BYTES, MOST_FILES_A_DAY } = await import("../files/attachment.service.ts"));
   composio = await startComposio(ADDRESS);
   ({ app, url } = await chat.startServer());
 });
@@ -60,6 +57,7 @@ beforeEach(async () => {
 afterEach(() => {
   delete process.env.NODE_ENV;
   delete process.env.WEB_APP_URL;
+  delete process.env.FILES_PER_DAY;
 });
 
 async function ask(method: string, path: string, body?: object, as = token) {
@@ -216,60 +214,66 @@ describe("Google Drive, Docs, and Sheets tools in chat", () => {
   });
 });
 
-describe("downloaded/exported file limits (shared with attachments)", () => {
-  it("saves downloaded Drive files and exported Docs/Sheets into Attachment table", async () => {
+describe("files that Dolphin opens in Drive, Docs and Sheets", () => {
+  const kept = () => chat.db.orm.public.Attachment.where({ userId }).all();
+  const filesOfToday = async () => (await chat.db.orm.public.Usage.first({ userId, day: dayOf(), kind: "files" }))?.used ?? 0;
+
+  it("gives the model what is in them, and keeps none", async () => {
     await connect("google_drive");
     await connect("google_docs");
     await connect("google_sheets");
-
     composio.downloadName = "notes.txt";
-    composio.downloadMime = "text/plain";
-    composio.downloadBytes = Buffer.from("Important project notes");
+    composio.downloadBytes = Buffer.from("The rent is 24,000 rupees");
 
-    await say(
-      "Download and export files",
+    for (const step of [
       call("drive_download_file", { fileId: "file-1" }),
       call("drive_export_workspace_file", { fileId: "doc-1", mimeType: "text/plain" }),
       call("docs_export_document_as_pdf", { file_id: "doc-1" }),
       call("sheets_export_drive_file", { file_id: "sheet-1", mime_type: "text/csv" }),
       call("sheets_export_sheet_as_pdf", { spreadsheet_id: "sheet-1", sheet_id: 0 }),
-    );
-
-    const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
-    assert.equal(rows.length, 5);
-    assert.match(asked[1], /"status\\":\\"downloaded/);
-    assert.match(asked[1], /attachmentId/);
-  });
-
-  it("blocks files larger than the 20 MB attachment limit", async () => {
-    await connect("google_drive");
-    composio.downloadContentLength = MOST_BYTES + 1;
-
-    await say("Download huge file", call("drive_download_file", { fileId: "huge-1" }));
-    assert.match(asked.at(-1) ?? "", /20 MB/);
-    const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
-    assert.equal(rows.length, 0);
-  });
-
-  it("blocks further downloads when the user hits the 100 files/24h shared attachment limit", async () => {
-    await connect("google_drive");
-    // Seed 100 attachment records for today (simulating prior uploads + downloads).
-    const payload = new Uint8Array(Buffer.from("x"));
-    for (let i = 0; i < MOST_FILES_A_DAY; i++) {
-      await chat.db.orm.public.Attachment.create({
-        id: randomUUID(),
-        userId,
-        name: `seed-${i}.txt`,
-        kind: "text",
-        size: 1,
-        bytes: payload,
-      });
+    ]) {
+      await say("What is the rent?", step);
+      const result = JSON.stringify(JSON.parse(asked.at(-1) ?? "").messages.at(-1));
+      assert.match(result, /The rent is 24,000 rupees/);
+      assert.doesNotMatch(result, /attachmentId/);
     }
+    assert.deepEqual(await kept(), []);
+    assert.equal(await filesOfToday(), 5);
+  });
 
-    await say("Download one more file", call("drive_download_file", { fileId: "over-limit" }));
-    // Refused before even hitting Composio!
-    assert.equal(did("GOOGLEDRIVE_DOWNLOAD_FILE").length, 0);
-    assert.match(asked.at(-1) ?? "", /100 files per 24 hours/);
+  it("gives the model only the start of a long one, and says so", async () => {
+    await connect("google_drive");
+    composio.downloadBytes = Buffer.from(`${"word ".repeat(5_000)}THE END`);
+    await say("What does it say?", call("drive_download_file", { fileId: "file-1" }));
+    assert.match(asked.at(-1) ?? "", /only the start of it/);
+    assert.doesNotMatch(asked.at(-1) ?? "", /THE END/);
+  });
+
+  it("refuses one of more than 20 MB", async () => {
+    await connect("google_drive");
+    composio.downloadContentLength = 20 * 1024 * 1024 + 1;
+    await say("Open the huge file", call("drive_download_file", { fileId: "huge-1" }));
+    assert.match(asked.at(-1) ?? "", /20 MB/);
+    assert.equal(await filesOfToday(), 0);
+  });
+
+  it("opens no more than a day allows, also when the model asks for many at once", async () => {
+    await connect("google_drive");
+    process.env.FILES_PER_DAY = "2";
+    await say(
+      "Open all of them",
+      replyWithToolCalls(Array.from({ length: 5 }, (_, index): [string, unknown] => ["drive_download_file", { fileId: `file-${index}` }])),
+    );
+    assert.equal(await filesOfToday(), 2);
+    const results = JSON.stringify(JSON.parse(asked.at(-1) ?? "").messages.slice(-5));
+    assert.equal(results.match(/Hello from Google Drive/g)?.length, 2);
+    assert.equal(results.match(/as many files as one day allows/g)?.length, 3);
+
+    const before = did("GOOGLEDRIVE_DOWNLOAD_FILE").length;
+    await say("And one more", call("drive_download_file", { fileId: "file-9" }));
+    // Composio is not even asked.
+    assert.equal(did("GOOGLEDRIVE_DOWNLOAD_FILE").length, before);
+    assert.match(asked.at(-1) ?? "", /as many files as one day allows/);
   });
 
   it("handles null optional fields in export responses and refuses unsupported file types", async () => {
@@ -300,7 +304,7 @@ describe("downloaded/exported file limits (shared with attachments)", () => {
     composio.downloadMime = "application/octet-stream";
 
     await say("Export unsupported file", call("drive_export_workspace_file", { fileId: "doc-1", mimeType: "application/zip" }));
-    assert.match(asked.at(-1) ?? "", /cannot be saved or read/);
+    assert.match(asked.at(-1) ?? "", /cannot be read/);
     const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
     assert.equal(rows.length, 0);
   });

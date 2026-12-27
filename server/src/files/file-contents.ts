@@ -1,5 +1,8 @@
-/** What is in a file, in words, or why Dolphin cannot know it. */
-export type FileContents = { text: string } | { problem: string };
+/**
+ * What is in a file, in words, or why Dolphin cannot know it. A problem with a `day` is only one on that day: the user had
+ * no scanned pages left, and the file is opened again on the next.
+ */
+export type FileContents = { text: string } | { problem: string; day?: string };
 
 /** About as much as the model gets to see of one file. It is kept with the message, so it should not be more. */
 export const LONGEST_TEXT = 150_000;

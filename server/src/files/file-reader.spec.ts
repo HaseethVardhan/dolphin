@@ -1,14 +1,16 @@
+import "reflect-metadata";
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { deflateSync } from "node:zlib";
 
 import { strToU8, zipSync } from "fflate";
 
+import { endlessPdf, pdfThatSays } from "../testing/pdf.ts";
 import { type AttachedFile, describeFiles } from "./attached-file.ts";
 import { extract, type ReadableKind } from "./extract.ts";
 import { type FileKind, kindOf } from "./file-kind.ts";
-import { readFile } from "./read-file.ts";
+import { FileReader } from "./file-reader.ts";
 import { Room } from "./room.ts";
 
 const signal = new AbortController().signal;
@@ -16,55 +18,10 @@ const zip = (files: Record<string, string>) =>
   Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([name, text]) => [name, strToU8(text)]))));
 /** In this process, which is faster. */
 const read = (bytes: Buffer) => extract(kindOf(bytes) as ReadableKind, bytes);
+/** Nothing in here is counted. */
+const reader = new FileReader({} as never);
 /** As the server does it, in a process of its own. */
-const open = (bytes: Buffer, userId = "asha") => readFile(userId, kindOf(bytes) as FileKind, bytes, signal);
-
-/** A PDF of these objects. The first one is its catalog. */
-function pdf(objects: (string | Buffer)[]): Buffer {
-  const parts = [Buffer.from("%PDF-1.7\n")];
-  const places: number[] = [];
-  const add = (part: string | Buffer) => parts.push(Buffer.from(part));
-  objects.forEach((object, index) => {
-    places.push(parts.reduce((length, part) => length + part.length, 0));
-    add(`${index + 1} 0 obj\n`);
-    add(object);
-    add("\nendobj\n");
-  });
-  const end = parts.reduce((length, part) => length + part.length, 0);
-  const table = places.map((place) => `${String(place).padStart(10, "0")} 00000 n \n`).join("");
-  add(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${table}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${end}\n%%EOF`);
-  return Buffer.concat(parts);
-}
-
-const stream = (content: string, entries = "") => {
-  const packed = deflateSync(content);
-  return Buffer.concat([Buffer.from(`<< /Length ${packed.length} /Filter /FlateDecode ${entries} >>\nstream\n`), packed, Buffer.from("\nendstream")]);
-};
-
-/** One page that says `words`. */
-const pageOf = (words: string) =>
-  pdf([
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> >>",
-    stream(`BT /F 1 Tf (${words}) Tj ET`),
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ]);
-
-/** Each drawing draws the next one ten times, so this file of 2 KB would take days. */
-function endlessPdf(): Buffer {
-  const drawing = (next: number) => `/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /XObject << /X ${next} 0 R >> /Font << /F ${next} 0 R >> >>`;
-  const levels = Array.from({ length: 10 }, (_, level) => stream("/X Do ".repeat(10), drawing(level + 6)));
-  return pdf([
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /XObject << /X 5 0 R >> >> >>",
-    stream("/X Do"),
-    ...levels,
-    stream("BT /F 1 Tf (a) Tj ET", drawing(levels.length + 6)),
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ]);
-}
+const open = (bytes: Buffer, userId = "asha") => reader.read(userId, kindOf(bytes) as FileKind, async () => bytes, signal);
 
 const cells = (xml: string) =>
   zip({
@@ -92,7 +49,7 @@ describe("kindOf", () => {
   });
 });
 
-describe("readFile", () => {
+describe("extract", () => {
   it("reads the text of Word files, with their tables", async () => {
     const xml = `<w:document><w:body>
       <w:p><w:pPr><w:tabs><w:tab w:val="left"/></w:tabs></w:pPr><w:r><w:t>Deposit: ₹50,000 &amp; no more</w:t></w:r></w:p>
@@ -170,7 +127,7 @@ describe("readFile", () => {
     assert.deepEqual(await open(Buffer.from("\ufeffa\0b", "utf16le")), { text: "ab" });
     assert.deepEqual(await open(zip({ "word/document.xml": "<w:t>a&#0;b</w:t>" })), { text: "ab" });
     const cut = await open(Buffer.from(`a${"😀".repeat(100_000)}`));
-    assert.ok("text" in cut);
+    assert.ok(cut && "text" in cut);
     assert.doesNotMatch(cut.text, /\p{Surrogate}/u);
   });
 });
@@ -190,7 +147,7 @@ describe("a file that is opened in a process of its own", { timeout: 60_000 }, (
   }
 
   it("is read as before", async () => {
-    assert.deepEqual(await open(pageOf("Rent agreement for two years")), { text: "[Page 1]\nRent agreement for two years" });
+    assert.deepEqual(await open(pdfThatSays("Rent agreement for two years")), { text: "[Page 1]\nRent agreement for two years" });
     assert.deepEqual(await open(cells(`<row r="1"><c r="A1" t="s"><v>0</v></c></row>`)), { text: "[Sheet: Kharcha & co]\nChai" });
     assert.deepEqual(await open(Buffer.from("%PDF-1.7 nothing")), { problem: "It is damaged and could not be opened." });
   });
@@ -219,7 +176,7 @@ describe("a file that is opened in a process of its own", { timeout: 60_000 }, (
 
   it("is left alone when the server stops, and not taken for one that cannot be read", async () => {
     const stopping = new AbortController();
-    const opening = readFile("asha", "pdf", endlessPdf(), stopping.signal);
+    const opening = reader.read("asha", "pdf", async () => endlessPdf(), stopping.signal);
     setTimeout(() => stopping.abort(), 300);
     await assert.rejects(opening, { name: "AbortError" });
   });

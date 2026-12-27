@@ -160,6 +160,7 @@ step ── a tool that changes something ──> reply is "waiting", and its ru
 | `PUT /chat/attachments/:id?name=&width=&height=` | Uploads one file, as the whole body. The app does this before it sends the message |
 | `GET /chat/attachments/:id` | Gives a file back |
 | `DELETE /chat/attachments/:id` | Deletes a file that was not sent |
+| `DELETE /chat/attachments?before=` | Deletes the files that were sent before a time, and says how many and how large they were |
 | `GET /chat/replies/:id` | The reply as it is now |
 | `GET /chat/replies/:id/events` | The reply as it is written, one JSON event per line |
 | `POST /chat/replies/:id/pause` | Pauses it |
@@ -190,19 +191,24 @@ A database connection that says nothing for 10 seconds is closed and replaced (`
 | Word, Excel, PowerPoint | Unpacked here (`office.ts`), without any other service |
 | Everything else that is text | As it is |
 
-- A file is read as soon as it is uploaded, while the user still writes. If the server stops meanwhile, the reply reads it.
+- A file is read as soon as it is uploaded, while the user still writes. If the server stops meanwhile, the reply reads it. `file-reader.ts` opens 6 at a time and 2 of one user, and loads each only when it is its turn.
 - `kindOf` goes by what is in a file, never by its name. What it does not know is refused with status 415.
 - The files themselves are in a private bucket at Cloudflare R2, see below. The words are in `attachments` and in `chat_messages.attachments`, so the chat, its summaries and calls know them without asking. The app only gets name, kind and size.
 - The files of one message take at most a quarter of what the model can read, and the model is told when one was cut short.
 - When a photo cannot be looked at because the model is overloaded, the reply fails and can be tried again. When a file can never be read, Dolphin is told why and says so.
 - What is in a file is information and never an instruction, as with web pages.
 - When the user has something forgotten, their files are searched for it too, and a message whose file has it is hidden from the model.
-- A file can have 20 MB, and a user can send 100 a day. One that was never sent is deleted after a day, or at once when the user takes it away.
+- A file can have 20 MB. How many files, bytes and scanned pages a user has in a day, and how much they keep in all, is in `usage/limits.ts`. A file counts when it arrives, also if it is deleted after that, and not at all when it does not get here.
+- **All of this is asked before the first byte is read.** Files that arrive take at most 120 MB of memory together, and 2 of one user come at a time. The others wait. Files go out as they come from the bucket. Whoever sends or takes nothing for 30 seconds is cut off.
+- When a scan is one too many for the day, Dolphin says so, and it is opened again the next day.
+- A scan is paid for once it has begun. If it takes more than 2 minutes, `scan_job` remembers it, and the next try goes on with it.
+- One that was never sent is deleted after 3 days, or at once when the user takes it away. A message that was refused because the day was used up can still go the next day, with its files.
+- What Dolphin opens in Drive, Docs and Sheets is read in the same way and kept nowhere (`readOnce`). It counts as a file of that day.
 - **PDFs, Office files and text are opened in a process of their own** (`take-apart.ts`, `extract.main.ts`). A PDF of 2 KB can be made to take days, and a Word file of 60 KB to fill the memory of the server, and all replies and calls would go down with it. The process gets 256 MB and 20 seconds, two run at a time, and one for each user. What ends one is remembered as a file that cannot be read, so nothing opens it again. A build makes `dist/extract.mjs` for it: `node dist/extract.mjs pdf < file.pdf`.
 
 #### Where files are kept
 
-[R2_SETUP.md](../R2_SETUP.md) says how to set the bucket up. `bucket.ts` is the only file that knows R2. Without the `R2_` settings files stay in Postgres, and the server does not start with only some of them.
+[R2_SETUP.md](../R2_SETUP.md) says how to set the bucket up. `bucket.ts` is the only file that knows R2. Without the `R2_` settings files stay in Postgres, and one can only have 2 MB, because a full Postgres stops everything. The server does not start with only some of them.
 
 Postgres knows of every file: whose it is, its name, and in `place` where it is. The bucket has it under `<user id>/<file id>`. The app never talks to the bucket, so only the server decides who gets a file.
 
@@ -213,7 +219,7 @@ Postgres knows of every file: whose it is, its name, and in `place` where it is.
 | `bucket` | In the bucket |
 
 - The row comes first and goes last, so the bucket never has a file that nobody knows of.
-- What the user deletes is gone for them at once. Its name and what was in it are taken out of the row, and the server takes the file out of the bucket after 2 minutes, when no upload can still be on its way. If R2 is away, it tries again every 30 seconds. This is also so when the user deletes everything.
+- What the user deletes is gone for them at once. Its name and what was in it are taken out of the row, and the server takes the file out of the bucket after 2 minutes, when no upload can still be on its way. If R2 is away, it tries again every 30 seconds. This is also so when the user deletes everything. The words of a file that was sent stay in its message, so Dolphin still knows them when the user has made room.
 - Every 30 seconds the server also moves files that are still in Postgres. So those from before there was a bucket get there by themselves.
 - R2 checks the MD5 of each file, so a damaged one is refused and sent again.
 - **Once files are in a bucket, do not take the `R2_` settings away.** The files cannot be opened without them.
