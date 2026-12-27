@@ -49,6 +49,19 @@ export function useNews(): { activity: string | null; status: ReplyStatus | null
   };
 }
 
+export type Past = 'loading' | 'unknown' | 'none' | 'some';
+
+/** Whether the user has ever said anything to Dolphin. It is unknown while the chat cannot be loaded. */
+export function usePast(): Past {
+  const session = useSession();
+  const getPast = () => {
+    const { isReady, loadError, messages } = session.getState();
+    if (isReady) return messages.length > 0 ? 'some' : 'none';
+    return loadError ? 'unknown' : 'loading';
+  };
+  return useSyncExternalStore(session.subscribe, getPast, getPast);
+}
+
 /** The id of the newest reply once it has ended, null without one, and undefined until the chat is loaded. */
 export function useLatestEnd(): string | null | undefined {
   const session = useSession();

@@ -17,8 +17,10 @@ Application screens and navigation are in `src/app`.
 | --- | --- | --- |
 | `/` | Landing page, for everyone | Opens the chat |
 | `/chat` | Chat, once signed in | Chat, once signed in |
-| `/tasks`, `/memory`, `/connections` | What each will do. None of them works yet | Same |
-| `/settings` | Account, light or dark, and whether Dolphin moves | Same |
+| `/tasks` | Reminders and scheduled tasks | Same |
+| `/memory` | What Dolphin remembers, to read and delete | Same |
+| `/connections` | Gmail, Calendar, Drive, Docs and Sheets, to connect and disconnect | Same |
+| `/settings` | Account, voice, light or dark, whether Dolphin moves, and deleting everything | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
@@ -89,6 +91,18 @@ A message can have up to 10 photos and files. Dolphin reads photos, PDFs, Word, 
   has the last word. Both know the same limits.
 - `pictures.ts` says where a picture in the chat is shown from: the device that sent it already has it.
 - The pickers work in Expo Go. **The apps need a new build for them**, because their permissions are in `app.json`.
+
+## The first minute
+
+`src/components/welcome` greets someone who has never said anything, before their first task: who Dolphin is, their
+name, a voice, and on phones whether it may notify them. Then the empty chat greets them by name, and offers Gmail.
+
+- `welcome-gate.tsx` decides who sees it. `welcomed` in the preferences says who has met Dolphin on this device, and a
+  user with a chat has met it elsewhere. Whoever typed a task on the landing page goes straight to it.
+- The name goes to `PUT /memory/name`, so Dolphin knows it like anything else it was told, and it can be deleted under Memory.
+- The system asks about notifications only there, or from Settings, and never before the user knows why. It is left out
+  until the app has a project ID of EAS (`extra.eas.projectId` in `app.json`), because no message could arrive.
+- Keep it this short. What can wait is offered in the chat when it is of use.
 
 ## Voice calls
 
