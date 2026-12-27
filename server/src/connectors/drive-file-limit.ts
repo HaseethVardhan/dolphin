@@ -33,7 +33,7 @@ export async function assertDailyFileQuota(attachments: AttachmentService, userI
 
 /**
  * Fetches a Composio-returned file reference (`s3url`) while strictly enforcing the 20 MB per-file limit
- * and 100 files/24h quota shared with chat attachment uploads, then saves the bytes in the `Attachment` table.
+ * and 100 files/24h quota shared with chat attachment uploads, then keeps the file as one that the user sent.
  */
 export async function saveDownloadedFile(
   attachments: AttachmentService,

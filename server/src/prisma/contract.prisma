@@ -70,6 +70,15 @@ model ChatMessage {
   @@map("chat_messages")
 }
 
+enum FilePlace {
+  @@type("pg/text@1")
+  /// On its way to the bucket. It stays so when that fails, until the app sends the file again.
+  uploading = "uploading"
+  /// In `bytes`, because there is no bucket, or it was not moved there yet.
+  database  = "database"
+  bucket    = "bucket"
+}
+
 /// A file as the user sent it. It is uploaded before its message, so one without a message is a draft, and is
 /// deleted after a day.
 model Attachment {
@@ -81,13 +90,20 @@ model Attachment {
   size      Int
   width     Int?
   height    Int?
-  bytes     Bytes
+  /// Where what is in it is kept.
+  place     FilePlace @default(database)
+  /// Only while its place is the database.
+  bytes     Bytes?
   /// What is in it, in words, once it has been read. See `FileContents`.
   contents  Json(storage: jsonb)?
   createdAt DateTime  @default(now()) @map("created_at")
+  /// The user no longer has it. The row stays until the bucket no longer has it either.
+  deletedAt DateTime? @map("deleted_at")
 
   @@index([userId, createdAt])
   @@index([createdAt], where: sql`(message_id IS NULL)`, name: "attachments_drafts")
+  @@index([deletedAt], where: sql`(deleted_at IS NOT NULL)`, name: "attachments_deleted")
+  @@index([id], where: sql`(place = 'database')`, name: "attachments_to_move")
   @@map("attachments")
 }
 

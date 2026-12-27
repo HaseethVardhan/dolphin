@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'5f2c7be9418e08a86f7ac442f4489e7dbf8c1e6ddcbb612617c024440d379b66'>;
+  StorageHashBase<'b3020ff95e721a3e3490bde6fbd938b49e5fff2429437d272d37316e5b898fc2'>;
 export type ExecutionHash =
   ExecutionHashBase<'20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b'>;
 export type ProfileHash =
@@ -293,6 +293,12 @@ type ParameterizedOutputTypeFunctions = PgParameterizedOutputTypes;
 type FieldTypeOverrides = {
   readonly public: {
     readonly models: {
+      readonly Attachment: {
+        readonly place: {
+          readonly output: 'uploading' | 'database' | 'bucket';
+          readonly input: 'uploading' | 'database' | 'bucket';
+        };
+      };
       readonly ChatMessage: {
         readonly role: {
           readonly output: 'user' | 'assistant';
@@ -361,6 +367,12 @@ export type FieldInputTypes = FieldTypesFromDomain<
 >;
 type ColumnTypeOverrides = {
   readonly public: {
+    readonly attachments: {
+      readonly place: {
+        readonly output: 'uploading' | 'database' | 'bucket';
+        readonly input: 'uploading' | 'database' | 'bucket';
+      };
+    };
     readonly chat_messages: {
       readonly role: {
         readonly output: 'user' | 'assistant';
@@ -430,11 +442,13 @@ export namespace Models {
     bytes: FieldOutputTypes['public']['Attachment']['bytes'];
     contents: FieldOutputTypes['public']['Attachment']['contents'];
     createdAt: FieldOutputTypes['public']['Attachment']['createdAt'];
+    deletedAt: FieldOutputTypes['public']['Attachment']['deletedAt'];
     height: FieldOutputTypes['public']['Attachment']['height'];
     id: FieldOutputTypes['public']['Attachment']['id'];
     kind: FieldOutputTypes['public']['Attachment']['kind'];
     messageId: FieldOutputTypes['public']['Attachment']['messageId'];
     name: FieldOutputTypes['public']['Attachment']['name'];
+    place: FieldOutputTypes['public']['Attachment']['place'];
     size: FieldOutputTypes['public']['Attachment']['size'];
     userId: FieldOutputTypes['public']['Attachment']['userId'];
     width: FieldOutputTypes['public']['Attachment']['width'];
@@ -641,7 +655,7 @@ type ContractBase = Omit<
                 readonly bytes: {
                   readonly dataType: 'pg/bytea';
                   readonly codecId: 'pg/bytea@1';
-                  readonly nullable: false;
+                  readonly nullable: true;
                   readonly many: false;
                 };
                 readonly contents: {
@@ -655,6 +669,13 @@ type ContractBase = Omit<
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly nullable: false;
                   readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly deleted_at: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: true;
                   readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
@@ -688,6 +709,16 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly place: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/text@1', 'database'>;
+                  };
+                  readonly many: false;
+                };
                 readonly size: {
                   readonly dataType: 'pg/int4';
                   readonly codecId: 'pg/int4@1';
@@ -711,10 +742,24 @@ type ContractBase = Omit<
               uniques: readonly [];
               indexes: readonly [
                 {
+                  readonly name: 'attachments_deleted_2acb3e88';
+                  readonly prefix: 'attachments_deleted';
+                  readonly columns: readonly ['deleted_at'];
+                  readonly where: '(deleted_at IS NOT NULL)';
+                  readonly unique: false;
+                },
+                {
                   readonly name: 'attachments_drafts_5adb55f7';
                   readonly prefix: 'attachments_drafts';
                   readonly columns: readonly ['created_at'];
                   readonly where: '(message_id IS NULL)';
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'attachments_to_move_8d09676f';
+                  readonly prefix: 'attachments_to_move';
+                  readonly columns: readonly ['id'];
+                  readonly where: "(place = 'database')";
                   readonly unique: false;
                 },
                 {
@@ -1794,6 +1839,10 @@ type ContractBase = Omit<
             };
           };
           readonly valueSet: {
+            readonly FilePlace: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['uploading', 'database', 'bucket'];
+            };
             readonly JobStatus: {
               readonly kind: 'valueSet';
               readonly values: readonly ['working', 'ready', 'delivered', 'stopped'];
@@ -1904,7 +1953,7 @@ type ContractBase = Omit<
           readonly Attachment: {
             readonly fields: {
               readonly bytes: {
-                readonly nullable: false;
+                readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bytea@1' };
               };
               readonly contents: {
@@ -1913,6 +1962,14 @@ type ContractBase = Omit<
               };
               readonly createdAt: {
                 readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly deletedAt: {
+                readonly nullable: true;
                 readonly type: {
                   readonly kind: 'scalar';
                   readonly codecId: 'pg/timestamptz-date@1';
@@ -1939,6 +1996,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly place: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly size: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
@@ -1960,11 +2021,13 @@ type ContractBase = Omit<
                 readonly bytes: { readonly column: 'bytes' };
                 readonly contents: { readonly column: 'contents' };
                 readonly createdAt: { readonly column: 'created_at' };
+                readonly deletedAt: { readonly column: 'deleted_at' };
                 readonly height: { readonly column: 'height' };
                 readonly id: { readonly column: 'id' };
                 readonly kind: { readonly column: 'kind' };
                 readonly messageId: { readonly column: 'message_id' };
                 readonly name: { readonly column: 'name' };
+                readonly place: { readonly column: 'place' };
                 readonly size: { readonly column: 'size' };
                 readonly userId: { readonly column: 'user_id' };
                 readonly width: { readonly column: 'width' };
@@ -2844,6 +2907,14 @@ type ContractBase = Omit<
           };
         };
         readonly enum: {
+          readonly FilePlace: {
+            readonly codecId: 'pg/text@1';
+            readonly members: readonly [
+              { readonly name: 'uploading'; readonly value: 'uploading' },
+              { readonly name: 'database'; readonly value: 'database' },
+              { readonly name: 'bucket'; readonly value: 'bucket' },
+            ];
+          };
           readonly JobStatus: {
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
@@ -2927,6 +2998,11 @@ type ContractBase = Omit<
           };
         };
         readonly enumMemberTypes?: {
+          readonly FilePlace: readonly [
+            { readonly name: 'uploading'; readonly value: 'uploading' },
+            { readonly name: 'database'; readonly value: 'database' },
+            { readonly name: 'bucket'; readonly value: 'bucket' },
+          ];
           readonly JobStatus: readonly [
             { readonly name: 'working'; readonly value: 'working' },
             { readonly name: 'ready'; readonly value: 'ready' },

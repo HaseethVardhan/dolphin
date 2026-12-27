@@ -7,6 +7,7 @@ import { Temporal } from "temporal-polyfill";
 import { latestMessage, type LatestMessage, PAUSE_MS, stopReply } from "../chat/chat.store.ts";
 import { transcriptOf } from "../calls/transcript.ts";
 import { isOpen, progressOf, toReply, wordsOf } from "../chat/chat-message.ts";
+import { deleteFiles } from "../files/attachment.store.ts";
 import { PrismaService } from "../prisma.service.ts";
 import type { Models } from "../prisma/contract.d.ts";
 import { changeForUser } from "../prisma/user-lock.ts";
@@ -1447,7 +1448,7 @@ export class MemoryStore {
       // Their subtasks go with them, so whatever still works on one can save nothing more.
       await tx.orm.public.Job.where({ userId }).deleteAll();
       await tx.orm.public.PushToken.where({ userId }).deleteAll();
-      await tx.orm.public.Attachment.where({ userId }).deleteAll();
+      await deleteFiles(tx, userId);
       await tx.orm.public.ChatMessage.where({ userId }).deleteAll();
       await tx.orm.public.UserProfile.where({ id: userId }).deleteAll();
     });
