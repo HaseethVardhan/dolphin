@@ -39,7 +39,7 @@ export function Segmented<Value extends string>({
             hitSlop={{ top: 6, bottom: 6 }}
             onPress={() => onChange(option.value)}
             {...pressOnSpace(() => onChange(option.value))}
-            className={cn('h-8 flex-1 items-center justify-center rounded-full', FOCUS_RING)}>
+            className={cn('touch-area h-8 flex-1 items-center justify-center rounded-full', FOCUS_RING)}>
             <Text variant="label" tone={option.value === value ? 'default' : 'soft'}>
               {option.label}
             </Text>

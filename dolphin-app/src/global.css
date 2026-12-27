@@ -150,13 +150,26 @@
     max-width: min(38rem, 100%);
   }
 
+  /* `hitSlop` is for the apps only. With a finger every control reaches 44 pixels, or as far as the next one. */
+  @media (pointer: coarse) {
+    .touch-area::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      translate: -50% -50%;
+    }
+  }
+
   /*
    * With a mouse, what can be done with a reply waits beside its last bubble until the reply is pointed
    * at. With a finger it stands under the newest reply, and under any other one that is tapped.
    */
   @media (hover: hover) and (pointer: fine) {
     .reply-place {
-      max-width: min(38rem, 100% - 7rem);
+      max-width: min(38rem, 100% - 9rem);
     }
 
     .reply-tray {

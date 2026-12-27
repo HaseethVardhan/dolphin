@@ -5,6 +5,7 @@ import { MessageFiles } from '@/components/chat/attachments';
 import { CallCard } from '@/components/chat/call-card';
 import { Reply } from '@/components/chat/reply';
 import { ReplyTray, StepList } from '@/components/chat/reply-tray';
+import { Report } from '@/components/chat/report';
 import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
 import { TakeOff } from '@/components/chat/take-off';
 import { Alert } from '@/components/ui/alert';
@@ -112,6 +113,7 @@ export function AssistantMessageView({
   const isInCall = useIsOnCall();
   const [isPicked, setIsPicked] = useState(false);
   const [isStepsOpen, setIsStepsOpen] = useState(false);
+  const [isReporting, setIsReporting] = useState(false);
   const steps = message.steps.map(toAgentStep);
   const isShown = isLatest || isPicked;
   /** It stopped because the user did not answer what it asked, and that says so itself. */
@@ -123,9 +125,11 @@ export function AssistantMessageView({
     status === 'failed' || status === 'waiting' || (Platform.OS !== 'web' && !isShown) ? null : (
       <ReplyTray
         getText={text ? () => toPlainText(text) : null}
-        onRetry={isLatest ? session.retry : null}
+        onRetry={isLatest && !message.cameByItself ? session.retry : null}
         onSteps={steps.length > 0 ? () => setIsStepsOpen(!isStepsOpen) : null}
         isStepsOpen={isStepsOpen}
+        onReport={() => setIsReporting(!isReporting)}
+        isReporting={isReporting}
         isWaiting={!isShown}
       />
     );
@@ -137,6 +141,9 @@ export function AssistantMessageView({
       isInCall={isInCall}
       tray={tray}>
       <Reveal>{isStepsOpen ? <StepList steps={steps} /> : null}</Reveal>
+      <Reveal>
+        {isReporting ? <Report onReport={(reason) => session.report(message.id, reason)} /> : null}
+      </Reveal>
       {status === 'paused' || (status === 'stopped' && !isLeft) ? (
         <View className="flex-row items-center self-start pl-1.5 pt-0.5">
           <Text variant="note" tone="soft">

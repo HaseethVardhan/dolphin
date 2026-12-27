@@ -6,6 +6,7 @@ import type {
   ChatPage,
   Decision,
   ReplyEvent,
+  ReportReason,
   WorkNews,
 } from '@/lib/chat/types';
 import { watchSilence } from '@/lib/time-limit';
@@ -31,6 +32,7 @@ export interface ChatApi {
   read: (replyId: string, signal: AbortSignal) => Promise<AssistantMessage>;
   loadWork: (signal: AbortSignal) => Promise<WorkNews>;
   stopWork: (signal: AbortSignal) => Promise<WorkNews>;
+  report: (replyId: string, reason: ReportReason, signal: AbortSignal) => Promise<void>;
   /** Ends when the connection does. Throws when nothing arrives for a while. */
   stream: (replyId: string, signal: AbortSignal) => AsyncIterable<ReplyEvent>;
 }
@@ -60,6 +62,7 @@ export function createChatApi(userId: string): ChatApi {
     read: (replyId, signal) => requestReply(replyId, { signal }),
     loadWork: (signal) => request('/work', { signal }),
     stopWork: (signal) => request('/work/stop', { body: {}, signal }),
+    report: (replyId, reason, signal) => request(`/replies/${replyId}/report`, { body: { reason }, signal }),
 
     async *stream(replyId, signal) {
       // Renewing the session can take longer than the server does, and says nothing about the stream.

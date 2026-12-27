@@ -169,7 +169,7 @@ export function Press({
   const isMotionReduced = useReducedMotion();
 
   return (
-    <Pressable className={className} {...props}>
+    <Pressable className={cn('touch-area', className)} {...props}>
       {({ pressed }) => (
         <Animated.View
           style={

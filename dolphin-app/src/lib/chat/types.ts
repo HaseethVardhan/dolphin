@@ -57,6 +57,9 @@ export interface ApprovalCard {
 
 export type Decision = 'approve' | 'always' | 'decline';
 
+/** What the user says is wrong with a reply. */
+export type ReportReason = 'untrue' | 'harmful' | 'wrong_action' | 'other';
+
 /** `waiting`: one of its approvals is pending. */
 export type ReplyStatus = 'working' | 'paused' | 'waiting' | 'finished' | 'stopped' | 'failed';
 
@@ -131,6 +134,8 @@ export interface AssistantMessage {
   /** The model could not be reached, and the server is about to ask it again. */
   isRetrying: boolean;
   createdAt: string;
+  /** A reminder, or what a call has put here. Nobody asked for it, so there is no other answer to it. */
+  cameByItself?: true;
   places?: PlacePreview[];
   route?: RoutePreview;
 }

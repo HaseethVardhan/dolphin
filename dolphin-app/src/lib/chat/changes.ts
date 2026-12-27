@@ -138,10 +138,17 @@ export function updateReply(
   );
 }
 
-/** The reply the user can act on. Messages that were not sent may stand after it. */
+/**
+ * The reply the user can act on. Messages that were not sent may stand after it. So may what came by itself, such as a
+ * reminder: a reply that did not get to its end can still go on then, and the server puts it last.
+ */
 export function latestReplyOf(messages: ChatMessage[]): AssistantMessage | null {
-  const last = messages.findLast((message) => message.role === 'assistant' || !message.delivery);
-  return last?.role === 'assistant' ? last : null;
+  const isSent = (message: ChatMessage) => message.role === 'assistant' || !message.delivery;
+  const last = messages.findLast(isSent);
+  if (last?.role !== 'assistant') return null;
+  if (!last.cameByItself) return last;
+  const asked = messages.findLast((message) => isSent(message) && !(message.role === 'assistant' && message.cameByItself));
+  return asked?.role === 'assistant' && (asked.status === 'failed' || asked.status === 'paused') ? asked : last;
 }
 
 const OPEN: AssistantMessage['status'][] = ['working', 'paused', 'waiting'];

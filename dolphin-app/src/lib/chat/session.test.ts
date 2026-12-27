@@ -58,6 +58,7 @@ function createApi(change: Partial<MockApi> = {}): MockApi {
     ),
     loadWork: mock.fn<ChatApi['loadWork']>(async () => ({ work: [], latestId: null, waitingId: null })),
     stopWork: mock.fn<ChatApi['stopWork']>(async () => ({ work: [], latestId: null, waitingId: null })),
+    report: mock.fn<ChatApi['report']>(async () => {}),
     ...change,
   };
 }

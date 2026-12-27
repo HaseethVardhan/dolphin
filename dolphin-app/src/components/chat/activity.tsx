@@ -75,7 +75,7 @@ export function Activity({ label, isLeaving = false, surface = 'background' }: A
 
 /**
  * A light that runs over the words. It is a veil in the colour of what is behind them, with a gap that
- * moves, because letters cannot be filled with a gradient in the apps.
+ * moves, because letters cannot be filled with a gradient in the apps. They have to be easy to read under it.
  */
 function Sheen({ surface, children }: { surface: 'background' | 'card'; children: ReactNode }) {
   const isMotionReduced = useReducedMotion();
@@ -83,8 +83,8 @@ function Sheen({ surface, children }: { surface: 'background' | 'card'; children
   const color = String(useCSSVariable(`--color-${surface}`));
   const [veil, gap] =
     Platform.OS === 'web'
-      ? [`color-mix(in srgb, var(--color-${surface}) 58%, transparent)`, 'transparent']
-      : [`${color}94`, `${color}00`];
+      ? [`color-mix(in srgb, var(--color-${surface}) 35%, transparent)`, 'transparent']
+      : [`${color}59`, `${color}00`];
 
   return (
     <View

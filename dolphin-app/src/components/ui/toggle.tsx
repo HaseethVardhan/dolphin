@@ -26,12 +26,12 @@ export function Toggle({ label, isOn, onChange, disabled = false }: ToggleProps)
       hitSlop={10}
       onPress={() => onChange(!isOn)}
       {...(!disabled && pressOnSpace(() => onChange(!isOn)))}
-      className={cn('rounded-full disabled:opacity-40', FOCUS_RING)}>
+      className={cn('touch-area rounded-full disabled:opacity-40', FOCUS_RING)}>
       {({ pressed }) => {
         const width = pressed ? 24 : 20;
         return (
           <View
-            className={cn('h-6 w-[42px] rounded-full', isOn ? 'bg-primary' : 'bg-border-strong', HOVER)}>
+            className={cn('h-6 w-[42px] rounded-full', isOn ? 'bg-primary' : 'bg-control', HOVER)}>
             <Animated.View
               style={[
                 { position: 'absolute', top: 2, left: 2, height: 20, width },

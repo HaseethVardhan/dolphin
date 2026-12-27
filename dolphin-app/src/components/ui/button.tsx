@@ -172,7 +172,7 @@ export function TextLink({ title, label, onPress, disabled = false }: TextLinkPr
       disabled={disabled}
       hitSlop={12}
       onPress={onPress}
-      className={cn('rounded active:opacity-60 disabled:opacity-50', FOCUS_RING)}>
+      className={cn('touch-area rounded active:opacity-60 disabled:opacity-50', FOCUS_RING)}>
       <Text
         variant="label"
         className="underline decoration-control web:underline-offset-4 web:transition-colors web:duration-150 web:hover:decoration-foreground">

@@ -16,6 +16,7 @@ import type {
   ChatMessage,
   ChatPage,
   Decision,
+  ReportReason,
   UserMessage,
   Work,
   WorkNews,
@@ -279,6 +280,10 @@ export class ChatSession {
     ]);
   };
 
+  /** Tells us that a reply was wrong or harmful. */
+  report = (replyId: string, reason: ReportReason): Promise<void> =>
+    tryAgain((end) => this.api.report(replyId, reason, end), this.life.signal);
+
   stopWork = async (): Promise<void> => {
     this.workWatch?.abort();
     this.set({ work: [], notice: null });
@@ -344,7 +349,8 @@ export class ChatSession {
         if (change.type === 'send') this.keeper?.forget(change.message.id);
         this.settle(change);
         // The reply goes on at the end of the chat, and something may have come after it by itself.
-        if (change.type === 'decide' && this.confirmed.at(-1)?.id !== change.replyId) this.load();
+        const goesOn = change.type === 'decide' || change.type === 'resume';
+        if (goesOn && this.confirmed.at(-1)?.id !== change.replyId) this.load();
       } catch (error) {
         const isSignedOut = toChatError(error).kind === 'signed-out';
         if (change.type === 'send') {
