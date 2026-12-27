@@ -69,3 +69,9 @@ systemctl --failed                           # a backup that did not work is her
 - Have something outside ask `/health` every minute and send you a mail. The server cannot tell you that it is gone.
 - To keep somebody out: `update user_profiles set blocked_at = now() where email = '…'`. It holds within a minute. Set it to null to let them in again.
 - To have Dolphin rest for everybody: `insert into service_settings (id, value) values ('pause', 'What users read')`. Delete the row to go on.
+
+## The website
+
+Vercel builds it from `dolphin-app`. The headers are in `dolphin-app/vercel.json`.
+
+`Content-Security-Policy-Report-Only` says which scripts, pictures and servers a page may use. For now browsers only write into their console what they would stop, because nobody has looked at every screen with it yet. To make it count: open each screen of the website with the console open, sign in with Google, send a photo, play a voice sample, make a call. When nothing is reported, put the address of your project in place of `https://*.supabase.co`, and take `-Report-Only` out of the name. From then on a build stops when a page has an inline script that the policy does not know. `scripts/check-inline-scripts.mjs` says what to add.
