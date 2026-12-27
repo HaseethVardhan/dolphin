@@ -7,6 +7,7 @@ import { Reveal } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
 import { Toggle } from '@/components/ui/toggle';
 import {
+  setHidesWords,
   setKind,
   turnOffNotifications,
   turnOnNotifications,
@@ -31,7 +32,7 @@ const DETAILS: Record<Access, string> = {
   allowed: 'Hear from Dolphin while you do something else.',
   blocked: openSystemSettings
     ? 'They are turned off for Dolphin in the settings of your phone.'
-    : 'Your browser blocks them. Allow notifications for this site beside its address, then come back.',
+    : 'Your browser blocks them. Tap the icon beside the address, allow notifications, then come back.',
 };
 
 /** Whether this device is notified, and of what. Not there where no notification could ever arrive. */
@@ -86,28 +87,51 @@ export function NotificationsCard({ userId }: { userId: string }) {
                 What you hear about, on all your devices
               </Text>
               {KINDS.map(({ id, label, detail }) => (
-                <View key={id} className="min-h-12 flex-row items-center gap-4">
-                  <View className="flex-1">
-                    <Text variant="label">{label}</Text>
-                    <Text variant="note" tone="muted">
-                      {detail}
-                    </Text>
-                  </View>
-                  <Toggle
-                    label={label}
-                    isOn={!settings.muted.includes(id)}
-                    onChange={(next) =>
-                      void change(() => setKind(userId, id, next), 'This could not be changed')
-                    }
-                  />
-                </View>
+                <Choice
+                  key={id}
+                  label={label}
+                  detail={detail}
+                  isOn={!settings.muted.includes(id)}
+                  onChange={(next) => void change(() => setKind(userId, id, next), 'This could not be changed')}
+                />
               ))}
+              {settings.hidesWords !== undefined ? (
+                <Choice
+                  label="Hide what they are about"
+                  detail="Your lock screen then only says that there is something"
+                  isOn={settings.hidesWords}
+                  onChange={(next) =>
+                    void change(() => setHidesWords(userId, next), 'This could not be changed')
+                  }
+                />
+              ) : null}
               <SendTest userId={userId} />
             </View>
           ) : null}
         </Reveal>
       </View>
       {error ? <Alert tone="destructive" message={error} /> : null}
+    </View>
+  );
+}
+
+interface ChoiceProps {
+  label: string;
+  detail: string;
+  isOn: boolean;
+  onChange: (isOn: boolean) => void;
+}
+
+function Choice({ label, detail, isOn, onChange }: ChoiceProps) {
+  return (
+    <View className="min-h-12 flex-row items-center gap-4">
+      <View className="flex-1">
+        <Text variant="label">{label}</Text>
+        <Text variant="note" tone="muted">
+          {detail}
+        </Text>
+      </View>
+      <Toggle label={label} isOn={isOn} onChange={onChange} />
     </View>
   );
 }
