@@ -30,6 +30,13 @@ describe('toAgentStep', () => {
     assert.equal(label('github_merge_pull_request', 'done', 'octo/app'), 'Merged PR in octo/app');
     assert.equal(label('github_download_job_logs', 'failed', 'octo/app'), 'Could not read workflow job logs');
   });
+
+  it('labels LinkedIn tools', () => {
+    assert.equal(label('linkedin_create_post', 'running', 'Hello'), 'Publishing LinkedIn post “Hello”');
+    assert.equal(label('linkedin_create_article_share', 'done', 'Launch'), 'Shared “Launch” on LinkedIn');
+    assert.equal(label('linkedin_get_network_size', 'done', '987654'), 'Checked follower count for 987654');
+    assert.equal(label('linkedin_delete_comment', 'failed', null), 'Could not delete LinkedIn comment');
+  });
 });
 
 it('says in one line what goes on, however much it is', () => {

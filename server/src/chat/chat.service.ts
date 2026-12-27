@@ -17,6 +17,7 @@ import { DocsService } from "../connectors/docs/docs.service.ts";
 import { DriveService } from "../connectors/drive/drive.service.ts";
 import { GithubService } from "../connectors/github/github.service.ts";
 import { GmailService } from "../connectors/gmail/gmail.service.ts";
+import { LinkedinService } from "../connectors/linkedin/linkedin.service.ts";
 import { MapsService } from "../connectors/maps/maps.service.ts";
 import { SheetsService } from "../connectors/sheets/sheets.service.ts";
 import { AttachmentService } from "../files/attachment.service.ts";
@@ -72,6 +73,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(SheetsService) private readonly sheets: SheetsService,
     @Inject(MapsService) private readonly maps: MapsService,
     @Inject(GithubService) private readonly github: GithubService,
+    @Inject(LinkedinService) private readonly linkedin: LinkedinService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -215,7 +217,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       isFull = rows.length >= MANY_MESSAGES || isNearlyFull(estimateTokens(history));
       const userRows = rows.filter((row) => row.role === "user");
       const { progress, userId, controller } = run;
-      const [{ timeZone, memoryContext, memoryAccess }, gmail, googleCalendar, googleDrive, googleDocs, googleSheets, googleMaps, githubAccount] = await Promise.all([
+      const [{ timeZone, memoryContext, memoryAccess }, gmail, googleCalendar, googleDrive, googleDocs, googleSheets, googleMaps, githubAccount, linkedinAccount] = await Promise.all([
         this.memory.prepareReplyContext(userId, {
           currentUserMessageId: userRows.at(-1)?.id,
           saidAt: userRows.at(-1)?.createdAt,
@@ -229,6 +231,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
         this.sheets.connectionOf(userId),
         GOOGLE_MAPS_ENABLED ? this.maps.connectionOf(userId) : Promise.resolve(undefined),
         this.github.connectionOf(userId),
+        this.linkedin.connectionOf(userId),
       ]);
       const requestId = userRows.at(-1)?.id ?? run.id;
       const onUse = (connectionId: string) => this.store.tagSourceConnection(run.id, userId, connectionId);
@@ -256,6 +259,8 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       const sheets = googleSheets && this.sheets.open(googleSheets, { requestId, signal: controller.signal, onUse });
       const maps = googleMaps && this.maps.open(googleMaps, { requestId, signal: controller.signal, onUse });
       const github = githubAccount && this.github.open(githubAccount, { requestId, signal: controller.signal, onUse });
+      const linkedin =
+        linkedinAccount && this.linkedin.open(linkedinAccount, { requestId, signal: controller.signal, onUse });
       const events = runAgent({
         history,
         progress,
@@ -270,6 +275,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
         sheets,
         maps,
         github,
+        linkedin,
         signal: controller.signal,
         compact: async () => {
           await this.waitForSummary(run);

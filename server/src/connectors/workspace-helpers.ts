@@ -31,7 +31,7 @@ export function stripNoise<T>(value: T): T {
 export function targetIdOf(result: unknown): string | null {
   if (typeof result !== "object" || result === null) return null;
   const record = result as Record<string, unknown>;
-  for (const key of ["id", "fileId", "file_id", "documentId", "document_id", "spreadsheetId", "spreadsheet_id"]) {
+  for (const key of ["id", "post_id", "fileId", "file_id", "documentId", "document_id", "spreadsheetId", "spreadsheet_id"]) {
     if (typeof record[key] === "string") return record[key] as string;
   }
   for (const key of ["response_data", "data", "file", "document", "spreadsheet"]) {

@@ -436,6 +436,47 @@ export async function startComposio(address = "asha@gmail.com") {
             s3url: `${state.url}/download/build-output.zip`,
           },
         };
+      case "LINKEDIN_WHO_AM_I":
+        return { display_name: "Asha Rao", data: { sub: "person123", name: "Asha Rao", email: state.address } };
+      case "LINKEDIN_GET_MY_INFO":
+        return { id: "person123", localizedFirstName: "Asha", localizedLastName: "Rao" };
+      case "LINKEDIN_GET_PERSON":
+        return { id: input.person_id, localizedFirstName: "Ravi", localizedLastName: "Kumar" };
+      case "LINKEDIN_GET_COMPANY_INFO":
+        return { elements: [{ organizationalTarget: "urn:li:organization:987654", role: input.role ?? "ADMINISTRATOR" }] };
+      case "LINKEDIN_CREATE_LINKED_IN_POST":
+        return { id: "urn:li:share:7001", commentary: input.commentary };
+      case "LINKEDIN_CREATE_ARTICLE_OR_URL_SHARE":
+        return { id: "urn:li:share:7002" };
+      case "LINKEDIN_CREATE_VIDEO_POST":
+        return {
+          author: "urn:li:person:person123",
+          status: "PUBLISHED",
+          post_id: "urn:li:ugcPost:7003",
+          video_urn: input.video_urn,
+        };
+      case "LINKEDIN_UPLOAD_IMAGE":
+        return { image_urn: "urn:li:image:img123" };
+      case "LINKEDIN_UPLOAD_VIDEO":
+        return { video_urn: "urn:li:video:vid123" };
+      case "LINKEDIN_UPLOAD_DOCUMENT":
+        return { document_urn: "urn:li:document:doc123" };
+      case "LINKEDIN_CREATE_COMMENT_ON_POST":
+        return { id: "comment-1", object: input.object, message: input.message };
+      case "LINKEDIN_DELETE_COMMENT":
+        return { deleted: true, comment_id: input.comment_id };
+      case "LINKEDIN_DELETE_LINKED_IN_POST":
+        return { deleted: true, share_id: input.share_id };
+      case "LINKEDIN_GET_POST_CONTENT":
+        return { id: input.post_id, commentary: "Hello LinkedIn!" };
+      case "LINKEDIN_LIST_REACTIONS":
+        return { elements: [{ reactionType: "LIKE" }] };
+      case "LINKEDIN_GET_SHARE_STATS":
+        return { elements: [{ totalShareStatistics: { impressionCount: 1200, likeCount: 45 } }] };
+      case "LINKEDIN_GET_NETWORK_SIZE":
+        return { firstDegreeSize: 5400 };
+      case "LINKEDIN_GET_ORG_PAGE_STATS":
+        return { elements: [{ totalPageStatistics: { views: { allPageViews: { pageViews: 320 } } } }] };
       default:
         return { id: `sent-${requests.length}`, threadId: "t-sent" };
     }
@@ -524,5 +565,6 @@ export async function startComposio(address = "asha@gmail.com") {
   delete process.env.COMPOSIO_GOOGLESHEETS_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GOOGLE_MAPS_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GITHUB_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_LINKEDIN_AUTH_CONFIG_ID;
   return state;
 }

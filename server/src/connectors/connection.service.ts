@@ -13,6 +13,7 @@ import { DocsClient } from "./docs/docs-client.ts";
 import { DriveClient } from "./drive/drive-client.ts";
 import { GithubClient } from "./github/github-client.ts";
 import { GmailClient } from "./gmail/gmail-client.ts";
+import { LinkedinClient } from "./linkedin/linkedin-client.ts";
 import { MapsClient } from "./maps/maps-client.ts";
 import { SheetsClient } from "./sheets/sheets-client.ts";
 import { isDevelopment, withQuery } from "./return-url.ts";
@@ -51,6 +52,7 @@ export class ConnectionService {
     @Inject(SheetsClient) private readonly sheets: SheetsClient,
     @Inject(MapsClient) private readonly maps: MapsClient,
     @Inject(GithubClient) private readonly github: GithubClient,
+    @Inject(LinkedinClient) private readonly linkedin: LinkedinClient,
   ) {}
 
   async list(userId: string): Promise<Connector[]> {
@@ -114,7 +116,7 @@ export class ConnectionService {
     if (!(await this.composio.waitUntilActive(accountId))) {
       throw new ConnectorError(
         "not_finished",
-        `${name} was not connected. Try again, and allow what ${id === "github" ? "GitHub" : "Google"} asks.`,
+        `${name} was not connected. Try again, and allow what ${id === "github" ? "GitHub" : id === "linkedin" ? "LinkedIn" : "Google"} asks.`,
       );
     }
 
@@ -248,6 +250,8 @@ export class ConnectionService {
       }
       case "github":
         return this.github.accountOf({ userId: user.id, accountId });
+      case "linkedin":
+        return this.linkedin.accountOf({ userId: user.id, accountId });
     }
   }
 
