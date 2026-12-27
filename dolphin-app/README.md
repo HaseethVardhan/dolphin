@@ -19,7 +19,7 @@ Application screens and navigation are in `src/app`.
 | `/chat` | Chat, once signed in | Chat, once signed in |
 | `/tasks` | Reminders and scheduled tasks | Same |
 | `/memory` | What Dolphin remembers, to read and delete | Same |
-| `/connections` | Gmail, Calendar, Drive, Docs and Sheets, to connect and disconnect | Same |
+| `/connections` | Gmail, Calendar, Drive, Docs, Sheets, GitHub and LinkedIn, to connect and disconnect, and what is always approved | Same |
 | `/settings` | Account, voice, light or dark, whether Dolphin moves, and deleting everything | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
@@ -77,6 +77,9 @@ the changes it has not confirmed on top. A change that fails is taken away again
   can be looked up beside the reply.
 - `src/lib/markdown` reads a reply while it grows. It closes what is half written, so stars, brackets and
   pipes never show, and reads finished blocks only once.
+- Before Dolphin changes something in a connected app, `approval-card.tsx` shows what exactly, with Approve now, Always
+  approve and Decline. The server writes what is on it. There is one card at a time, and what was decided stays as one
+  line in its place. "Always" says first what it means. Typing something else changes or ends it.
 - On other screens Dolphin's name says how far the reply is, and leads back to the chat.
 - The round button in the message box is the only control of a reply: send, pause or resume. It stays
   away while there is nothing to do.

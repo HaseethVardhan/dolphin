@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { toAgentStep, workLabelOf } from '@/lib/chat/labels';
+import { approvalLabelsOf, toAgentStep, workLabelOf } from '@/lib/chat/labels';
+import type { AgentStep, Approval } from '@/lib/chat/types';
 
-const label = (tool: string, status: 'running' | 'done' | 'failed', subject: string | null) =>
+const label = (tool: string, status: AgentStep['status'], subject: string | null) =>
   toAgentStep({ id: '0', tool, status, subject, at: 0 }).label;
 
 describe('toAgentStep', () => {
@@ -44,4 +45,16 @@ it('says in one line what goes on, however much it is', () => {
   assert.equal(workLabelOf([]), null);
   assert.equal(workLabelOf([work('Finding treks')]), 'Finding treks');
   assert.equal(workLabelOf([work('Finding treks'), work('Comparing phones')]), 'Working on 2 things');
+});
+
+it('says what came of something that was asked, and what the user said', () => {
+  const said = (change: Partial<Approval>) =>
+    Object.values(
+      approvalLabelsOf({ tool: 'send_mail', subject: 'priya@example.com', status: 'approved', outcome: 'done', isAlways: false, scope: 'Send mail', ...change } as Approval),
+    );
+  assert.deepEqual(said({}), ['Sent mail to priya@example.com', 'Approved']);
+  assert.deepEqual(said({ outcome: 'running', isAlways: true }), ['Send mail', 'Always approved']);
+  assert.deepEqual(said({ status: 'declined', outcome: null }), ['Mail to priya@example.com was not sent', 'Declined']);
+  assert.deepEqual(said({ status: 'expired', outcome: null, tool: 'delete_event', subject: null }), ['Did not delete the event', 'Expired']);
+  assert.equal(label('send_mail', 'waiting', 'x'), 'Waiting for your approval');
 });

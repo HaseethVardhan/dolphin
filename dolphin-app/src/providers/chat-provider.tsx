@@ -2,7 +2,7 @@ import { createContext, type ReactNode, useContext, useSyncExternalStore } from 
 
 import type { Mood } from '@/components/dolphin/swim';
 import { useChatSession } from '@/hooks/use-chat-session';
-import { latestReplyOf } from '@/lib/chat/changes';
+import { latestReplyOf, pendingApprovals } from '@/lib/chat/changes';
 import { activityOf, workLabelOf } from '@/lib/chat/labels';
 import type { ChatSession, ChatState } from '@/lib/chat/session';
 import type { ReplyStatus } from '@/lib/chat/types';
@@ -62,20 +62,25 @@ export function usePast(): Past {
   return useSyncExternalStore(session.subscribe, getPast, getPast);
 }
 
-/** The id of the newest reply once it has ended, null without one, and undefined until the chat is loaded. */
+/**
+ * The newest reply once it needs nothing more from Dolphin: `ended:` or `waiting:` and its id. Null without one,
+ * and undefined until the chat is loaded.
+ */
 export function useLatestEnd(): string | null | undefined {
   const session = useSession();
   const getEnd = () => {
     const { isReady, messages } = session.getState();
     if (!isReady) return undefined;
     const reply = latestReplyOf(messages);
-    return reply?.status === 'finished' || reply?.status === 'failed' ? reply.id : null;
+    if (reply?.status === 'waiting') return `waiting:${pendingApprovals(reply)[0]?.id}`;
+    return reply?.status === 'finished' || reply?.status === 'failed' ? `ended:${reply.id}` : null;
   };
   return useSyncExternalStore(session.subscribe, getEnd, getEnd);
 }
 
 function newsOf({ messages, work, isConnectionLost }: ChatState): string | null {
   const reply = latestReplyOf(messages);
+  if (reply?.status === 'waiting') return 'Needs your approval';
   if (reply?.status !== 'working') return workLabelOf(work);
   if (isConnectionLost) return 'Reconnecting';
   const isWriting = reply.text.length > (reply.steps.at(-1)?.at ?? 0);
@@ -86,6 +91,7 @@ function moodOf({ messages, work, isConnectionLost }: ChatState): Mood {
   const reply = latestReplyOf(messages);
   if (isConnectionLost) return 'lost';
   if (reply?.status === 'paused') return 'asleep';
+  if (reply?.status === 'waiting') return 'listening';
   if (reply?.status !== 'working') return work.length > 0 ? 'thinking' : 'idle';
   return reply.text && !reply.isRetrying ? 'writing' : 'thinking';
 }

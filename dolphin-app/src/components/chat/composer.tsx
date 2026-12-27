@@ -207,7 +207,7 @@ export const Composer = memo(function Composer({
               onFocus={() => setIsFocused(true)}
               onKeyPress={handleKeyPress}
               onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
-              placeholder="Ask in any language"
+              placeholder={replyStatus === 'waiting' ? 'Or say what to change' : 'Ask in any language'}
               placeholderTextColorClassName="accent-muted-foreground"
               className="absolute inset-x-0 top-0 max-h-[168px] min-h-10 pr-3 font-sans text-[16px] text-foreground web:py-2 web:leading-6 web:field-sizing-content web:resize-none web:caret-foreground web:outline-none"
               {...(Platform.OS === 'web' && { rows: 1 })}

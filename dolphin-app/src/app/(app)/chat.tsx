@@ -26,6 +26,7 @@ const IS_WEB = Platform.OS === 'web';
 const ANNOUNCEMENTS = {
   finished: 'Dolphin replied',
   failed: 'Dolphin could not reply',
+  waiting: 'Dolphin needs your approval',
   paused: 'Reply paused',
   stopped: 'Reply stopped',
   working: null,

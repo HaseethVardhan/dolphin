@@ -3,8 +3,9 @@ import { useEffect, useRef } from 'react';
 import { useLatestEnd } from '@/providers/chat-provider';
 
 const ANSWERED = '● Dolphin answered';
+const ASKED = '● Dolphin needs your approval';
 
-/** Says in the title of the tab that an answer came while the user was in another one. */
+/** Says in the title of the tab that an answer or a question came while the user was in another one. */
 export function TabNews() {
   const end = useLatestEnd();
   const lastEndRef = useRef(end);
@@ -16,13 +17,13 @@ export function TabNews() {
     lastEndRef.current = end || (lastEndRef.current ?? end);
     if (!isNew || !document.hidden) return;
     titleRef.current ??= document.title;
-    document.title = ANSWERED;
+    document.title = end.startsWith('waiting:') ? ASKED : ANSWERED;
   }, [end]);
 
   useEffect(() => {
     function restore() {
       if (titleRef.current === null) return;
-      if (document.title === ANSWERED) document.title = titleRef.current;
+      if (document.title === ANSWERED || document.title === ASKED) document.title = titleRef.current;
       titleRef.current = null;
     }
     document.addEventListener('visibilitychange', restore);

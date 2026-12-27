@@ -88,11 +88,13 @@ export function AssistantMessageView({
   const [isStepsOpen, setIsStepsOpen] = useState(false);
   const steps = message.steps.map(toAgentStep);
   const isShown = isLatest || isPicked;
+  /** It stopped because the user did not answer what it asked, and that says so itself. */
+  const isLeft = message.approvals?.some((one) => one.status === 'cancelled' || one.status === 'expired') ?? false;
   // Lets the message it answers land first.
   const [delay] = useState(status === 'working' && !text ? 420 : 0);
 
   const tray =
-    status === 'failed' || (Platform.OS !== 'web' && !isShown) ? null : (
+    status === 'failed' || status === 'waiting' || (Platform.OS !== 'web' && !isShown) ? null : (
       <ReplyTray
         getText={text ? () => toPlainText(text) : null}
         onRetry={isLatest ? session.retry : null}
@@ -102,9 +104,13 @@ export function AssistantMessageView({
       />
     );
   const reply = (
-    <Reply message={message} isConnectionLost={isConnectionLost} tray={tray}>
+    <Reply
+      message={message}
+      isConnectionLost={isConnectionLost}
+      onDecide={(approvalId, decision) => session.decide(message.id, approvalId, decision)}
+      tray={tray}>
       <Reveal>{isStepsOpen ? <StepList steps={steps} /> : null}</Reveal>
-      {status === 'paused' || status === 'stopped' ? (
+      {status === 'paused' || (status === 'stopped' && !isLeft) ? (
         <View className="flex-row items-center self-start pl-1.5 pt-0.5">
           <Text variant="note" tone="soft">
             {status === 'paused' ? 'Paused' : 'Stopped'}
