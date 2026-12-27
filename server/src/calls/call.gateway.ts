@@ -224,7 +224,8 @@ function callerAt(socket: WebSocket, hasCaptions: boolean): Caller {
     onChatChange: () => send({ type: "chat" }),
     onEnd: (reason, seconds, isSaved) => {
       send({ type: "ended", reason, seconds: Math.round(seconds), isSaved });
-      if (isSaved) socket.close(1000);
+      // The app closes the line itself, after it has said how well the microphone worked.
+      if (isSaved) setTimeout(() => socket.close(1000), GOODBYE_MS).unref();
     },
     onSaved: () => socket.close(1000),
     onReplaced: () => socket.close(1000),

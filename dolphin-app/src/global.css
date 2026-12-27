@@ -169,7 +169,7 @@
    */
   @media (hover: hover) and (pointer: fine) {
     .reply-place {
-      max-width: min(38rem, 100% - 9rem);
+      max-width: min(38rem, 100% - 8rem);
     }
 
     .reply-tray {

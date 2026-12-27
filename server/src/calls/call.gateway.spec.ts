@@ -3,9 +3,10 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
-import { after, before, beforeEach, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { Logger } from "@nestjs/common";
 import { WebSocket } from "ws";
 
 import type { ChatMessage, UserMessage } from "../chat/chat-message.ts";
@@ -400,6 +401,21 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     const ended = await eventually(() => line.heard.find(({ type }) => type === "ended"), "the end of the call");
     assert.equal(ended.reason, "goodbye");
     assert.ok(speech.spoken.includes("Bye, take care!"));
+  });
+
+  it("still hears how well the microphone worked once Dolphin has hung up, and closes the line of an app that says nothing", async () => {
+    const logged = mock.method(Logger.prototype, "log");
+    says.push(replyWithToolCalls([["endCall", {}]], { words: "Bye!" }));
+    const line = await phone();
+    await line.listens();
+    line.socket.on("message", (data, isSound) => {
+      if (!isSound && JSON.parse(String(data)).type === "ended") setTimeout(() => line.socket.send(JSON.stringify({ type: "report", device: "web", usualLevel: -31 })), 100);
+    });
+    speech.hear("Okay, bye.");
+    const report = () => logged.mock.calls.map(({ arguments: [words] }) => String(words)).find((words) => words.includes(`The microphone of call ${line.callId}`));
+    assert.match((await eventually(report, "the report")) ?? "", /"usualLevel":-31/);
+    logged.mock.restore();
+    assert.equal((await line.closed()).code, 1000);
   });
 
   it("ends a call that the user gives up before Dolphin picks up", async () => {

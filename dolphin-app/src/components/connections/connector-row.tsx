@@ -16,7 +16,7 @@ import { focusWhenShown } from '@/lib/focus';
 const DOES: Record<ConnectorId, string> = {
   gmail: 'Read, write and tidy mail',
   google_calendar: 'Read, create and manage events',
-  google_drive: 'Find, download, organize and share files',
+  google_drive: 'Find, read, organize and share files',
   google_docs: 'Read, create and edit documents',
   google_sheets: 'Read, create and edit spreadsheets',
   google_maps: 'Search places, directions and distances',
