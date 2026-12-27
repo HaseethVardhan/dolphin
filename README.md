@@ -1,0 +1,147 @@
+# Dolphin
+
+**Hand over the task. Get back the work.**
+
+Dolphin is a personal agent for life and work in India. Type to it or call it, in the language you already speak. It searches, reads, plans and writes, remembers what matters, reminds you, and works in your Gmail, Calendar, Drive, Docs and Sheets.
+
+Built on [Sarvam AI](https://www.sarvam.ai) for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), as one app for web, iOS and Android.
+
+## What it does today
+
+| | |
+| --- | --- |
+| **Talks on a call** | Real-time voice. You can cut it off, change language halfway, and keep typing meanwhile. Six voices, three speeds. |
+| **Does longer work** | Splits a big task into parts, works on them side by side in the background, and brings back one answer. Close the app and it goes on. |
+| **Searches and reads the web** | It reads live pages, and links the ones behind its answer. |
+| **Reads what you send** | Photos, PDFs, scans, Word, Excel, PowerPoint and text files. |
+| **Remembers** | Facts, rules and past conversations, from the chat and from calls. You can read and delete them. |
+| **Reminds you** | Once or on a repeat, by your own clock, or when a topic comes up again. |
+| **Works in your Google account** | Gmail, Calendar, Drive, Docs and Sheets, each connected with one tap. Mail goes only to people you name or are answering. |
+| **Shows its work** | Every step is visible. Pause a reply and it goes on from the same word. |
+
+## Sarvam at the core
+
+Dolphin hears, thinks, speaks, sees and remembers with Sarvam. Exa finds the web pages and Composio connects to Google. All the rest of the intelligence is Sarvam's.
+
+| Sarvam product | Model or API | What it does in Dolphin | Code |
+| --- | --- | --- | --- |
+| **Sarvam 105B** | `sarvam-105b` | Every reply, on calls and in the chat: reasoning, tool calls, background research, summaries, and what to remember | [run-agent.ts](server/src/agent-core/runtime/run-agent.ts), [memory-llm.ts](server/src/memory/memory-llm.ts) |
+| **Saaras** | `saaras:v4`, realtime WebSocket | Hears the caller as they speak, in any of the languages and in a mix of them | [sarvam.ts](server/src/calls/sarvam.ts) |
+| **Bulbul** | `bulbul:v4-flash`, streaming WebSocket | Speaks each sentence while the next one is still being written | [sarvam.ts](server/src/calls/sarvam.ts) |
+| **Document AI** | `doc-ai/v1` | Reads scanned PDFs, in Indian languages | [read-scan.ts](server/src/files/read-scan.ts) |
+| **Token Factory** | `gemma4` | Reads the photos that people send | [look-at-image.ts](server/src/files/look-at-image.ts) |
+| **Token Factory** | `embeddinggemma-2` | Finds memories by what they mean | [embeddings.service.ts](server/src/memory/embeddings.service.ts) |
+
+## Languages
+
+Ten Indian languages, and English. Dolphin answers in the language and script you use, Hinglish included.
+
+| Language | | Chat | Call |
+| --- | --- | :---: | :---: |
+| Hindi | हिन्दी | ✓ | ✓ |
+| Bengali | বাংলা | ✓ | ✓ |
+| Tamil | தமிழ் | ✓ | ✓ |
+| Telugu | తెలుగు | ✓ | ✓ |
+| Marathi | मराठी | ✓ | ✓ |
+| Gujarati | ગુજરાતી | ✓ | ✓ |
+| Kannada | ಕನ್ನಡ | ✓ | ✓ |
+| Malayalam | മലയാളം | ✓ | ✓ |
+| Punjabi | ਪੰਜਾਬੀ | ✓ | ✓ |
+| Odia | ଓଡ଼ିଆ | ✓ | ✓ |
+
+You can check this yourself. `npm run eval:languages` says a question aloud with Bulbul, has Saaras hear it, Sarvam 105B answer it and Bulbul speak the answer, then asks it again in writing. Every step has to stay in the language. All ten passed on 27 December 2026.
+
+## How a call works
+
+```mermaid
+flowchart LR
+  You(["You speak"]) -->|16 kHz| Saaras["Saaras v4<br/>hears"]
+  Saaras --> Agent["Sarvam 105B<br/>thinks and uses tools"]
+  Agent -->|sentence by sentence| Bulbul["Bulbul v4<br/>speaks"]
+  Bulbul -->|24 kHz| Ear(["You hear it"])
+  Agent <--> Tools["Web, memory, reminders,<br/>Gmail, Calendar, Drive,<br/>Docs, Sheets"]
+  Agent --> Chat[("Your one chat")]
+```
+
+The chat and the call are the same Dolphin, with the same memory. Work that you ask for on a call can come back in the chat.
+
+## Set it up
+
+You need Node.js 22.18, 24.11 or 26 and up, PostgreSQL, a [Sarvam API key](https://indus.sarvam.ai/key-management) and a free [Supabase](https://supabase.com) project for signing in.
+
+**1. Get the code**
+
+```bash
+git clone https://github.com/ashish200729/dolphin.git
+cd dolphin
+```
+
+**2. Start the server**
+
+```bash
+cd server
+npm install
+cp .env.example .env
+createdb dolphin
+```
+
+Fill in `server/.env`:
+
+| Variable | |
+| --- | --- |
+| `DATABASE_URL` | Required. Such as `postgresql://localhost:5432/dolphin` |
+| `SUPABASE_URL` | Required. Your project's address |
+| `LLM_API_KEY` | Required. Your Sarvam key. It covers the chat, calls, photos, scans and memory |
+| `EXA_API_KEY` | For [web search](https://dashboard.exa.ai/api-keys). Without it, Dolphin says that it cannot look things up |
+| `COMPOSIO_API_KEY` | For Gmail, Calendar, Drive, Docs and Sheets. See [GMAIL_SETUP.md](GMAIL_SETUP.md) |
+| `PINECONE_API_KEY`, `PINECONE_INDEX` | Optional. Without them, memory is searched in Postgres |
+| `REDIS_URL` | Optional. Without it, background jobs run in the server |
+
+```bash
+npm run contract:emit
+npm run migrate
+npm run dev
+```
+
+It says `Server running at http://localhost:3000`.
+
+**3. Start the app**, in a second terminal
+
+```bash
+cd dolphin-app
+npm install
+cp .env.example .env
+```
+
+Fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, then:
+
+```bash
+npm run web
+```
+
+Open the address it prints. For a phone, run `npx expo start` and scan the code with Expo Go.
+
+Signing in with email needs only the two Supabase values. [AUTH_SETUP.md](AUTH_SETUP.md) covers Google sign-in and the links in emails.
+
+## Check it
+
+| Command, in `server` | What it proves |
+| --- | --- |
+| `npm test` | The chat, calls, memory, files and connections, with a pretend model. Needs no keys and no database |
+| `npm run eval:languages` | All ten languages, by voice and in writing, with the real models |
+| `npm run eval:call` | Whole calls: cutting in, a lost line, research, reminders. Needs a [running test server](.agents/skills/verify-dolphin/SKILL.md) |
+| `npm run eval:memory` | What it saves, finds and forgets |
+| `npm run eval:routing` | That it starts the right work for what was asked |
+
+In `dolphin-app`, `npm test` checks the app's chat, calls and growing Markdown.
+
+## Where things are
+
+| | |
+| --- | --- |
+| [`dolphin-app`](dolphin-app) | The app and the landing page: Expo, React Native and Uniwind. [How it is built](dolphin-app/README.md) |
+| [`server`](server) | The agent, calls, memory and connections: NestJS, Prisma and PostgreSQL. [How it is built](server/README.md) |
+
+## Team
+
+DayOne: [Ashish Prajapati](https://github.com/ashish200729) and [Haseeth Vardhan](https://github.com/HaseethVardhan).
