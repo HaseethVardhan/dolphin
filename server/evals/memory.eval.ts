@@ -32,7 +32,7 @@ const findsAll = {
   deleteMemories: async () => true,
 };
 const store = new MemoryStore({ db }, findsAll as unknown as PineconeService);
-const jobs = new MemoryJobsService(store, { tell: () => {} });
+const jobs = new MemoryJobsService(store, { tell: () => {} }, { mayBegin: async () => {} });
 const memory = new MemoryService(store, jobs);
 
 interface Case {

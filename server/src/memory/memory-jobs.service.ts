@@ -21,8 +21,10 @@ import { LONGEST_SUMMARY } from "../chat/summary.ts";
 import { describeFiles, filesOf } from "../files/attached-file.ts";
 import type { Models } from "../prisma/contract.d.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
+import { UsageService } from "../usage/usage.service.ts";
 import { runBackgroundJson, runBackgroundText } from "./memory-llm.ts";
-import { type DueReminder, type ForgottenRow, MemoryStore, saidIn } from "./memory.store.ts";
+import { formatLocalDateTime } from "./memory-prompt.ts";
+import { type DueReminder, type ForgottenRow, MemoryStore, type Place, saidIn } from "./memory.store.ts";
 import {
   estimateTextTokens,
   MEMORY_LIMITS,
@@ -37,6 +39,10 @@ const EXTRACT_QUEUE = "dolphin-memory-extract";
 const EPISODES_QUEUE = "dolphin-memory-episodes";
 /** How late a reminder can be. */
 const CATCH_UP_EVERY_MS = 30_000;
+/** Later than this, it says what time it was for. */
+const LATE_MS = 10 * 60_000;
+const REMINDERS_AT_ONCE = 8;
+const SUMMARIES_AT_ONCE = 5;
 /** What was said matters more than all of a long answer. */
 const LONGEST_SAID = 6_000;
 /** All that is said in an hour, both sides. */
@@ -134,6 +140,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   constructor(
     @Inject(MemoryStore) private readonly store: MemoryStore,
     @Inject(NotificationService) private readonly notifications: Pick<NotificationService, "tell">,
+    @Inject(UsageService) private readonly usage: Pick<UsageService, "mayBegin">,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -744,12 +751,19 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   async processDueReminders(): Promise<void> {
     if (this.isStopping) return;
     try {
-      let isPosted: (boolean | undefined)[];
+      await this.store.releaseWaiting();
+      const now = new Date();
+      const summaries: DueReminder[] = [];
+      let after: Place | null = null;
       // It gets some at a time, and at eight in the morning there are more.
       do {
-        const due = await this.store.dueReminders();
-        isPosted = await Promise.all(due.map((reminder) => this.once(reminder.memoryId, () => this.remind(reminder))));
-      } while (isPosted.includes(true) && !this.isStopping);
+        const { due, last } = await this.store.dueReminders(now, after);
+        summaries.push(...due.filter(isSummaryTask));
+        await each(due.filter((reminder) => !isSummaryTask(reminder)), REMINDERS_AT_ONCE, (reminder) => this.remind(reminder));
+        after = last;
+      } while (after && !this.isStopping);
+      // The model writes these, and nobody else should have to wait for that.
+      await this.once("summaries", () => each(summaries, SUMMARIES_AT_ONCE, (reminder) => this.remind(reminder)));
     } catch (error) {
       this.logger.warn(
         `Could not process due reminders: ${error instanceof Error ? error.message : String(error)}`,
@@ -757,61 +771,54 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     }
   }
 
-  /** Whether the user was told. What does not work now stays due, and does not keep the others back. */
-  private async remind(reminder: DueReminder): Promise<boolean> {
-    const { userId, memoryId, content, needsApproval } = reminder;
-    try {
-      if (!(await this.store.isChatFree(userId))) return false;
-      const text = await this.reminderText(reminder);
-      if (!(await this.store.postReminder(reminder, text))) return false;
-      this.notifications.tell(userId, {
-        kind: "reminders",
-        title: titleOf(reminder),
-        body: withoutRequest(content),
-        // There it has a button to approve it with.
-        url: needsApproval ? "/tasks" : "/chat",
-        tag: memoryId,
-      });
-      return true;
-    } catch (error) {
-      this.logger.warn(`Could not remind ${userId}: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
-    }
+  /** What does not work now stays due, and does not keep the others back. */
+  private async remind(reminder: DueReminder): Promise<void> {
+    if (this.isStopping) return;
+    const { userId, memoryId, content, kind, dueAt } = reminder;
+    await this.once(memoryId, async () => {
+      try {
+        if (!(await this.store.isChatFree(userId))) return;
+        const summary = isSummaryTask(reminder) ? await this.summaryFor(reminder) : null;
+        const isLate = Date.now() - dueAt.getTime() > LATE_MS;
+        const when = isLate ? ` (this was for ${formatLocalDateTime(dueAt, await this.store.getUserTimezone(userId))})` : "";
+        const what = `${withoutRequest(content)}${when}`;
+        const text = summary ?? (kind === "task" ? `It is time for this: ${what}\n\nShall I do it now?` : `Reminder: ${what}`);
+        if (!(await this.store.postReminder(reminder, text))) return;
+        this.notifications.tell(userId, {
+          kind: "reminders",
+          title: summary ? "Your summary is ready" : kind === "task" ? "Task due" : isLate ? "Missed reminder" : "Reminder",
+          body: what,
+          url: "/chat",
+          tag: memoryId,
+        });
+      } catch (error) {
+        this.logger.warn(`Could not remind ${userId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   }
 
-  private async reminderText({ userId, content, kind, needsApproval, isRepeating }: DueReminder): Promise<string> {
-    const what = withoutRequest(content);
-    if (needsApproval) return `Approval needed for task: ${what}\n\nSay "approve" to proceed or "${isRepeating ? "skip" : "cancel"}" to leave it${isRepeating ? " out this time" : ""}.`;
-    if (kind === "task") return isSummaryTask(content) ? this.runSummaryTask(userId, content) : `Task due: ${what}`;
-    return `Reminder: ${what}`;
-  }
-
-  private async runSummaryTask(userId: string, instruction: string): Promise<string> {
-    if (!process.env.LLM_API_KEY) {
-      return `Scheduled summary task: ${instruction}`;
-    }
+  /** What was said in the last day. Null when it cannot be written, and then it is brought up like any other task. */
+  private async summaryFor({ userId, content }: DueReminder): Promise<string | null> {
+    if (!process.env.LLM_API_KEY) return null;
     const now = new Date();
-    const yesterday = new Date(now.getTime() - 24 * 3_600_000);
-    const messages = await this.store.getMessagesBetween(userId, yesterday, now);
-    if (messages.length === 0) {
-      return "There were no messages in the last 24 hours to summarise.";
-    }
+    const messages = await this.store.getMessagesBetween(userId, new Date(now.getTime() - 24 * 3_600_000), now);
+    if (messages.length === 0) return "There were no messages in the last 24 hours to summarise.";
     const transcript = messages
       .map((m) => `${speakerOf(m)}: ${saidIn(m).slice(0, LONGEST_SAID)}`)
       .join("\n");
-    const withoutSummary = `Scheduled summary task: ${instruction}`;
     try {
+      await this.usage.mayBegin(userId);
       const summary = await runBackgroundText(
         "Summarise the user's recent chat concisely in the same language they used. Only answer the task instruction.",
-        `Task: ${instruction}\n\nChat:\n${transcript}`,
+        `Task: ${content}\n\nChat:\n${transcript}`,
         { userId, signal: this.shutdown.signal },
       );
-      return summary || withoutSummary;
+      return summary || null;
     } catch (error) {
       // It stays due, and the next server writes it.
       if (this.isStopping) throw error;
       this.logger.warn(`Summary task failed: ${error instanceof Error ? error.message : String(error)}`);
-      return withoutSummary;
+      return null;
     }
   }
 }
@@ -829,15 +836,21 @@ function ownKey(key: string, content: string, known: Map<string, string>): strin
   return `${label}_${number}`;
 }
 
-/** Above what it is about, in a notification. */
-function titleOf({ content, kind, needsApproval }: DueReminder): string {
-  if (needsApproval) return "Approve this task?";
-  if (kind === "remind") return "Reminder";
-  return isSummaryTask(content) ? "Your summary is ready" : "Task due";
+/** Works on some at the same time, so that a thousand of them leave the database to others too. */
+async function each<T>(items: T[], atOnce: number, work: (item: T) => Promise<unknown>): Promise<void> {
+  const left = [...items];
+  await Promise.all(
+    Array.from({ length: atOnce }, async () => {
+      for (let item = left.shift(); item !== undefined; item = left.shift()) await work(item);
+    }),
+  );
 }
 
-function isSummaryTask(content: string): boolean {
-  return /\b(summari[sz]e|summary|saaransh|recap)\b/i.test(content);
+/** Only of the chat. "Summarise my mails" has to look into them, which the user is asked about like any other task. */
+function isSummaryTask({ kind, content }: DueReminder): boolean {
+  const isSummary = /\b(?:summari[sz]e|summary|saaransh|recap)\b|सारांश/i.test(content);
+  const isOfChat = /\b(?:chats?|conversations?|baa?t[ -]?cheet|my (?:day|week)|we (?:talked|discussed|spoke|said))\b|बातचीत/i.test(content);
+  return kind === "task" && isSummary && isOfChat;
 }
 
 /** The host sleeps when nobody is connected, and does not see that we are still at it. */

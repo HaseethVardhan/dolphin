@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 export const MEMORY_TYPES = ["semantic", "episodic", "procedural", "prospective"] as const;
 export type MemoryType = (typeof MEMORY_TYPES)[number];
 
@@ -161,25 +159,7 @@ export interface RememberInput {
   triggerType?: ReminderTriggerType;
   dueAt?: string;
   repeatRule?: string;
-  needsApproval?: boolean;
 }
-
-export const rememberInputSchema = z.object({
-  type: z.enum(["semantic", "procedural", "prospective"]),
-  content: z.string().trim().min(1).max(2_000),
-  category: z.enum(SEMANTIC_CATEGORIES).optional(),
-  key: z.string().trim().min(1).max(80).optional(),
-  value: z.string().trim().min(1).max(500).optional(),
-  importance: z.number().int().min(1).max(5).optional(),
-  pinned: z.boolean().optional(),
-  expiresAt: z.string().optional(),
-  trigger: z.string().trim().min(1).max(200).optional(),
-  kind: z.enum(REMINDER_KINDS).optional(),
-  triggerType: z.enum(REMINDER_TRIGGER_TYPES).optional(),
-  dueAt: z.string().optional(),
-  repeatRule: z.string().trim().min(1).max(200).optional(),
-  needsApproval: z.boolean().optional(),
-});
 
 /** Normalize semantic keys to short lowercase labels so facts match across languages. */
 export function normalizeMemoryKey(raw: string): string {

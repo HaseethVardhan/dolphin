@@ -13,7 +13,7 @@ const LONGEST_REMINDER = 300;
  * Formats the always-loaded portion of memory for the system prompt:
  * 1. Pinned semantic facts (user profile & basic details, up to 20)
  * 2. All active procedural rules (up to 30)
- * 3. Prospective reminders/tasks due in the next 24 hours (or overdue pending/waiting)
+ * 3. Prospective reminders/tasks due in the next 24 hours (or overdue)
  * 4. Reminders that wait for a topic (up to 20). Left to a search, one in four never came up.
  *
  * Unpinned semantic facts and episodic memories are NOT pre-injected;
@@ -84,13 +84,12 @@ function formatReminder(item: MemoryItem, timezone: string, now: Date): string {
   const r = item.reminder;
   if (!r) return `- ${short(item.content)}`;
   const kindLabel = r.kind === "task" ? "task" : "reminder";
-  const statusNote = r.status === "waiting_approval" ? ", waiting approval" : "";
   const due = r.dueAt
     ? formatLocalDateTime(new Date(r.dueAt), timezone)
     : "no time set";
   const overdue = r.dueAt && new Date(r.dueAt) < now && r.status === "pending" ? ", overdue" : "";
   const repeat = r.repeatRule ? `, repeats: ${r.repeatRule}` : "";
-  return `- [${r.memoryId}] (${kindLabel}${statusNote}${overdue}${repeat}, due: ${due}) ${short(item.content)}`;
+  return `- [${r.memoryId}] (${kindLabel}${overdue}${repeat}, due: ${due}) ${short(item.content)}`;
 }
 
 export function formatLocalDateTime(date: Date, timezone: string): string {

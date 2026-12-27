@@ -74,7 +74,9 @@ export const remember = tool({
     kind: z
       .enum(["remind", "task"])
       .optional()
-      .describe("For prospective memories: remind the user or do a task."),
+      .describe(
+        "For prospective memories. `remind` for something the user does themselves. `task` for something they want you to do: at its time you ask them in the chat whether to do it now, and it is done once they say yes. So never say that it will be done by itself.",
+      ),
     triggerType: z
       .enum(["time", "topic"])
       .optional()
@@ -90,10 +92,6 @@ export const remember = tool({
       .max(200)
       .optional()
       .describe("Optional RFC 5545 RRULE like FREQ=DAILY or FREQ=WEEKLY;BYDAY=MO."),
-    needsApproval: z
-      .boolean()
-      .optional()
-      .describe("For tasks: false for reading/summarising chats or memories; true for sending, changing, deleting, or spending."),
   }),
   contextSchema: memoryAccessSchema,
   execute: async ({ content, value, ...input }, { context, messages }) => {
