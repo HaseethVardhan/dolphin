@@ -1,15 +1,24 @@
 import '@/global.css';
 
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
+import {
+  DarkTheme,
+  DefaultTheme,
+  type Href,
+  Stack,
+  ThemeProvider,
+  usePathname,
+  useRouter,
+} from 'expo-router';
 import * as SystemUI from 'expo-system-ui';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useEffectEvent } from 'react';
 import { Platform, View } from 'react-native';
 import { useCSSVariable, useUniwind } from 'uniwind';
 
 import { KeyboardProvider } from '@/components/keyboard/keyboard';
-import { TravelDot } from '@/components/ui/motion';
+import { Waiting } from '@/components/ui/waiting';
 import { useAppFonts } from '@/lib/fonts';
 import { applyTheme } from '@/lib/preferences';
+import { keepWantedScreen, takeWantedScreen } from '@/lib/wanted-screen';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
 applyTheme();
@@ -28,15 +37,31 @@ const COLOR_VARIABLES = [
 function AuthGate() {
   const { session, isLoading, needsNewPassword } = useAuth();
   const isSignedIn = session !== null;
-  const isLandingPage = usePathname() === '/' && Platform.OS === 'web';
+  const isIn = isSignedIn && !needsNewPassword;
+  const router = useRouter();
+  const pathname = usePathname();
+  const isLandingPage = pathname === '/' && Platform.OS === 'web';
+
+  const lookWhoIsHere = useEffectEvent(() => {
+    if (!isLoading && !isSignedIn) keepWantedScreen();
+  });
+  useEffect(() => lookWhoIsHere(), [isLoading]);
+
+  const goWhereTheyWanted = useEffectEvent(() => {
+    // The page for links from mails and from Google does so itself.
+    if (pathname.startsWith('/auth/')) return;
+    const wanted = takeWantedScreen();
+    if (wanted) router.replace(wanted as Href);
+  });
+  useEffect(() => {
+    if (isIn) goWhereTheyWanted();
+  }, [isIn]);
 
   // The landing page is for everyone, so it never waits for the session.
   if (isLoading && !isLandingPage) {
     return (
-      <View
-        accessibilityLabel="Loading"
-        className="flex-1 items-center justify-center bg-background">
-        <TravelDot />
+      <View className="flex-1 items-center justify-center bg-background">
+        <Waiting label="Loading" />
       </View>
     );
   }
@@ -45,7 +70,7 @@ function AuthGate() {
     <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
       <Stack.Screen name="index" />
       <Stack.Protected
-        guard={isSignedIn && !needsNewPassword}
+        guard={isIn}
         redirectTo={isSignedIn ? 'reset-password' : 'login'}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>

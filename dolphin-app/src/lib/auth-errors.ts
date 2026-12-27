@@ -25,10 +25,6 @@ const LINK_IS_USED_UP: Message = {
 };
 
 const MESSAGES: Record<string, Message> = {
-  ERR_WEB_BROWSER_BLOCKED: {
-    title: 'Your browser blocked the Google window',
-    advice: 'Allow pop-ups for this page, then try again.',
-  },
   bad_code_verifier: {
     title: 'A newer link replaced this one',
     advice: 'Open the latest email, or ask for a new link.',
@@ -52,22 +48,18 @@ const MESSAGES: Record<string, Message> = {
     title: 'Too many attempts',
     advice: 'Wait a few minutes, then try again.',
   },
-  pkce_code_verifier_not_found: {
-    title: 'Open this link where you asked for it',
-    advice:
-      'It only works on the same device. If you were confirming your email, that is done and you can sign in.',
-  },
   user_already_exists: EMAIL_TAKEN_MESSAGE,
 };
 
 /** Why the page that sent the user back did not sign them in. */
 export function redirectErrorMessage(params: Record<string, string>): Message {
-  const { error, error_code: code, error_description: description } = params;
+  const { error, error_code: code } = params;
   if (code && MESSAGES[code]) return MESSAGES[code];
   if (error === 'access_denied' && !code) {
     return { title: 'Google did not get your permission', advice: 'Try again, or use your email.' };
   }
-  return { title: description ?? error, advice: 'Try again, or ask for a new link.' };
+  // Anyone can write a link to this page. What it says is never shown, or it would be under our name.
+  return { title: 'It could not be checked', advice: 'Try again, or ask for a new link.' };
 }
 
 export async function attempt(action: () => Promise<AuthActionResult>): Promise<AuthActionResult> {
