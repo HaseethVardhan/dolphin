@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { listen } from "./model-server.ts";
@@ -46,8 +47,21 @@ export async function startComposio(address = "asha@gmail.com") {
   const mails: FakeMail[] = [];
   /** What proves that a user agreed, and to which account. */
   const proofs = new Map<string, string>();
-  const state = { address, proofs, draftHeaders: TO_RAVI as typeof TO_RAVI | undefined, answer: undefined as Answer | undefined, mails, accounts, requests, url: "", stop: () => {} };
-  let made = 0;
+  const state = {
+    address,
+    proofs,
+    draftHeaders: TO_RAVI as typeof TO_RAVI | undefined,
+    answer: undefined as Answer | undefined,
+    downloadBytes: Buffer.from("Hello from Google Drive"),
+    downloadContentLength: undefined as number | undefined,
+    downloadMime: "text/plain",
+    downloadName: "note.txt",
+    mails,
+    accounts,
+    requests,
+    url: "",
+    stop: () => {},
+  };
 
   const run = (request: ToolRequest): unknown => {
     const { tool, arguments: input } = request;
@@ -165,6 +179,84 @@ export async function startComposio(address = "asha@gmail.com") {
         };
       case "GOOGLECALENDAR_CALENDARS_DELETE":
         return { message: "Calendar deleted" };
+      case "GOOGLEDRIVE_GET_ABOUT":
+        return { kind: "drive#about", user: { emailAddress: state.address, displayName: "Asha" } };
+      case "GOOGLEDRIVE_FIND_FILE":
+        return { files: [{ id: "file-1", name: "Budget.xlsx", mimeType: "application/vnd.google-apps.spreadsheet" }] };
+      case "GOOGLEDRIVE_FIND_FOLDER":
+        return { folders: [{ id: "folder-1", name: "Work" }] };
+      case "GOOGLEDRIVE_GET_FILE_METADATA":
+        return { id: input.fileId, name: "Budget.xlsx", mimeType: "application/vnd.google-apps.spreadsheet" };
+      case "GOOGLEDRIVE_DOWNLOAD_FILE":
+        return {
+          id: input.fileId,
+          kind: "drive#file",
+          name: state.downloadName,
+          mimeType: state.downloadMime,
+          display_url: "https://drive.google.com/file/d/file-1",
+          downloaded_file_content: {
+            name: state.downloadName,
+            mimetype: state.downloadMime,
+            s3url: `${state.url}/download/${encodeURIComponent(state.downloadName)}`,
+          },
+        };
+      case "GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE":
+        return {
+          file_id: input.fileId,
+          display_url: "https://drive.google.com/file/d/file-1",
+          link_label: "Open",
+          export_mime_type: input.mimeType,
+          size_bytes: state.downloadContentLength ?? state.downloadBytes.length,
+          file: {
+            name: state.downloadName,
+            mimetype: String(input.mimeType ?? state.downloadMime),
+            s3url: `${state.url}/download/${encodeURIComponent(state.downloadName)}`,
+          },
+        };
+      case "GOOGLEDRIVE_CREATE_FILE":
+      case "GOOGLEDRIVE_CREATE_FILE_FROM_TEXT":
+      case "GOOGLEDRIVE_CREATE_FOLDER":
+      case "GOOGLEDRIVE_UPLOAD_FILE":
+      case "GOOGLEDRIVE_COPY_FILE_ADVANCED":
+      case "GOOGLEDRIVE_CREATE_SHORTCUT_TO_FILE":
+        return { id: `file-${requests.length}`, name: input.name ?? input.file_name ?? "New file" };
+      case "GOOGLEDRIVE_LIST_PERMISSIONS":
+        return { permissions: [{ id: "perm-1", role: "owner", type: "user", emailAddress: state.address }] };
+      case "GOOGLEDOCS_SEARCH_DOCUMENTS":
+        return { documents: [{ id: "doc-1", name: "Notes" }] };
+      case "GOOGLEDOCS_CREATE_DOCUMENT":
+      case "GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN":
+      case "GOOGLEDOCS_COPY_DOCUMENT":
+        return { documentId: `doc-${requests.length}`, title: input.title ?? "Doc" };
+      case "GOOGLEDOCS_EXPORT_DOCUMENT_AS_PDF":
+        return {
+          file_id: input.file_id,
+          mime_type: "application/pdf",
+          size_bytes: state.downloadContentLength ?? state.downloadBytes.length,
+          display_url: "https://docs.google.com/document/d/doc-1",
+          download_url: {
+            name: state.downloadName,
+            mimetype: "application/pdf",
+            s3url: `${state.url}/download/${encodeURIComponent(state.downloadName)}`,
+          },
+        };
+      case "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT":
+        return { text: "Hello from Doc" };
+      case "GOOGLESHEETS_SEARCH_SPREADSHEETS":
+        return { spreadsheets: [{ id: "sheet-1", name: "Budget" }] };
+      case "GOOGLESHEETS_CREATE_GOOGLE_SHEET1":
+        return { spreadsheetId: `sheet-${requests.length}`, title: input.title ?? "Sheet" };
+      case "GOOGLESHEETS_VALUES_GET":
+        return { range: input.range, values: [["Item", "Cost"], ["Tea", "50"]] };
+      case "GOOGLESHEETS_EXPORT_DRIVE_FILE":
+      case "GOOGLESHEETS_EXPORT_SHEET_AS_PDF":
+        return {
+          file: {
+            name: state.downloadName,
+            mimetype: String(input.mime_type ?? "application/pdf"),
+            s3url: `${state.url}/download/${encodeURIComponent(state.downloadName)}`,
+          },
+        };
       default:
         return { id: `sent-${requests.length}`, threadId: "t-sent" };
     }
@@ -181,6 +273,20 @@ export async function startComposio(address = "asha@gmail.com") {
       response.end(JSON.stringify(value));
     };
 
+    if (kind === "download") {
+      if (state.downloadContentLength !== undefined) {
+        response.writeHead(200, {
+          "content-type": state.downloadMime,
+          "content-length": String(state.downloadContentLength),
+        });
+        return response.end();
+      }
+      response.writeHead(200, {
+        "content-type": state.downloadMime,
+        "content-length": String(state.downloadBytes.length),
+      });
+      return response.end(state.downloadBytes);
+    }
     if (kind === "agree" && id) {
       const account = accounts.get(id);
       if (!account) return send({}, 404);
@@ -195,7 +301,7 @@ export async function startComposio(address = "asha@gmail.com") {
     }
     if (kind === "connected_accounts") {
       if (id === "link") {
-        const accountId = `ca_${++made}`;
+        const accountId = `ca_${randomUUID()}`;
         accounts.set(accountId, { id: accountId, user_id: input.user_id, status: "INITIATED", callback: input.callback_url });
         return send({ link_token: "lk", redirect_url: `${state.url}/agree/${accountId}`, expires_at: "", connected_account_id: accountId }, 201);
       }
@@ -234,5 +340,8 @@ export async function startComposio(address = "asha@gmail.com") {
   process.env.COMPOSIO_API_KEY = "test-key";
   delete process.env.COMPOSIO_GMAIL_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GOOGLECALENDAR_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_GOOGLEDRIVE_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_GOOGLEDOCS_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_GOOGLESHEETS_AUTH_CONFIG_ID;
   return state;
 }

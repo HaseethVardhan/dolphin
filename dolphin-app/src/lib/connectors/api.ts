@@ -1,6 +1,6 @@
 import { authorizedJson } from '@/lib/authorized-json';
 
-export type ConnectorId = 'gmail' | 'google_calendar';
+export type ConnectorId = 'gmail' | 'google_calendar' | 'google_drive' | 'google_docs' | 'google_sheets';
 
 export interface Connector {
   id: ConnectorId;

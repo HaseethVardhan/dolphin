@@ -2,8 +2,11 @@ import type { LanguageModelUsage, ModelMessage } from "ai";
 
 import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { CallLine } from "../tools/call.ts";
+import type { DocsAccess } from "../tools/docs-access.ts";
+import type { DriveAccess } from "../tools/drive-access.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
+import type { SheetsAccess } from "../tools/sheets-access.ts";
 import type { WorkDesk } from "../tools/work.ts";
 import type { SpeakingStyle } from "./instructions.ts";
 
@@ -33,6 +36,12 @@ export interface AgentInput {
   mail?: MailAccess;
   /** The Google Calendar of the user. Without it, Dolphin can only say where to connect it. */
   calendar?: CalendarAccess;
+  /** The Google Drive of the user. Without it, Dolphin can only say where to connect it. */
+  drive?: DriveAccess;
+  /** The Google Docs of the user. Without it, Dolphin can only say where to connect it. */
+  docs?: DocsAccess;
+  /** The Google Sheets of the user. Without it, Dolphin can only say where to connect it. */
+  sheets?: SheetsAccess;
   /**
    * A helper does one part of longer work for Dolphin. It only reads, and reports. The writer turns the
    * reports into an answer, and uses no tools. The summarizer keeps the notes of a long chat. The caller

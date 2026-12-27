@@ -15,18 +15,24 @@ import { resolveModel } from "../providers/resolve-model.ts";
 import {
   agentTools,
   CALENDAR_TOOLS,
+  DOCS_TOOLS,
+  DRIVE_TOOLS,
   isHidden,
   LINE_TOOLS,
   MAIL_TOOLS,
   MEMORY_TOOLS,
   READING_TOOLS,
+  SHEETS_TOOLS,
   type ToolName,
   visibleTextOf,
   WORK_TOOLS,
 } from "../tools/index.ts";
 import type { CalendarAccess } from "../tools/calendar-access.ts";
+import type { DocsAccess } from "../tools/docs-access.ts";
+import type { DriveAccess } from "../tools/drive-access.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
+import type { SheetsAccess } from "../tools/sheets-access.ts";
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
 import { createWebAccess } from "../tools/web-access.ts";
 import type { CallLine } from "../tools/call.ts";
@@ -258,6 +264,9 @@ function toolsFor(
     hasMemory,
     hasMail,
     hasCalendar,
+    hasDrive,
+    hasDocs,
+    hasSheets,
   }: {
     mustAnswer: boolean;
     hasDesk: boolean;
@@ -265,6 +274,9 @@ function toolsFor(
     hasMemory: boolean;
     hasMail: boolean;
     hasCalendar: boolean;
+    hasDrive: boolean;
+    hasDocs: boolean;
+    hasSheets: boolean;
   },
 ): ToolName[] {
   if (ROLES_WITHOUT_TOOLS.includes(role)) return [];
@@ -276,6 +288,9 @@ function toolsFor(
     ...(hasMemory ? MEMORY_TOOLS : []),
     ...(hasMail && role === "dolphin" ? MAIL_TOOLS : []),
     ...(hasCalendar && role === "dolphin" ? CALENDAR_TOOLS : []),
+    ...(hasDrive && role === "dolphin" ? DRIVE_TOOLS : []),
+    ...(hasDocs && role === "dolphin" ? DOCS_TOOLS : []),
+    ...(hasSheets && role === "dolphin" ? SHEETS_TOOLS : []),
     ...(hasLine ? LINE_TOOLS : []),
   ];
 }
@@ -295,6 +310,9 @@ interface StepInput
       | "memoryAccess"
       | "mail"
       | "calendar"
+      | "drive"
+      | "docs"
+      | "sheets"
     > {
   /** The starter only says that work has begun. */
   role?: PromptRole;
@@ -329,6 +347,9 @@ async function* streamStep({
   memoryAccess,
   mail,
   calendar,
+  drive,
+  docs,
+  sheets,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -347,6 +368,9 @@ async function* streamStep({
       timeZone,
       mailAccount: mail?.account,
       calendarAccount: calendar?.account,
+      driveAccount: drive?.account,
+      docsAccount: docs?.account,
+      sheetsAccount: sheets?.account,
       style,
     }),
     messages: fitContext(
@@ -372,6 +396,9 @@ async function* streamStep({
       hasMemory: memoryAccess !== undefined,
       hasMail: mail !== undefined,
       hasCalendar: calendar !== undefined,
+      hasDrive: drive !== undefined,
+      hasDocs: docs !== undefined,
+      hasSheets: sheets !== undefined,
     }),
     toolsContext: {
       searchWeb: webAccess,
@@ -391,6 +418,10 @@ async function* streamStep({
       ...sharedBy(MAIL_TOOLS, mail as MailAccess),
       // Nor these without a calendar.
       ...sharedBy(CALENDAR_TOOLS, calendar as CalendarAccess),
+      // Nor these without Drive, Docs, or Sheets.
+      ...sharedBy(DRIVE_TOOLS, drive as DriveAccess),
+      ...sharedBy(DOCS_TOOLS, docs as DocsAccess),
+      ...sharedBy(SHEETS_TOOLS, sheets as SheetsAccess),
     },
     repairToolCall,
     ...(ROLES_IN_A_HURRY.includes(role) && { providerOptions: WITHOUT_THINKING }),

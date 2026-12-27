@@ -23,11 +23,8 @@ import { z } from "zod";
 import { type AuthenticatedUser, CurrentUser } from "../auth/decorators/current-user.decorator.ts";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
 import { toStorable } from "../chat/chat-message.ts";
-import { AttachmentService } from "./attachment.service.ts";
+import { AttachmentService, MOST_BYTES } from "./attachment.service.ts";
 import { imageTypeOf } from "./file-kind.ts";
-
-/** The app knows the same limit, and tells the user before it sends anything. */
-const MOST_BYTES = 20 * 1024 * 1024;
 
 const LONGEST_NAME = 200;
 

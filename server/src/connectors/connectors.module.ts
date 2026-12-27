@@ -1,16 +1,24 @@
 import { Module } from "@nestjs/common";
 
+import { FilesModule } from "../files/files.module.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { CalendarClient } from "./calendar/calendar-client.ts";
 import { CalendarService } from "./calendar/calendar.service.ts";
 import { ComposioService } from "./composio.service.ts";
 import { ConnectionService } from "./connection.service.ts";
 import { ConnectorsController } from "./connectors.controller.ts";
+import { DocsClient } from "./docs/docs-client.ts";
+import { DocsService } from "./docs/docs.service.ts";
+import { DriveClient } from "./drive/drive-client.ts";
+import { DriveService } from "./drive/drive.service.ts";
 import { GmailClient } from "./gmail/gmail-client.ts";
 import { GmailService } from "./gmail/gmail.service.ts";
 import { NewMailService } from "./gmail/new-mail.service.ts";
+import { SheetsClient } from "./sheets/sheets-client.ts";
+import { SheetsService } from "./sheets/sheets.service.ts";
 
 @Module({
+  imports: [FilesModule],
   controllers: [ConnectorsController],
   providers: [
     PrismaService,
@@ -21,7 +29,13 @@ import { NewMailService } from "./gmail/new-mail.service.ts";
     NewMailService,
     CalendarClient,
     CalendarService,
+    DriveClient,
+    DriveService,
+    DocsClient,
+    DocsService,
+    SheetsClient,
+    SheetsService,
   ],
-  exports: [GmailService, CalendarService],
+  exports: [GmailService, CalendarService, DriveService, DocsService, SheetsService],
 })
 export class ConnectorsModule {}

@@ -5,7 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 
-import { ConnectorRow, NextRow, type ShownConnector } from '@/components/connections/connector-row';
+import { ConnectorRow, type ShownConnector } from '@/components/connections/connector-row';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,9 @@ import { useAuth } from '@/providers/auth-provider';
 const NOT_ASKED_YET: ShownConnector[] = [
   { id: 'gmail', name: 'Gmail', status: 'unknown', account: null, newMailAlerts: false },
   { id: 'google_calendar', name: 'Google Calendar', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'google_drive', name: 'Google Drive', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'google_docs', name: 'Google Docs', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'google_sheets', name: 'Google Sheets', status: 'unknown', account: null, newMailAlerts: false },
 ];
 
 export function generateMetadata(): Metadata {
@@ -158,7 +161,6 @@ export default function ConnectionsScreen() {
               />
             </Fragment>
           ))}
-          <NextRow icon="file" name="Google Drive" />
         </View>
         <Text variant="note" tone="soft" className="px-1">
           Google will show the name Composio, the service that keeps your sign-in safe. Dolphin sends mail only when
