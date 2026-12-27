@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -8,6 +9,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
   Query,
   StandardSchemaValidationPipe,
   UseGuards,
@@ -25,10 +27,14 @@ const listQuerySchema = z.object({
   type: z.enum(MEMORY_TYPES).optional(),
 });
 
+const nameSchema = z.object({
+  name: z.string().trim().min(1).max(40).regex(/^[^\p{Cc}]+$/u),
+});
+
 const reminderActionSchema = z.object({
   action: z.enum(REMINDER_ACTIONS),
-  dueAt: z.string().optional(),
-  repeatRule: z.string().optional(),
+  dueAt: z.string().max(100).optional(),
+  repeatRule: z.string().trim().max(200).optional(),
 });
 
 const pushTokenSchema = z.object({
@@ -52,6 +58,17 @@ export class MemoryController {
     @Query({ schema: listQuerySchema }) query: z.infer<typeof listQuerySchema>,
   ) {
     return { memories: await this.memory.listMemories(userId, query.type) };
+  }
+
+  /** What the user says at the welcome. Later they tell Dolphin in the chat. */
+  @Put("name")
+  async saveName(
+    @CurrentUser() { id: userId }: AuthenticatedUser,
+    @Body({ schema: nameSchema }) { name }: z.infer<typeof nameSchema>,
+  ) {
+    const { warning } = await this.memory.saveName(userId, name);
+    if (warning) throw new BadRequestException("This name cannot be saved.");
+    return { saved: true };
   }
 
   @Get("reminders")

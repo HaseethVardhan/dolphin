@@ -68,20 +68,41 @@ export function nextOccurrence(repeatRule: string, dueAt: Date, after: Date, tim
   if (options.until && /UNTIL=\d{8}T\d{6}Z/i.test(text)) options.until = toClock(options.until, timezone);
   else if (options.until && !/UNTIL=\d{8}T/i.test(text)) options.until = new Date(options.until.getTime() + 86_399_000);
 
-  const from = toClock(after, timezone);
+  // When the clocks go back, a later moment can show an earlier time, at which it has come already.
+  const from = new Date(Math.max(toClock(after, timezone).getTime(), after > dueAt ? start.getTime() : 0));
   const rule = new RRule(options);
   if (!options.count) {
     const next = rule.after(from, false);
-    return next && { dueAt: fromClock(next, timezone), repeatRule };
+    return next && occurrenceAt(next, repeatRule, options, timezone);
   }
   const all = rule.all();
   const index = all.findIndex((time) => time > from);
   const next = all[index];
   if (!next) return null;
-  return {
-    dueAt: fromClock(next, timezone),
-    repeatRule: text.replace(/COUNT=\d+/i, `COUNT=${options.count - index}`),
-  };
+  return occurrenceAt(next, text.replace(/COUNT=\d+/i, `COUNT=${options.count - index}`), options, timezone);
+}
+
+/**
+ * When the clocks go forward they leave out an hour, and what is due in it comes an hour later. The rule then
+ * says which hour is meant, or it would come later from that day on.
+ */
+function occurrenceAt(clock: Date, repeatRule: string, { freq, byhour, byminute }: Partial<Options>, timezone: string): Occurrence {
+  const dueAt = fromClock(clock, timezone);
+  const isMoved = toClock(dueAt, timezone).getTime() !== clock.getTime();
+  if (!isMoved || freq === RRule.HOURLY) return { dueAt, repeatRule };
+  const hour = byhour === undefined ? `;BYHOUR=${clock.getUTCHours()}` : "";
+  const minute = byminute === undefined ? `;BYMINUTE=${clock.getUTCMinutes()}` : "";
+  return { dueAt, repeatRule: `${repeatRule}${hour}${minute}` };
+}
+
+/**
+ * The rule for a reminder that is moved to another time, which then says when it comes. A time in the rule would
+ * win over it, whether we put it there or the model did. Several times a day are more than a time, and stay.
+ */
+export function withoutTime(repeatRule: string): string {
+  const rule = clean(repeatRule);
+  if (/FREQ=HOURLY/i.test(rule)) return rule;
+  return rule.split(";").filter((part) => !/^BY(?:HOUR|MINUTE)=\d+$/i.test(part)).join(";");
 }
 
 function clean(repeatRule: string): string {
