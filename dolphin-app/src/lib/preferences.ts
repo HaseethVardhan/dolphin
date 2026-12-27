@@ -15,8 +15,8 @@ export interface Preferences {
   isDolphinLively: boolean;
   /** Whether the menu stays open where there is room for it. */
   isMenuOpen: boolean;
-  /** Whether the user knows where their voice goes in a call, and agreed to it. */
-  hasAgreedToCalls: boolean;
+  /** The users who know where their voice goes in a call, and agreed to it. */
+  agreedToCalls: string[];
   voice: VoiceId;
   callPace: Pace;
   /** Whether this device is notified, once the system allows it. */
@@ -29,7 +29,7 @@ const DEFAULTS: Preferences = {
   theme: 'system',
   isDolphinLively: true,
   isMenuOpen: true,
-  hasAgreedToCalls: false,
+  agreedToCalls: [],
   voice: 'ishita',
   callPace: 'natural',
   wantsNotifications: true,
@@ -85,6 +85,15 @@ export function usePreference<Name extends keyof Preferences>(name: Name): Prefe
     () => preferences[name],
     () => DEFAULTS[name],
   );
+}
+
+/** Somebody else who used this device before cannot agree for them. */
+export function useHasAgreedToCalls(userId: string): boolean {
+  return usePreference('agreedToCalls').includes(userId);
+}
+
+export function agreeToCalls(userId: string): void {
+  setPreference('agreedToCalls', [...readPreference('agreedToCalls'), userId]);
 }
 
 export function applyTheme(): void {
