@@ -342,7 +342,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     );
     // Before it has to be, so that hardly any reply ever waits for it.
     if (isFull && !this.isStopping) {
-      waitUntil(this.compaction.compact(run.userId), { signal: AbortSignal.timeout(LONGEST_AWAKE_MS) });
+      waitUntil(this.compaction.compact(run.userId, true), { signal: AbortSignal.timeout(LONGEST_AWAKE_MS) });
     }
   }
 

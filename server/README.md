@@ -231,15 +231,17 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 | How full the window is | What happens |
 | --- | --- |
 | Under 75% | Nothing. The chat only grows at its end, so the provider reads nearly all of it from its cache. |
-| 75% | The summary is written behind the replies. It takes 20 to 60 seconds, and nobody waits for it. |
+| 75% | The summary is written behind the replies. It takes 20 to 60 seconds, nobody waits for it, and it lets replies go first when the model is busy. |
 | 90%, before or in the middle of a reply, or the provider says it is too much | The reply waits for the summary, at most 90 seconds, and goes on with it. This happens when a lot is added at once, or in a chat from before there were summaries. |
 
 - `LLM_CONTEXT_WINDOW` says how much the model can read. All limits are shares of it (`runtime/context-window.ts`, `chat/summary.ts`), so another model needs only that setting.
 - Sarvam refuses a request by a count of its own, a token for every 4 bytes, before it counts the real ones. For Hindi that is about twice too high, so a chat in Hindi is full at about 50,000 real tokens. `estimateTokens` counts the same way, and the real count of the last reply is looked at too.
 - Why so late: Sarvam still found every fact in 105,000 tokens, and what it has in its cache costs a fortieth. A summary always loses something, so there should be few. Codex, Cursor, Grok Build and OpenCode do it at 85% or later too.
 - The last 1/16 of the window stays word for word, so that "make it shorter" still has something to refer to. The last question and its answer always stay.
+- A reply that used an app of the user fills the window like any other, so it counts. But nothing of a mail or a document goes into the notes: they only say that Dolphin used an app, and what it did there ("Send mail: done"), in our own words (`chat/summary.ts`). Without that, the notes would have what the user asked for as still open. Of a call that looked into an app, they have what the user said.
+- The words of a file are marked line by line, so no file can pass for something that the user said. Up to 20,000 characters of a message are read for the notes, and they say when a file went on. After that Dolphin no longer knows the rest.
 - Each summary is written from the one before and what came next, so `chat_summaries` has one row for each user. A chat longer than the window takes several rounds.
-- When the model does not take it, half of it is tried, and then a quarter. After that the chat is left alone for 5 minutes, and replies go without the oldest messages.
+- When the model does not take it, half of it is tried, and then a quarter. When the model is busy or away, less would not help, and it is not tried. After that the chat is left alone for 5 minutes, and replies go without the oldest messages.
 - If the server stops, nothing is saved and a later reply starts it again. When two servers do the same, the first one to save wins.
 - The messages themselves are never deleted. One whose memory the user has had forgotten is marked `hidden_from_ai`, and no reply, summary or answer is written from it again. To have a summary written anew, delete its row.
 - Links that were not in the chat are taken out of it, as in answers. It is sent as a message and not as instructions, because web pages have had a say in it.

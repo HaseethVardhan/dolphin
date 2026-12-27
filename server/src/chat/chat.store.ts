@@ -83,12 +83,14 @@ export class ChatStore {
     return { summary, rows: rows.reverse() };
   }
 
-  /** The same for the next summary, which goes on with the oldest messages that are in none. */
+  /**
+   * The same for the next summary, which goes on with the oldest messages that are in none. Those with content of an app
+   * are there too: they fill the window like the others, and the summary says that there was something (`summary.ts`).
+   */
   async unsummarized(userId: string): Promise<Conversation> {
     const summary = await this.summary(userId);
     const rows = await visibleMessages(this.prisma.db, userId)
       .where({ hiddenFromAi: false })
-      .where((m) => m.sourceConnectionId.isNull())
       .where((m) => m.position.gt(summary?.upTo ?? 0))
       .orderBy((m) => m.position.asc())
       .limit(MAX_HISTORY_ROWS)
@@ -96,7 +98,7 @@ export class ChatStore {
     return { summary, rows };
   }
 
-  /** Marks a message as containing external connector content (excluded from memory & summaries). */
+  /** Marks a message that has content of another app of the user. Nothing of that goes into memories and summaries. */
   async tagSourceConnection(id: string, userId: string, sourceConnectionId: string): Promise<void> {
     await this.prisma.db.orm.public.ChatMessage.where({ id, userId }).updateAndCount({
       sourceConnectionId,
