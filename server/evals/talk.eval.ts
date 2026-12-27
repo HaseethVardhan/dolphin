@@ -157,8 +157,13 @@ let next = 0;
 await Promise.all(
   Array.from({ length: AT_ONCE }, async () => {
     for (let one = runs[next++]; one; one = runs[next++]) {
-      const answer = await talkWhenFree(one).catch((error: unknown) => ({ text: String(error), tools: [] }));
-      results.push({ name: one.name, problems: problemsOf(one, answer), ...answer });
+      try {
+        const answer = await talkWhenFree(one);
+        results.push({ name: one.name, problems: problemsOf(one, answer), ...answer });
+      } catch (error) {
+        // It says nothing about how Dolphin talks, and must not count as good.
+        results.push({ name: one.name, problems: ["no answer"], text: String(error), tools: [] });
+      }
     }
   }),
 );
@@ -168,5 +173,5 @@ for (const { name, problems, text, tools } of results) {
 }
 const count = (kind: string) => results.filter(({ problems }) => problems.includes(kind)).length;
 const questions = results.filter(({ text }) => text.endsWith("?")).length;
-console.log(`${results.filter(({ problems }) => problems.length === 0).length} of ${results.length} good. helpdesk ${count("helpdesk")}, did nothing ${count("did nothing")}, language ${count("language")}, long ${count("long")}. ${questions} end with a question.`);
+console.log(`${results.filter(({ problems }) => problems.length === 0).length} of ${results.length} good. helpdesk ${count("helpdesk")}, did nothing ${count("did nothing")}, language ${count("language")}, long ${count("long")}, claims ${count("claims it was done")}, no answer ${count("no answer")}. ${questions} end with a question.`);
 process.exit(0);
