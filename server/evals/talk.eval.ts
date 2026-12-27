@@ -4,7 +4,8 @@ import type { ModelMessage } from "ai";
 
 import { type AgentInput, type MemoryAccess, runAgent } from "../src/agent-core/index.ts";
 import { actionOf } from "../src/approvals/policy.ts";
-import { isHelpdesk, languageToSpeak } from "../src/calls/spoken.ts";
+import { languageToSpeak } from "../src/calls/heard.ts";
+import { isHelpdesk } from "../src/calls/spoken.ts";
 
 /**
  * Measures with the real model how Dolphin talks on a call: whether it sounds like a person or like a

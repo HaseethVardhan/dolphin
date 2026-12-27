@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { ModelMessage } from "ai";
 
 import { advance, type AgentInput, type ReplyProgress, runAgent } from "../src/agent-core/index.ts";
-import { languageToSpeak } from "../src/calls/spoken.ts";
+import { languageToSpeak } from "../src/calls/heard.ts";
 import { transcriptOf } from "../src/calls/transcript.ts";
 import type { MemoryItem } from "../src/memory/memory.types.ts";
 import type { PineconeService } from "../src/memory/pinecone.service.ts";

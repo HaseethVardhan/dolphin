@@ -276,12 +276,15 @@ app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saara
 `src/calls` does this. `conversation.ts` decides who speaks, and knows nothing of the network or the database.
 
 - **A call is one message of the user** with `call_seconds`. `steps` holds what was said, and `text` is the summary once there is one. Both are for Dolphin only: the app gets the length and no words. So the chat, its summaries and longer work know of calls without a second table. It is saved with the first words of the user, belongs to one run as a reply does, and goes to the end of the chat when it is over.
-- **Dolphin goes quiet first and decides after that.** Any sound of the user holds its voice. Words drop the rest, and a cough or a "hmm" lets it go on. What was cut off ends with "…" in `steps`, so the model knows what the user has heard.
-- **How long to wait** after the user is quiet depends on how finished the words sound (`patienceMs`).
+- **Dolphin goes quiet first and decides after that.** Any sound of the user holds its voice. Words drop the rest, and a cough, a "hmm" or a "haan" lets it go on. What was cut off ends with "…" in `steps`, so the model knows what the user has heard.
+- **Words that are not final can turn out to be nothing.** A horn becomes "So.", or a word that is gone in the final text. So only clear ones end an answer at once: three words, or one such as "ruko". The others keep Dolphin quiet until they are final, which sounds the same to the user. When an answer was ended for nothing, Dolphin takes it up again (`goBack`).
+- **What the user says is judged in `heard.ts`.** Speech recognition writes words in Latin letters while they are being said and in their own letters once they are final, so its lists have both, in eleven languages. It tells a yes from a "hmm", an unfinished sentence from a whole one, "hold on" from a question, and the user from Dolphin's own voice out of the loudspeaker (`isEcho`).
+- **How long to wait** after the user is quiet depends on how finished the words sound (`patienceMs`): nothing after a question, and more than a second after "and" or half a phone number. Who goes on after Dolphin took their turn for over gets longer pauses from then on.
+- **People and a television nearby are left out** (`near-voice.ts`). Speech recognition writes down whoever it hears, so next to a television it never found the end of a sentence. What is clearly softer than the user, and hardly louder than the room, becomes silence before it goes to Sarvam. It learns both by itself, goes by loudness alone, and changes nothing in a quiet room. `NEAR_VOICE=off` turns it off.
 - **Answers begin after about 1.2 seconds**: 0.5 until the last words are there, 0.3 for the first sentence, 0.2 to 0.4 for its sound. The model does not think first in a call. With thinking, Sarvam needs several seconds.
 - Each sentence is spoken as soon as it is written. The voice cannot be told to stop, so it is hung up on, and another line is opened at once.
 - **The user can type while they talk.** Typed messages are answered in the chat as always, and that reply reads what was said so far. The call reads what was typed (`toChatNote`), and comes into the chat only when no reply is being written.
-- **Dolphin speaks English until the user does not.** `languageToSpeak` looks at the last words of the user, and at what they asked for ("talk to me in Hindi"), and the model is told which language to use. When they go from Hindi to English, that is said again right after their last words (`askForEnglish`), or it goes on in Hindi. It is not there otherwise, because with it more tool calls go wrong.
+- **Dolphin speaks English until the user does not.** `languageToSpeak` looks at the last words of the user, and at what they asked for ("talk to me in Hindi"), and the model is told which language to use. One or two English words, such as "No." or "WhatsApp", do not change it. When they go from Hindi to English, that is said again right after their last words (`askForEnglish`), or it goes on in Hindi. It is not there otherwise, because with it more tool calls go wrong.
 - **The user chooses the voice** (`voices.ts`, Ishita at first) and its pace, and can change both during the call. The model knows if it speaks as a man or a woman, because Hindi verbs show it.
 - **Dolphin talks as a friend would.** `CALLER` in `instructions.ts` says how. Two things the model does anyway are caught in code: sentences of a helpdesk ("What else can I do for you?") are not spoken, and a reply that only promises to do something, or says it is done when it is not, is asked once to do it (`promise.ts`).
 - **Dolphin works in the user's apps on a call.** It looks things up itself. Whatever changes something it never does itself: that would be lost when the user cuts in, or be done twice.
@@ -307,13 +310,17 @@ app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saara
 
 | What could go wrong | What happens |
 | --- | --- |
-| The network of the user is gone | The app calls again for 18 seconds, with the same id. The server keeps the call for 20. |
+| The network of the user is gone | The app calls again for 18 seconds, with the same id. The server keeps the call for 20. The app plays on what it has and keeps what the user says, so a short break is not heard. It says how much of Dolphin's sound has arrived (`receivedBytes`), and Dolphin says the rest again. |
+| The line is dead, and nobody says so | The server sends a `beat` every 2 seconds. The app takes a line without a message for 6 seconds for dead, and calls again. |
+| The ears break in the middle of a sentence | The next ones hear the last seconds again. They stay in memory for that long, and nowhere else. |
 | The server stops or crashes | The next one goes on with what was saved, or ends the call and writes its summary once the lease is over. |
 | Sarvam hangs up | The line is opened again, and what was not said yet is said. After 5 breaks in a minute the call ends. |
 | The user calls from another device | The first call ends. |
 | Nobody speaks | After 30 seconds Dolphin asks once, and after 30 more it hangs up. It waits longer while something is under way or the user is muted. |
 
-- `CALL_MINUTES_PER_DAY` limits what one user can cost. One call lasts at most an hour.
+- One call lasts at most an hour. How long somebody talks in a day is not limited.
+- At the end of each call the log has numbers about it, and no word of it: how often Dolphin paused or stopped for nothing, how long the user waited for an answer, how often a line broke, and what the app says of the microphone. Look there first when somebody says that Dolphin does not hear them.
+- **After a change to how Dolphin listens:** `npm run eval:listen` holds the same conversation in six rooms at once, with the real ears and voice of Sarvam: a quiet one, next to a television, at a road, and with a loudspeaker that Dolphin hears itself from. It takes a minute and says what was heard in each.
 - Sound is never stored or logged. By default Sarvam may use what it gets to train its models, and keeps it for 30 days. **Turn that off in the account.**
 - Each answer crosses to Sarvam in India three times, so the server should be close to it. `us-east-1` adds more than half a second to each.
 - After a change to the instructions: `npm run eval:talk` has the real model answer what people say on calls, and counts wrong languages, long answers, helpdesk talk, and things it said it did but did not. `npm run eval:memory -- 3 call:` checks what is really saved and forgotten on a call.

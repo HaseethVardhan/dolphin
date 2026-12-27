@@ -36,7 +36,8 @@ Preconditions: `up.sh`, and an `LLM_API_KEY` of Sarvam. `drive.mjs call` also ne
 - `cd server && npm run eval:call -- [talk|weather|cutIn|research|note|remembers|lost]` calls the server with a voice, without the app. It covers the rest, and says how long each answer took. Look at what was said: it cannot judge that.
 - `cd server && npm run eval:talk -- [rounds] [name]` checks how Dolphin talks, in words only. On 26 December 2026 56 of 63 answers were good: none in the wrong language, none that claimed something it had not done, 3 a little long, and 4 with a helpdesk sentence, which the server does not speak.
 - `src/calls/call-approvals.spec.ts` covers `apps` and `honest` with a pretend model, a pretend Gmail and pretend speech: two taps at once, cutting in, another server, typing meanwhile, a mail that fails. Whether the real model uses the tools is for `eval:talk`, whose cases with `mail` and `calendar` in their name are about that.
-- `src/calls/conversation.spec.ts` covers every way the floor can change hands, without waiting for it.
+- `cd server && npm run eval:listen -- [part of a room's name]` holds one conversation in six rooms, with the real ears and voice, and needs no server. On 27 December 2026 all of it was heard in a quiet room, at a road, next to a television and with a weak echo canceller. Before that, a television 14 dB softer than the user left Dolphin without a single whole sentence.
+- `src/calls/conversation.spec.ts` covers every way the floor can change hands, without waiting for it, and `near-voice.spec.ts` what is left out.
 
 ## Gotchas
 

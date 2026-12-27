@@ -7,7 +7,6 @@ import { leaseEnd, type RunKey, toColumns } from "../chat/run-lease.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { changeForUser } from "../prisma/user-lock.ts";
 
-const DAY_MS = 24 * 60 * 60_000;
 /** The app comes back sooner than this when the server that it talked to is gone. */
 const COMES_BACK_WITHIN_MS = 20_000;
 const SUMMARY_MS = 60_000;
@@ -47,16 +46,6 @@ export class CallStore {
 
   async exists(userId: string, id: string): Promise<boolean> {
     return (await this.prisma.db.orm.public.ChatMessage.first({ id, userId })) !== null;
-  }
-
-  /** How long the user has talked in the last 24 hours. */
-  async secondsToday(userId: string): Promise<number> {
-    const calls = await this.prisma.db.orm.public.ChatMessage.where({ userId })
-      .where((m) => m.callSeconds.isNotNull())
-      .where((m) => m.createdAt.gt(new Date(Date.now() - DAY_MS)))
-      .select("callSeconds")
-      .all();
-    return calls.reduce((sum, { callSeconds }) => sum + (callSeconds ?? 0), 0);
   }
 
   /** The end of the chat before the call, which the user may speak of. */
