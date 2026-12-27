@@ -9,6 +9,7 @@
     "android": {
       "predictiveBackGestureEnabled": false,
       "package": "com.dolphin.dolphin",
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#292925"
@@ -19,6 +20,9 @@
     },
     "ios": {
       "bundleIdentifier": "com.dolphin.dolphin",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "entitlements": {
         "com.apple.developer.usernotifications.time-sensitive": true
       }
@@ -30,7 +34,12 @@
           "sitemap": false
         }
       ],
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       "expo-web-browser",
       [
         "react-native-audio-api",
