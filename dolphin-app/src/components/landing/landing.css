@@ -46,16 +46,102 @@
   }
 }
 
-.night-shade {
-  background: linear-gradient(to bottom, rgb(14 14 14 / 0.62) 50%, rgb(14 14 14 / 0.4));
+/* It ends below the water, wherever that is, so that the message box floats just above. */
+.phone {
+  height: calc(var(--dry, 560px) + 62px);
 }
 
-@media (min-width: 64rem) {
-  .night-shade {
-    background:
-      linear-gradient(90deg, rgb(14 14 14 / 0.66) 30%, transparent 62%),
-      linear-gradient(to top, rgb(14 14 14 / 0.5), transparent 50%);
+/* The app gives a reply less room when there is a mouse, for what can be done with it. */
+.phone .reply-place,
+.phone .sent-place {
+  max-width: 92%;
+}
+
+/* This logo is black, which nobody could see on a dark card. */
+[data-app='GitHub'] path {
+  fill: currentColor;
+}
+
+/* The sea says how far it lifts the phone, and how it leans. */
+.afloat {
+  transform: translateY(var(--heave, 0)) rotate(var(--tilt, 0));
+  transform-origin: 50% 90%;
+}
+
+/* One night goes by while the page is scrolled past this. */
+.overnight {
+  height: 380dvh;
+}
+
+.overnight-stage {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  min-height: 560px;
+}
+
+/* The opposite of what is behind it: dark on the day, light on the night, and both where dots cross a letter. */
+.through-night {
+  color: #eae8e3;
+  mix-blend-mode: difference;
+}
+
+.overnight-steps li {
+  grid-area: 1 / 1;
+  --shown: 0;
+  opacity: calc(var(--shown) * var(--clear));
+}
+
+.overnight-steps li[data-active='true'] {
+  --shown: 1;
+}
+
+.overnight-line {
+  background: linear-gradient(currentColor 0 0) 0 / calc(var(--part) * 100%) 100% no-repeat
+    color-mix(in srgb, currentColor 26%, transparent);
+}
+
+@media (min-width: 48rem) {
+  .overnight-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .overnight-steps li {
+    --shown: 0.64;
+    grid-area: auto;
+  }
+}
+
+/* Where each step begins to be the one that is told. */
+@property --shown {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+.overnight-steps li {
+  transition: --shown 320ms;
+}
+
+/* What goes on beyond the picture fades instead of being cut. */
+.dome {
+  mask-image: linear-gradient(90deg, transparent, black 9%, black 91%, transparent);
+}
+
+/* The day ends in rows of dots that get smaller, as it does in the scene. */
+.night-edge {
+  --cell: 14px;
+}
+
+.night-edge span {
+  display: block;
+  height: var(--cell);
+  background: radial-gradient(
+      circle closest-side,
+      var(--color-background) calc(var(--day) * 144% - 1px),
+      transparent calc(var(--day) * 144%)
+    )
+    50% 0 / var(--cell) var(--cell) #171614;
 }
 
 /* A button sinks when pressed, and rises back on a spring. */
@@ -84,31 +170,24 @@
 
 /* The same height for every task, so nothing below moves when another one is picked. */
 .finished-task {
-  min-height: 772px;
+  min-height: 640px;
 }
 
 @media (min-width: 40rem) {
   .finished-task {
-    min-height: 550px;
+    min-height: 560px;
   }
 }
 
-.task-tabs {
-  scrollbar-width: none;
+/* As high as the words beside it. */
+@media (min-width: 64rem) {
+  .finished-task {
+    min-height: 0;
+  }
 }
 
-.swap {
-  transition:
-    opacity 260ms,
-    translate 420ms var(--ease-out),
-    filter 260ms;
-}
-
-.swap[data-hidden='true'] {
-  visibility: hidden;
-  opacity: 0;
-  translate: 0 10px;
-  filter: blur(4px);
+.task-tab {
+  transition: color 150ms;
 }
 
 .answer {
@@ -147,22 +226,45 @@
     animation: enter 720ms var(--ease-out) var(--delay, 0ms) backwards;
   }
 
+  /* The finished thing comes out of the phone. */
+  .deliver {
+    animation: deliver 760ms var(--ease-spring) backwards;
+  }
+
   @supports (animation-timeline: view()) {
     .reveal {
       animation: reveal linear backwards;
       animation-timeline: view();
       animation-range: entry 5% entry min(80%, 280px);
     }
-
-    /* The painting moves a little slower than the page. */
-    .deep {
-      animation: deep linear both;
-      animation-timeline: view();
-    }
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .overnight {
+    height: auto;
+  }
+
+  .overnight-stage {
+    position: relative;
+  }
+
+  /* All steps are told at once, under each other. */
+  @media (max-width: 47.99rem) {
+    .overnight-stage {
+      height: 1120px;
+    }
+  }
+
+  .overnight-steps {
+    row-gap: 20px;
+  }
+
+  .overnight-steps li {
+    grid-area: auto;
+    opacity: 1 !important;
+  }
+
   .landing *,
   .landing ::details-content {
     transition-duration: 1ms !important;
@@ -177,20 +279,20 @@
   }
 }
 
+@keyframes deliver {
+  from {
+    opacity: 0;
+    transform: translate(90px, -28px) scale(0.72);
+  }
+
+  40% {
+    opacity: 1;
+  }
+}
+
 @keyframes reveal {
   from {
     opacity: 0;
     transform: translateY(22px);
   }
 }
-
-@keyframes deep {
-  from {
-    transform: scale(1.12) translateY(-3%);
-  }
-
-  to {
-    transform: scale(1.12) translateY(3%);
-  }
-}
-

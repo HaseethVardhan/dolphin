@@ -9,7 +9,7 @@ export const SECTIONS = [
   { href: '#work', label: 'Finished work' },
   { href: '#how', label: 'How it works' },
   { href: '#words', label: 'Languages' },
-  { href: '#next', label: 'What’s next' },
+  { href: '#with', label: 'What it can use' },
   { href: '#questions', label: 'Questions' },
 ];
 
