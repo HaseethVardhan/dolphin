@@ -88,9 +88,10 @@ export class AttachmentController {
   ): Promise<void> {
     const file = await this.attachments.info(userId, id);
     if (!file) throw new NotFoundException("There is no such file.");
-    // With a new token every hour, the browser asks again each time. What is in a file never changes.
     const tag = `"${file.id}"`;
-    const headers = { etag: tag, "cache-control": "private, max-age=31536000, immutable", vary: "Authorization" };
+    // What is in a file never changes, and nobody can guess its id, so a browser need not ask again with each new token.
+    // For a week and not longer: its copy stays on the device after the user has deleted everything.
+    const headers = { etag: tag, "cache-control": "private, max-age=604800, immutable" };
     if (request.headers["if-none-match"]?.includes(tag)) {
       response.writeHead(304, headers).end();
       return;

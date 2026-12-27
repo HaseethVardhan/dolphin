@@ -583,7 +583,11 @@ describe("attachments", { timeout: 60_000 }, () => {
 
   it("does not send a picture again that the browser has", TEST, async () => {
     const id = await upload("a.png", PNG);
-    const etag = (await request(`/attachments/${id}`)).headers.get("etag") ?? "";
+    const { headers } = await request(`/attachments/${id}`);
+    assert.equal(headers.get("cache-control"), "private, max-age=604800, immutable");
+    // The token changes every hour, and the browser would load all pictures again.
+    assert.doesNotMatch(headers.get("vary") ?? "", /authorization/i);
+    const etag = headers.get("etag") ?? "";
     bucket.state.isDown = true;
     const again = await request(`/attachments/${id}`, { headers: { "if-none-match": etag } });
     bucket.state.isDown = false;
