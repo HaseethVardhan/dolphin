@@ -234,7 +234,7 @@ const deleteTableRow = tool({
 });
 
 const exportDocumentAsPdf = tool({
-  description: "Tool to export a Google Docs file as PDF using the Google Drive API. Use when you need to generate a PDF version of a Google Docs document for download or distribution. Note: Google Drive enforces a 10MB limit on export ",
+  description: "Gives you what a Google document says when it is a PDF, page by page. Use it only when the pages matter, and `docs_get_document_plaintext` otherwise. It does not give the user a file: for that, tell them to open the document and choose File, Download, PDF.",
   inputSchema: z.object({
     file_id: z.string().describe("The ID of the Google Docs file to export as PDF. This is the same as the document ID for Google Docs files - typically a 44-character alphanumeric string. Extract it from a Google Docs URL: https://do"),
     filename: z.string().describe("Optional suggested filename for the exported PDF (e.g., 'report.pdf'). If not provided, a default filename will be generated.").optional(),

@@ -241,7 +241,7 @@ const deleteSheet = tool({
 });
 
 const exportDriveFile = tool({
-  description: "Export an entire native spreadsheet as XLSX, ODS, PDF, ZIP, CSV, or TSV; use Export Sheet as PDF for print layout and range controls.",
+  description: "Gives you all that is in a spreadsheet, in words: use the XLSX type for all sheets, or text/csv for the first one. For a part of it, read the cells. It does not give the user a file: for that, tell them to open the spreadsheet and choose File, Download.",
   inputSchema: z.object({
     file_id: z.string().describe("Opaque Drive file ID of a native Google Sheets spreadsheet, not its title or URL."),
     mime_type: z.enum(["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.oasis.opendocument.spreadsheet", "application/pdf", "application/zip", "text/csv", "text/tab-separated-values"]).describe("Official Drive export MIME type for spreadsheets: XLSX, ODS, PDF, zipped HTML, CSV, or TSV. CSV and TSV export only the first sheet."),
@@ -251,7 +251,7 @@ const exportDriveFile = tool({
 });
 
 const exportSheetAsPdf = tool({
-  description: "Render one sheet tab or rectangular range as PDF with orientation, gridline, margin, and fit-to-width controls.",
+  description: "Gives you what one sheet or a range says when it is a PDF, page by page. Use it only when the pages matter. It does not give the user a file: for that, tell them to open the spreadsheet and choose File, Download, PDF.",
   inputSchema: z.object({
     portrait: z.boolean().describe("Whether to use portrait orientation, mapped to portrait.").optional(),
     sheet_id: z.number().int().describe("Numeric ID of the sheet tab to export (the gid in a Sheets URL), not the tab title or spreadsheet ID."),
