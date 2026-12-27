@@ -21,6 +21,7 @@ import type { MemoryItem, MemoryType } from "./memory.types.ts";
 @Injectable()
 export class MemoryService {
   private readonly logger = new Logger(MemoryService.name);
+  private readonly stops: ((userId: string) => Promise<void>)[] = [];
 
   constructor(
     @Inject(MemoryStore) private readonly store: MemoryStore,
@@ -69,6 +70,11 @@ export class MemoryService {
     return this.store.listActive(userId, type);
   }
 
+  saveName(userId: string, name: string) {
+    const content = `My name is ${name}`;
+    return this.store.saveMemory(userId, { type: "semantic", category: "fact", key: "name", value: name, content });
+  }
+
   listReminders(userId: string): Promise<MemoryItem[]> {
     return this.store.listReminders(userId);
   }
@@ -103,7 +109,13 @@ export class MemoryService {
     return this.store.deletePushToken(userId, token);
   }
 
-  deleteAccountData(userId: string): Promise<void> {
+  /** For what could write something of the user down again after it is deleted. It has to stop first. */
+  beforeDeletion(stop: (userId: string) => Promise<void>): void {
+    this.stops.push(stop);
+  }
+
+  async deleteAccountData(userId: string): Promise<void> {
+    await Promise.all(this.stops.map((stop) => stop(userId)));
     return this.store.deleteAllUserData(userId);
   }
 

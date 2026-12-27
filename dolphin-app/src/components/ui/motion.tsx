@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ComponentRef, type ReactNode, type Ref, useState } from 'react';
 import { Pressable, type PressableProps, View, type ViewStyle } from 'react-native';
 import Animated, { cubicBezier, linear, useReducedMotion } from 'react-native-reanimated';
 
@@ -154,6 +154,7 @@ interface PressProps extends Omit<PressableProps, 'children' | 'className' | 'st
   surfaceClassName?: string;
   surfaceStyle?: ViewStyle;
   pressedScale?: number;
+  ref?: Ref<ComponentRef<typeof Pressable>>;
 }
 
 /** Sinks fast when touched, and rises back on a spring. */

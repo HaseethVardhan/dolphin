@@ -307,6 +307,21 @@ describe("Conversation", () => {
     }
   });
 
+  it("does not wait for good when words come late, after the user has muted", async () => {
+    const { conversation, log, ends, hear } = call({ said: [], replies: [answer("The treks are ready.")] });
+    conversation.start();
+    await pass(1_500);
+    hear({ type: "started" });
+    conversation.tell({ event: "[It is done]" });
+    conversation.setMuted(true);
+    await pass(300);
+    hear({ type: "stopped" });
+    await pass(6_000);
+    assert.ok(log.includes("says The treks are ready."));
+    await pass(200_000);
+    assert.deepEqual(ends, ["silence"]);
+  });
+
   it("brings up news only when nobody speaks", async () => {
     const { conversation, asked, hear } = call({ replies: [answer("Hey."), answer("Sure."), answer("Your plan is ready.")] });
     conversation.start();

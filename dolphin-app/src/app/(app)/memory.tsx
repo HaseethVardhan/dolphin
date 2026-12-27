@@ -1,21 +1,18 @@
 import { useFocusEffect } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { TravelDot } from '@/components/ui/motion';
 import { Segmented } from '@/components/ui/segmented';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Text } from '@/components/ui/text';
-import {
-  deleteMemory,
-  listMemories,
-  type MemoryItem,
-  type MemoryType,
-} from '@/lib/memory/api';
-import { describeRepeat } from '@/lib/memory/repeat';
+import { deleteMemory, listMemories, type MemoryItem, type MemoryType } from '@/lib/memory/api';
+import { describeWhen } from '@/lib/memory/repeat';
+import { type Message, messageOf } from '@/lib/message';
 import { useAuth } from '@/providers/auth-provider';
 
 type TabValue = 'all' | MemoryType;
@@ -43,117 +40,106 @@ export default function MemoryScreen() {
   const { user } = useAuth();
   const userId = user?.id;
   const [tab, setTab] = useState<TabValue>('all');
-  const [items, setItems] = useState<MemoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** Each kind as the server last had it, so what is shown always belongs to the one that is picked. */
+  const [lists, setLists] = useState<Partial<Record<TabValue, MemoryItem[]>>>({});
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  /** `tab` when that kind could not be loaded, which says nothing about the others. */
+  const [error, setError] = useState<{ message: Message; tab?: TabValue } | null>(null);
+  // Each kind has its own, or a change to one would throw away what is on its way for another.
+  const latestRef = useRef<Partial<Record<TabValue, number>>>({});
+  /** A list that was asked for before they were deleted still has them. */
+  const deletedRef = useRef(new Set<string>());
+  const items = lists[tab];
+  const shownError = error && (!error.tab || error.tab === tab) ? error : null;
 
   const load = useCallback(async () => {
     if (!userId) return;
-    setLoading(true);
-    setError(null);
+    const turn = (latestRef.current[tab] ?? 0) + 1;
+    latestRef.current[tab] = turn;
     try {
-      const next = await listMemories(userId, tab === 'all' ? undefined : tab);
-      setItems(next);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load memories.');
-    } finally {
-      setLoading(false);
+      const all = await listMemories(userId, tab === 'all' ? undefined : tab);
+      if (turn !== latestRef.current[tab]) return;
+      const next = all.filter(({ id }) => !deletedRef.current.has(id));
+      setLists((known) => ({ ...known, [tab]: next }));
+      setError((current) => (current?.tab === tab ? null : current));
+    } catch (cause) {
+      if (turn !== latestRef.current[tab]) return;
+      setError({ message: messageOf('Could not load your memories', cause), tab });
     }
   }, [userId, tab]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!userId) return;
-      let cancelled = false;
-      listMemories(userId, tab === 'all' ? undefined : tab)
-        .then((next) => {
-          if (!cancelled) {
-            setItems(next);
-            setError(null);
-            setLoading(false);
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setError(err instanceof Error ? err.message : 'Could not load memories.');
-            setLoading(false);
-          }
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [userId, tab]),
+      void load();
+      return () => setError(null);
+    }, [load]),
   );
 
-  async function handleDelete(id: string) {
+  async function refresh() {
+    setIsRefreshing(true);
+    await load();
+    setIsRefreshing(false);
+  }
+
+  async function forget(id: string) {
     if (!userId) return;
-    if (confirmingId !== id) {
-      setConfirmingId(id);
-      return;
-    }
-    setDeletingId(id);
     setError(null);
     try {
       await deleteMemory(userId, id);
-      setItems((prev) => prev.filter((item) => item.id !== id));
-      setConfirmingId(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete memory.');
-    } finally {
-      setDeletingId(null);
+      deletedRef.current.add(id);
+      setLists((known) =>
+        Object.fromEntries(
+          Object.entries(known).map(([kind, list]) => [kind, list.filter((item) => item.id !== id)]),
+        ),
+      );
+    } catch (cause) {
+      setError({ message: messageOf('Could not delete it', cause) });
+      // It may have been forgotten in the chat meanwhile.
+      await load();
     }
   }
 
   return (
-    <SectionScreen
-      title="Memory"
-      intro="View what Dolphin remembers by type. Deleting a memory removes it permanently and stops its source messages from being sent to the AI.">
-      <Segmented label="Memory type" options={TABS} value={tab} onChange={(next) => {
-        setConfirmingId(null);
-        setLoading(true);
-        setTab(next);
-      }} />
+    <SectionScreen title="Memory" intro="What Dolphin remembers about you.">
+      <Segmented label="Kind of memory" options={TABS} value={tab} onChange={setTab} />
 
-      {error ? (
+      {shownError ? (
         <Alert
           tone="destructive"
-          message={{ title: 'Could not update memory', advice: error }}
+          message={shownError.message}
+          action={shownError.tab ? <Button title="Try again" onPress={() => void load()} /> : undefined}
         />
       ) : null}
 
-      <View className="flex-row items-center justify-between">
-        <Text variant="small" tone="muted">
-          {loading ? 'Loading…' : `${items.length} ${items.length === 1 ? 'memory' : 'memories'}`}
-        </Text>
-        <Button
-          title="Refresh"
-          variant="ghost"
-          icon="retry"
-          onPress={() => void load()}
-          disabled={loading}
-        />
-      </View>
-
-      {!loading && items.length === 0 ? (
-        <View className="gap-2 rounded-[20px] border border-border bg-card p-5">
+      {items === undefined ? (
+        shownError ? null : (
+          <View accessibilityLabel="Loading your memories" className="items-center">
+            <TravelDot />
+          </View>
+        )
+      ) : items.length === 0 ? (
+        <View className="gap-1 rounded-[20px] border border-border bg-card p-5">
           <Text variant="title">Nothing saved here yet</Text>
           <Text variant="small" tone="soft">
-            Chat with Dolphin as usual. Facts, rules, events, and reminders appear here automatically.
+            Chat or talk as usual. What Dolphin should still know next time appears here by itself.
           </Text>
         </View>
       ) : (
         <View className="gap-3">
-          {items.map((item) => (
-            <MemoryCard
-              key={item.id}
-              item={item}
-              isConfirming={confirmingId === item.id}
-              isDeleting={deletingId === item.id}
-              onDelete={() => void handleDelete(item.id)}
-              onCancel={() => setConfirmingId(null)}
+          <View className="flex-row items-center justify-between">
+            <Text variant="small" tone="soft">
+              {items.length === 1 ? '1 memory' : `${items.length} memories`}
+            </Text>
+            <Button
+              title="Refresh"
+              busyTitle={isRefreshing ? 'Refreshing…' : undefined}
+              variant="ghost"
+              icon="retry"
+              onPress={() => void refresh()}
             />
+          </View>
+          {items.map((item) => (
+            <MemoryCard key={item.id} item={item} onDelete={() => forget(item.id)} />
           ))}
         </View>
       )}
@@ -161,23 +147,18 @@ export default function MemoryScreen() {
   );
 }
 
-function MemoryCard({
-  item,
-  isConfirming,
-  isDeleting,
-  onDelete,
-  onCancel,
-}: {
-  item: MemoryItem;
-  isConfirming: boolean;
-  isDeleting: boolean;
-  onDelete: () => void;
-  onCancel: () => void;
-}) {
+function MemoryCard({ item, onDelete }: { item: MemoryItem; onDelete: () => Promise<void> }) {
+  const [step, setStep] = useState<'idle' | 'sure' | 'busy'>('idle');
   const detail = formatDetail(item);
   const title = item.type === 'episodic' && typeof item.data.title === 'string'
     ? item.data.title
     : null;
+
+  async function confirm() {
+    setStep('busy');
+    await onDelete();
+    setStep('idle');
+  }
 
   return (
     <View className="gap-3 rounded-[20px] border border-border bg-card p-4">
@@ -188,7 +169,7 @@ function MemoryCard({
           tone={item.pinned ? 'success' : 'neutral'}
         />
         {item.pinned && item.type === 'semantic' ? (
-          <StatusBadge label="Always loaded" icon="check" tone="pending" />
+          <StatusBadge label="Always in mind" icon="check" tone="pending" />
         ) : null}
         {item.reminder?.status === 'waiting_approval' ? (
           <StatusBadge label="Needs approval" icon="alert" tone="warning" />
@@ -205,20 +186,19 @@ function MemoryCard({
         ) : null}
       </View>
 
-      <View className="flex-row items-center justify-between gap-2 pt-1">
-        <Text variant="note" tone="muted">
-          {formatDate(item.updatedAt)}
+      <View className="flex-row flex-wrap items-center gap-2 pt-1">
+        <Text variant="note" tone="muted" className="min-w-[84px] flex-1">
+          {step === 'idle' ? formatDate(item.updatedAt) : 'Forget it for good?'}
         </Text>
-        <View className="flex-row items-center gap-2">
-          {isConfirming ? (
-            <Button title="Cancel" variant="ghost" onPress={onCancel} disabled={isDeleting} />
-          ) : null}
+        <View className="flex-row gap-2">
           <Button
-            title={isConfirming ? 'Confirm delete' : 'Delete'}
-            busyTitle={isDeleting ? 'Deleting…' : undefined}
-            variant={isConfirming ? 'primary' : 'secondary'}
-            onPress={onDelete}
+            title="Delete"
+            busyTitle={step === 'busy' ? 'Deleting…' : undefined}
+            variant={step === 'idle' ? 'secondary' : 'primary'}
+            onPress={() => (step === 'idle' ? setStep('sure') : void confirm())}
           />
+          {/* It comes to where the other button was, so a double click keeps it. */}
+          {step === 'sure' ? <Button title="Keep" variant="ghost" onPress={() => setStep('idle')} /> : null}
         </View>
       </View>
     </View>
@@ -226,49 +206,25 @@ function MemoryCard({
 }
 
 function formatDetail(item: MemoryItem): string | null {
+  const { type, data, reminder, expiresAt } = item;
   const parts: string[] = [];
-  if (item.type === 'semantic') {
-    if (typeof item.data.key === 'string') parts.push(`Key: ${item.data.key}`);
-    if (typeof item.data.category === 'string') parts.push(item.data.category);
+  if (type === 'procedural' && typeof data.trigger === 'string' && data.trigger !== 'always') {
+    parts.push(`When: ${data.trigger}`);
   }
-  if (item.type === 'procedural' && typeof item.data.trigger === 'string') {
-    parts.push(`When: ${item.data.trigger}`);
+  if (type === 'episodic' && typeof data.outcome === 'string') {
+    parts.push(`Outcome: ${data.outcome}`);
   }
-  if (item.type === 'episodic' && typeof item.data.outcome === 'string') {
-    parts.push(`Outcome: ${item.data.outcome}`);
+  if (reminder) {
+    parts.push(describeWhen(item));
+    if (reminder.status === 'done') parts.push('Done');
+    if (reminder.status === 'cancelled') parts.push('Cancelled');
   }
-  if (item.reminder) {
-    parts.push(item.reminder.kind === 'task' ? 'Task' : 'Reminder');
-    if (item.reminder.dueAt) parts.push(`Due ${formatDateTime(item.reminder.dueAt)}`);
-    if (item.reminder.repeatRule) parts.push(describeRepeat(item.reminder.repeatRule));
-    if (item.reminder.triggerType === 'topic') {
-      parts.push(`When ${typeof item.data.trigger === 'string' ? item.data.trigger : 'its topic'} comes up`);
-    }
-    parts.push(`Status: ${item.reminder.status.replaceAll('_', ' ')}`);
-  }
-  if (item.expiresAt) {
-    parts.push(`Expires ${formatDate(item.expiresAt)}`);
+  if (expiresAt) {
+    parts.push(`Kept until ${formatDate(expiresAt)}`);
   }
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  } catch {
-    return iso;
-  }
-}
-
-function formatDateTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString(undefined, {
-      day: 'numeric',
-      month: 'short',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }

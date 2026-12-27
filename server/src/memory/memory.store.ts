@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
 import { and, or } from "@prisma/orm-postgres/orm-client";
 import { Temporal } from "temporal-polyfill";
 
@@ -27,7 +27,7 @@ import {
   type SearchMemoryResult,
 } from "./memory.types.ts";
 import { PineconeService } from "./pinecone.service.ts";
-import { isRepeatRule, nextOccurrence } from "./repeat-rule.ts";
+import { isRepeatRule, nextOccurrence, withoutTime } from "./repeat-rule.ts";
 import { holdsSecret } from "./secrets.ts";
 
 type MemoryRow = Models.public_Memory;
@@ -43,6 +43,11 @@ const FORGET_AGAIN_MS = 3 * 60_000;
 const LONGEST_FORGET_AGAIN_MS = 6 * 60 * 60_000;
 /** More than anyone sends before a reply is done. */
 const MOST_EARLIER_MESSAGES = 20;
+/** "In a minute" can be over by the time Dolphin has saved it. What is older than this was never meant to be due. */
+const LATEST_DUE_MS = 5 * 60_000;
+const HAS_PASSED = "That time has already passed. Look up what time it is now, and ask the user when they mean if it is not clear.";
+/** How many reminders are looked at together. */
+const REMINDER_BATCH = 100;
 
 /** Where a memory comes from, as far as it matters for what is there already. */
 interface Origin {
@@ -164,7 +169,7 @@ function parseOptionalDate(raw: string | undefined, options: { endOfDay?: boolea
   // Naive local datetime without timezone offset: interpret in user's timezone instead of server UTC.
   if (
     options.timezone &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)
+    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)
   ) {
     try {
       const epochMs = Temporal.PlainDateTime.from(trimmed)
@@ -178,6 +183,13 @@ function parseOptionalDate(raw: string | undefined, options: { endOfDay?: boolea
 
   const parsed = new Date(trimmed);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/** When it comes first. "Every day at 8", asked for at 9, begins tomorrow. Null when that has passed. */
+function firstDue(dueAt: Date, repeatRule: string | null, timezone: string): Date | null {
+  const now = new Date();
+  if (now.getTime() - dueAt.getTime() <= LATEST_DUE_MS) return dueAt;
+  return (repeatRule && nextOccurrence(repeatRule, dueAt, now, timezone)?.dueAt) || null;
 }
 
 function notSaved({ type, content }: RememberInput, warning: string): SavedMemory {
@@ -422,11 +434,18 @@ export class MemoryStore {
 
   /** Lists reminders & tasks for the user (for Tasks screen / tool inspection). */
   async listReminders(userId: string): Promise<MemoryItem[]> {
-    const reminders = await this.prisma.db.orm.public.Reminder.where({ userId })
-      .orderBy((r) => r.updatedAt.desc())
-      .limit(100)
-      .all();
-    return this.withMemories(userId, reminders);
+    const newest = (statuses: ReminderStatus[], limit: number) =>
+      this.prisma.db.orm.public.Reminder.where({ userId })
+        .where((r) => r.status.in(statuses))
+        .orderBy((r) => r.updatedAt.desc())
+        .limit(limit)
+        .all();
+    // First what is still to come, which many that are over would otherwise keep off the list.
+    const [open, over] = await Promise.all([
+      newest(["pending", "waiting_approval"], MEMORY_LIMITS.loadedRows),
+      newest(["done", "cancelled"], 100),
+    ]);
+    return this.withMemories(userId, [...open, ...over]);
   }
 
   /** What the user was told in the chat since then because its time had come. */
@@ -541,21 +560,24 @@ export class MemoryStore {
       let replaced: SavedMemory["replaced"] = null;
       let existingPinned = false;
 
+      const candidates = await tx.orm.public.Memory.where({
+        userId,
+        type: "semantic",
+        status: "active",
+      }).all();
+      const isSame = (row: MemoryRow) =>
+        isUnexpired(row, now) && row.content.trim().toLowerCase() === input.content.trim().toLowerCase();
+      // Idempotency: if identical content already exists, skip duplicate insert and vector upsert.
+      const same = key ? undefined : candidates.find(isSame);
+      if (same) return { memory: toMemoryItem(same), replaced: null, isNew: false };
+
       if (key) {
-        const candidates = await tx.orm.public.Memory.where({
-          userId,
-          type: "semantic",
-          status: "active",
-        }).all();
         const match = candidates.find((row) => {
           const data = row.data as Record<string, unknown> | null;
           return typeof data?.key === "string" && normalizeMemoryKey(data.key) === key;
         });
         if (match) {
-          // Idempotency: if identical content already exists, skip duplicate insert and vector upsert.
-          if (match.content.trim().toLowerCase() === input.content.trim().toLowerCase()) {
-            return { memory: toMemoryItem(match), replaced: null, isNew: false };
-          }
+          if (isSame(match)) return { memory: toMemoryItem(match), replaced: null, isNew: false };
           // A job can come after one for a later message, or after Dolphin has saved the same message itself.
           const known = dataOf(match).saidAt;
           const knownAt = typeof known === "string" ? new Date(known) : match.createdAt;
@@ -657,6 +679,9 @@ export class MemoryStore {
     const saved = await this.withUserLock(userId, async (tx) => {
       const current = await tx.orm.public.EpisodeProgress.first({ userId });
       if (upTo !== undefined && current && current.upTo >= upTo) return [];
+      // The user may have deleted everything while the model read it.
+      const read = await tx.orm.public.ChatMessage.where({ userId }).where((m) => m.id.in(sourceMessageIds)).select("id").all();
+      if (read.length < sourceMessageIds.length) return [];
       const items: MemoryItem[] = [];
       for (const episode of episodes) items.push(await saveEpisode(tx, userId, episode, sourceMessageIds));
       if (upTo !== undefined) {
@@ -678,11 +703,11 @@ export class MemoryStore {
     const triggerType: ReminderTriggerType = input.triggerType ?? (input.dueAt ? "time" : "topic");
     const isTimed = triggerType === "time";
     // A day alone says nothing about when to remind.
-    const dueAt = isTimed && input.dueAt && !isDateOnly(input.dueAt) ? parseOptionalDate(input.dueAt, { timezone }) : null;
+    const askedFor = isTimed && input.dueAt && !isDateOnly(input.dueAt) ? parseOptionalDate(input.dueAt, { timezone }) : null;
     const topic = isTimed ? undefined : input.trigger?.trim();
     const repeatRule = (isTimed && input.repeatRule?.trim()) || null;
 
-    if (isTimed && !dueAt) {
+    if (isTimed && !askedFor) {
       return notSaved(input, "Missing or invalid dueAt timestamp. Ask the user for the exact date and time before saving.");
     }
     // Without its topic a reminder could never come up, and the text often leaves it out.
@@ -692,6 +717,9 @@ export class MemoryStore {
     if (repeatRule && !isRepeatRule(repeatRule)) {
       return notSaved(input, "The repeatRule cannot be read. Call this again with an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.");
     }
+
+    const dueAt = askedFor && firstDue(askedFor, repeatRule, timezone);
+    if (askedFor && !dueAt) return notSaved(input, HAS_PASSED);
 
     // Spec Section 7.4: tasks default to needing approval only when caller says so (or unclear). When a topic
     // comes up Dolphin only tells the user, so there is nothing to approve.
@@ -711,7 +739,8 @@ export class MemoryStore {
       data: { ...(topic && { trigger: topic }), ...(replyId && { replyId }) },
       importance: Math.max(importance, 4),
       sourceMessageIds,
-      expiresAt,
+      // One that comes once is over by itself, and would be lost if it expired at the time it is due.
+      expiresAt: isTimed && !repeatRule ? null : expiresAt,
       needsIndexing: !isTimed,
     };
 
@@ -1067,6 +1096,8 @@ export class MemoryStore {
           patch = { status: "pending" };
           break;
         case "skip": {
+          // On a screen that is out of date it may still look open.
+          if (reminder.status !== "pending" && reminder.status !== "waiting_approval") break;
           const now = new Date();
           const from = reminder.dueAt && reminder.dueAt > now ? reminder.dueAt : now;
           const next =
@@ -1080,20 +1111,27 @@ export class MemoryStore {
         }
         case "reschedule": {
           const timezone = await timezoneOf(tx, userId);
-          const nextDue = options.dueAt && !isDateOnly(options.dueAt) ? parseOptionalDate(options.dueAt, { timezone }) : null;
-          if (!nextDue) {
-            throw new Error("Invalid dueAt timestamp for reschedule. Ask the user for the exact date and time.");
+          const askedFor = options.dueAt && !isDateOnly(options.dueAt) ? parseOptionalDate(options.dueAt, { timezone }) : null;
+          if (!askedFor) {
+            throw new BadRequestException("Invalid dueAt timestamp for reschedule. Ask the user for the exact date and time.");
           }
           if (options.repeatRule && !isRepeatRule(options.repeatRule)) {
-            throw new Error("The repeatRule cannot be read. Use an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.");
+            throw new BadRequestException("The repeatRule cannot be read. Use an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.");
           }
+          const repeatRule = options.repeatRule ?? (reminder.repeatRule && withoutTime(reminder.repeatRule));
+          const nextDue = firstDue(askedFor, repeatRule, timezone);
+          if (!nextDue) throw new BadRequestException(HAS_PASSED);
+          // It would be cancelled instead of coming then.
+          await tx.orm.public.Memory.where({ id: memoryId, userId })
+            .where((m) => m.expiresAt.lte(nextDue))
+            .updateAndCount({ expiresAt: null });
           patch = {
             status: reminder.needsApproval ? "waiting_approval" : "pending",
             // Also one that waited for a topic, which has a time now.
             triggerType: "time",
             lastRunAt: null,
             dueAt: nextDue,
-            ...(options.repeatRule !== undefined && { repeatRule: options.repeatRule || null }),
+            repeatRule: repeatRule || null,
           };
           break;
         }
@@ -1120,7 +1158,7 @@ export class MemoryStore {
       .where((r) => or(r.status.eq("pending"), and(r.status.eq("waiting_approval"), r.lastRunAt.isNull())))
       .where((r) => r.dueAt.lte(now))
       .orderBy((r) => r.dueAt.asc())
-      .limit(100)
+      .limit(REMINDER_BATCH)
       .all();
     const ids = due.map(({ memoryId }) => memoryId);
     const memories = await this.prisma.db.orm.public.Memory.where((m) => m.id.in(ids)).all();
@@ -1139,23 +1177,24 @@ export class MemoryStore {
   }
 
   /** An approval that nobody gave is over once the task comes round again, which asks for its own. */
-  private async dropUnanswered(now: Date): Promise<void> {
-    const asked = await this.prisma.db.orm.public.Reminder.where({ triggerType: "time", status: "waiting_approval" })
-      .where((r) => and(r.repeatRule.isNotNull(), r.lastRunAt.isNotNull()))
-      .orderBy((r) => r.dueAt.asc())
-      .limit(100)
-      .all();
+  private async dropUnanswered(now: Date, after?: string): Promise<void> {
+    let unanswered = this.prisma.db.orm.public.Reminder.where({ triggerType: "time", status: "waiting_approval" })
+      .where((r) => and(r.repeatRule.isNotNull(), r.lastRunAt.isNotNull()));
+    if (after) unanswered = unanswered.where((r) => r.memoryId.gt(after));
+    const asked = await unanswered.orderBy((r) => r.memoryId.asc()).limit(REMINDER_BATCH).all();
     for (const { memoryId, userId, repeatRule, dueAt } of asked) {
       if (!repeatRule || !dueAt) continue;
       const timezone = await this.getUserTimezone(userId);
-      const after = (from: { dueAt: Date; repeatRule: string }) => nextOccurrence(from.repeatRule, from.dueAt, from.dueAt, timezone);
+      const following = (from: { dueAt: Date; repeatRule: string }) => nextOccurrence(from.repeatRule, from.dueAt, from.dueAt, timezone);
       // The last one that has come, so that nobody is asked for each day that the server was away.
-      let next = after({ dueAt, repeatRule });
+      let next = following({ dueAt, repeatRule });
       if (!next || next.dueAt > now) continue;
-      for (let later = after(next); later && later.dueAt <= now; later = after(later)) next = later;
+      for (let later = following(next); later && later.dueAt <= now; later = following(later)) next = later;
       await this.prisma.db.orm.public.Reminder.where({ memoryId, dueAt, status: "waiting_approval" })
         .updateAndCount({ ...next, lastRunAt: null });
     }
+    const last = asked.at(-1);
+    if (last && asked.length === REMINDER_BATCH) await this.dropUnanswered(now, last.memoryId);
   }
 
   /**
@@ -1347,9 +1386,9 @@ export class MemoryStore {
     return (reply?.sourceConnectionId ?? null) !== null;
   }
 
-  /** Gets recent messages between two timestamps (for auto-run summary tasks). */
+  /** Gets the latest messages between two timestamps, oldest first (for auto-run summary tasks). */
   async getMessagesBetween(userId: string, from: Date, to: Date): Promise<Models.public_ChatMessage[]> {
-    return this.prisma.db.orm.public.ChatMessage.where({
+    const rows = await this.prisma.db.orm.public.ChatMessage.where({
       userId,
       hiddenFromAi: false,
     })
@@ -1361,9 +1400,10 @@ export class MemoryStore {
           m.createdAt.lte(to),
         ),
       )
-      .orderBy((m) => m.position.asc())
+      .orderBy((m) => m.position.desc())
       .limit(100)
       .all();
+    return rows.reverse();
   }
 
   /** Saves an Expo push token for a user. */
@@ -1394,6 +1434,10 @@ export class MemoryStore {
 
   /** Permanently deletes ALL data belonging to a user (account deletion, spec Section 8). */
   async deleteAllUserData(userId: string): Promise<void> {
+    // First, because after the rest nothing here would know of it, and until then nothing is lost when it fails.
+    if (!(await this.pinecone.deleteUserNamespace(userId))) {
+      throw new ServiceUnavailableException("Try again in a minute.");
+    }
     await this.withUserLock(userId, async (tx) => {
       await tx.orm.public.Reminder.where({ userId }).deleteAll();
       await tx.orm.public.Memory.where({ userId }).deleteAll();
@@ -1407,6 +1451,7 @@ export class MemoryStore {
       await tx.orm.public.ChatMessage.where({ userId }).deleteAll();
       await tx.orm.public.UserProfile.where({ id: userId }).deleteAll();
     });
+    // Something may have been on its way there meanwhile.
     await this.pinecone.deleteUserNamespace(userId);
     this.logger.log(`Deleted all data for user ${userId}`);
   }

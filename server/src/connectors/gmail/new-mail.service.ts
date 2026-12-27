@@ -78,12 +78,15 @@ export class NewMailService implements OnApplicationBootstrap, BeforeApplication
         MOST_COUNTED,
       );
       if (count === 0) return;
+      // The user may have turned them off, or disconnected it, while Gmail took its time.
+      if (!(await this.prisma.db.orm.public.ConnectorConnection.first({ id: row.id, newMailAlerts: true }))) return;
       const what = count === 1 ? "One important mail" : `${count === MOST_COUNTED ? "Many" : count} important mails`;
-      await sendPush(tokens.map(({ token }) => token), {
+      const gone = await sendPush(tokens.map(({ token }) => token), {
         title: "New in Gmail",
         body: `${what} came in. Ask Dolphin what ${count === 1 ? "it says" : "they say"}.`,
         data: { screen: "/chat" },
       });
+      for (const token of gone) await this.prisma.db.orm.public.PushToken.where({ userId: row.userId, token }).deleteAndCount();
     } catch (error) {
       if (error instanceof ConnectorError && error.reason === "reconnect") return this.connections.markEnded(row);
       // What came in since then is still news the next time.

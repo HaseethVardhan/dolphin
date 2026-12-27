@@ -3,8 +3,10 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it, type Mock, mock } from 'node:test';
 
+import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js';
+
 import type { ChatApi } from '@/lib/chat/api';
-import { ChatError } from '@/lib/chat/errors';
+import { ChatError, noSessionError } from '@/lib/chat/errors';
 import { ChatSession } from '@/lib/chat/session';
 import type { AssistantMessage, ChatMessage, ReplyEvent } from '@/lib/chat/types';
 
@@ -107,6 +109,16 @@ function createWritingApi(text: string) {
   });
   return { api, server };
 }
+
+describe('noSessionError', () => {
+  it('says signed out only when the sign-in service has answered', () => {
+    for (const status of [0, 503]) {
+      assert.equal(noSessionError(new AuthRetryableFetchError('Failed to fetch', status)).kind, 'unreachable');
+    }
+    assert.equal(noSessionError(new AuthApiError('Already used', 400, 'refresh_token_already_used')).kind, 'signed-out');
+    assert.equal(noSessionError(null).kind, 'signed-out');
+  });
+});
 
 describe('ChatSession', () => {
   beforeEach(() => {

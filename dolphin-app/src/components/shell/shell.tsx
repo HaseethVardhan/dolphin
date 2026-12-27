@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { usePathname } from 'expo-router';
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Platform, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -48,6 +49,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const progress = useSharedValue(0);
   const progressAtStart = useSharedValue(0);
   const screen = useInert(isCompact && isOpen);
+  const buttonRef = useRef<ComponentRef<typeof View>>(null);
+  const pathname = usePathname();
+  const [lastPathname, setLastPathname] = useState(pathname);
 
   function setIsOpen(next: boolean) {
     if (isRoomy) return setPreference('isMenuOpen', next);
@@ -94,11 +98,21 @@ export function Shell({ children }: { children: ReactNode }) {
   }
   useEffect(() => progress.set(0), [sizeClass, progress]);
 
+  // The browser's back button changes the screen under it, and so does Dolphin when it leads to the chat.
+  if (pathname !== lastPathname) {
+    setLastPathname(pathname);
+    setIsOpenForNow(false);
+  }
+  useEffect(() => progress.set(withTiming(0, SLIDE)), [pathname, progress]);
+
   useEffect(() => {
     if (!isOpen || isRoomy) return;
     if (Platform.OS === 'web') {
       const closeOnEscape = ({ key }: KeyboardEvent) => {
-        if (key === 'Escape') setIsOpen(false);
+        if (key !== 'Escape') return;
+        setIsOpen(false);
+        // What had it is out of reach now.
+        buttonRef.current?.focus();
       };
       window.addEventListener('keydown', closeOnEscape);
       return () => window.removeEventListener('keydown', closeOnEscape);
@@ -122,7 +136,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {/* First in the reading order, though they stand on top. */}
           {isCompact ? (
             <View className="absolute z-30" style={{ top: insets.top + 8, left: insets.left + 8 }}>
-              <MenuButton isOpen={isOpen} onPress={() => setIsOpen(!isOpen)} />
+              <MenuButton ref={buttonRef} isOpen={isOpen} onPress={() => setIsOpen(!isOpen)} />
             </View>
           ) : (
             <MenuCard
@@ -130,6 +144,7 @@ export function Shell({ children }: { children: ReactNode }) {
               isRoomy={isRoomy}
               onToggle={() => setIsOpen(!isOpen)}
               onClose={close}
+              buttonRef={buttonRef}
             />
           )}
           <DolphinStage />

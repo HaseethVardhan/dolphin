@@ -4,6 +4,11 @@ import { strFromU8, unzipSync } from "fflate";
 const MOST_UNPACKED = 40 * 1024 * 1024;
 /** A cell far to the right would otherwise be led up to by thousands of empty ones. */
 const MOST_COLUMNS = 256;
+/**
+ * Many times what is kept of a spreadsheet. Its cells can all show the same long text, and a file of
+ * 10 KB could otherwise fill the memory of the server.
+ */
+const MOST_CELL_TEXT = 2_000_000;
 const DAY_MS = 86_400_000;
 /** Day 0 of a spreadsheet, and what the old ones from a Mac are ahead. */
 const FIRST_DAY = Date.UTC(1899, 11, 30);
@@ -65,7 +70,7 @@ export function textOfSpreadsheet(bytes: Uint8Array): string {
     /^xl\/(?:workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|worksheets\/[^/]+\.xml)$/.test(name),
   );
   const strings = sharedStringsOf(parts["xl/sharedStrings.xml"] ?? "");
-  const dateStyles = dateStylesOf(parts["xl/styles.xml"] ?? "");
+  const clockStyles = clockStylesOf(parts["xl/styles.xml"] ?? "");
   const files = new Map<string, string>();
   for (const { name, attributes } of tags(parts["xl/_rels/workbook.xml.rels"])) {
     if (name === "Relationship") files.set(attributes.Id ?? "", (attributes.Target ?? "").replace(/^\/?(?:xl\/)?/, "xl/"));
@@ -73,18 +78,25 @@ export function textOfSpreadsheet(bytes: Uint8Array): string {
 
   const sheets: string[] = [];
   let firstDay = FIRST_DAY;
+  let room = MOST_CELL_TEXT;
   for (const { name, attributes } of tags(parts["xl/workbook.xml"])) {
     if (name === "workbookPr" && /^(?:1|true)$/.test(attributes.date1904 ?? "")) firstDay += MAC_DAYS * DAY_MS;
     if (name !== "sheet") continue;
-    const xml = parts[files.get(attributes.id ?? "") ?? ""];
+    if (room <= 0) break;
+    const file = files.get(attributes.id ?? "") ?? "";
+    const xml = parts[file];
     if (xml === undefined) continue;
+    delete parts[file];
     const show = (value: string, type: string | undefined, style: string | undefined) => {
       if (type === "s") return strings[Number(value)] ?? "";
       if (type === "b") return value === "1" ? "TRUE" : "FALSE";
-      const isDate = (type === undefined || type === "n") && value !== "" && dateStyles.has(Number(style ?? 0));
-      return isDate ? toDate(Number(value), firstDay) : value;
+      const isNumber = (type === undefined || type === "n") && value !== "";
+      const clock = isNumber && clockStyles.get(Number(style ?? 0));
+      return clock ? toClock(Number(value), clock, firstDay) : value;
     };
-    sheets.push(`[Sheet: ${attributes.name ?? ""}]\n${rowsOf(xml, show).join("\n")}`);
+    const rows = rowsOf(xml, show, room);
+    room -= rows.reduce((length, row) => length + row.length, 0);
+    sheets.push(`[Sheet: ${attributes.name ?? ""}]\n${rows.join("\n")}`);
   }
   return sheets.join("\n\n");
 }
@@ -92,6 +104,7 @@ export function textOfSpreadsheet(bytes: Uint8Array): string {
 function rowsOf(
   xml: string,
   show: (value: string, type: string | undefined, style: string | undefined) => string,
+  room: number,
 ): string[] {
   const rows: string[] = [];
   let row: string[] = [];
@@ -111,11 +124,13 @@ function rowsOf(
       const column = columnOf(cell.r) ?? row.length;
       if (column < MOST_COLUMNS && value !== "") {
         while (row.length < column) row.push("");
-        row[column] = show(value, cell.t, cell.s).replace(/\s*\n\s*/g, " ");
+        row[column] = show(value, cell.t, cell.s).slice(0, room).replace(/(?<!\s)\s*\n\s*/g, " ");
+        room -= row[column].length;
       }
     } else if (name === "row" && type === "close") {
       if (row.length > 0) rows.push(row.join(" | "));
       row = [];
+      if (room <= 0) break;
     }
   }
   return rows;
@@ -144,10 +159,13 @@ function sharedStringsOf(xml: string): string[] {
   return strings;
 }
 
-/** Dates are stored as numbers, and only their style says that they are dates. */
-function dateStylesOf(xml: string): Set<number> {
+/** `length` is how long something took, which can be more than a day. */
+type Clock = "date" | "time" | "length";
+
+/** Dates and times are stored as numbers, and only their style says what they are. */
+function clockStylesOf(xml: string): Map<number, Clock> {
   const formats = new Map<string, string>();
-  const dates = new Set<number>();
+  const styles = new Map<number, Clock>();
   let isInCells = false;
   let style = 0;
   for (const { type, name, attributes } of readXml(xml)) {
@@ -155,20 +173,38 @@ function dateStylesOf(xml: string): Set<number> {
     if (type !== "open") continue;
     if (name === "numFmt") formats.set(attributes.numFmtId ?? "", attributes.formatCode ?? "");
     if (name !== "xf" || !isInCells) continue;
-    const id = Number(attributes.numFmtId);
-    // Without what stands in quotes or brackets, such as a currency or a colour.
-    const format = formats.get(attributes.numFmtId ?? "")?.replace(/"[^"]*"|\[[^\]]*\]|\\./g, "") ?? "";
-    if ((id >= 14 && id <= 17) || id === 22 || /[yd]/i.test(format)) dates.add(style);
+    const clock = clockOf(Number(attributes.numFmtId), formats.get(attributes.numFmtId ?? "") ?? "");
+    if (clock) styles.set(style, clock);
     style += 1;
   }
-  return dates;
+  return styles;
 }
 
-function toDate(days: number, firstDay: number): string {
+/** The first ones are part of every spreadsheet, and have a number only. */
+function clockOf(id: number, format: string): Clock | null {
+  if ((id >= 14 && id <= 17) || id === 22) return "date";
+  if (id >= 18 && id <= 21) return "time";
+  if (id === 46 || /\[h+\]/i.test(format)) return "length";
+  // Without what stands in quotes or brackets, such as a currency or a colour.
+  const letters = format.replace(/"[^"]*"|\[[^\]]*\]|\\./g, "");
+  if (/[yd]/i.test(letters)) return "date";
+  return /h/i.test(letters) ? "time" : null;
+}
+
+function toClock(days: number, clock: Clock, firstDay: number): string {
+  if (clock === "length") {
+    const minutes = Math.round(Math.abs(days) * 24 * 60);
+    return `${days < 0 ? "-" : ""}${twoDigits(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)}`;
+  }
   const date = new Date(firstDay + Math.round(days * DAY_MS));
   if (Number.isNaN(date.getTime())) return String(days);
   const [day = "", time = ""] = date.toISOString().split("T");
+  if (clock === "time") return time.slice(0, 5);
   return Number.isInteger(days) ? day : `${day} ${time.slice(0, 5)}`;
+}
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
 }
 
 function unpack(bytes: Uint8Array, isWanted: (name: string) => boolean): Parts {
@@ -192,8 +228,9 @@ interface XmlToken {
   value: string;
 }
 
-const TOKEN = /<(\/?)(?:[\w-]+:)?([\w-]+)([^<>]*)>|([^<]+)/g;
-const ATTRIBUTE = /(?:[\w-]+:)?([\w-]+)="([^"]*)"/g;
+/** A name is taken whole or not at all. With every part of a long one tried, a small file would take minutes. */
+const TOKEN = /<(\/?)(?:[\w-]+:)?([\w-]+)(?![\w-])([^<>]*)>|([^<]+)/g;
+const ATTRIBUTE = /(?<![\w-])(?:[\w-]+:)?([\w-]+)="([^"]*)"/g;
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 
 /**

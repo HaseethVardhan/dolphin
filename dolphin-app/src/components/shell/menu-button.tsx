@@ -1,3 +1,4 @@
+import type { ComponentRef, Ref } from 'react';
 import { View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
@@ -12,11 +13,13 @@ interface MenuButtonProps {
   /** `cross` asks to be closed. `quiet` only draws one line in, beside a menu that can stay. */
   look?: 'cross' | 'quiet';
   onPress: () => void;
+  ref?: Ref<ComponentRef<typeof View>>;
 }
 
-export function MenuButton({ isOpen, look = 'cross', onPress }: MenuButtonProps) {
+export function MenuButton({ isOpen, look = 'cross', onPress, ref }: MenuButtonProps) {
   return (
     <Press
+      ref={ref}
       accessibilityLabel={isOpen ? 'Close menu' : 'Open menu'}
       accessibilityRole="button"
       accessibilityState={{ expanded: isOpen }}

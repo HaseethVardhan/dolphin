@@ -24,7 +24,7 @@ export function buildMemoryPromptSection(memory: AlwaysLoadedMemory, now = new D
     const fitting: string[] = [];
     for (const line of lines) {
       const tokens = estimateTextTokens(line);
-      if (tokens > left) break;
+      if (tokens > left) continue;
       left -= tokens;
       fitting.push(line);
     }

@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { lexer } from 'marked';
 
 import { fitColumns, needOf } from './columns';
-import { toPlainText } from './plain-text';
+import { isRightToLeft, toPlainText } from './plain-text';
 import { MarkdownReader } from './reader';
 import { closeMarks } from './unfinished';
 
@@ -161,6 +161,13 @@ Enjoy your trip!`,
 
   it('does not repeat an address that is its own name', () => {
     assert.equal(toPlainText('See https://example.com now'), 'See https://example.com now');
+  });
+});
+
+describe('isRightToLeft', () => {
+  it('goes by the first letter', () => {
+    for (const text of ['نعم', '1. **أولاً** in English', 'שלום']) assert.equal(isRightToLeft(text), true, text);
+    for (const text of ['Yes', 'नमस्ते', 'In Urdu: جی ہاں', '12:30', '']) assert.equal(isRightToLeft(text), false, text);
   });
 });
 

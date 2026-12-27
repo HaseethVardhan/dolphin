@@ -517,6 +517,20 @@ describe("jobs", { timeout: 90_000 }, () => {
     assert.equal(asksBy("answer").length, 1);
   });
 
+  it("does the work after all when no server was there for an hour", TEST, async () => {
+    const job = await createJob();
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+    await db.orm.public.Subtask.where({ jobId: job.id }).updateAll({ startedAt: ago(61), leaseExpiresAt: ago(60) });
+
+    const second = await startApp();
+    await untilNoWork();
+    await second.app.close();
+
+    assert.equal(asksBy("helper").length, 2);
+    assert.doesNotMatch(asksBy("answer")[0]?.last ?? "", /could not be finished/);
+    assert.equal((await texts()).at(-1), "Apply at Acme.");
+  });
+
   it("writes one answer when the last parts end at the same moment", TEST, async () => {
     const store = new JobStore({ db });
     const job = await createJob();

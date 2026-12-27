@@ -1,20 +1,23 @@
 import { useFocusEffect } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { StatusBadge } from '@/components/ui/status-badge';
+import { TravelDot } from '@/components/ui/motion';
+import { type Status, StatusBadge } from '@/components/ui/status-badge';
 import { Text } from '@/components/ui/text';
 import {
   actOnReminder,
   listReminders,
   type MemoryItem,
   type ReminderAction,
+  type ReminderInfo,
 } from '@/lib/memory/api';
-import { describeRepeat } from '@/lib/memory/repeat';
+import { describeWhen } from '@/lib/memory/repeat';
+import { type Message, messageOf } from '@/lib/message';
 import { useAuth } from '@/providers/auth-provider';
 
 export function generateMetadata(): Metadata {
@@ -24,183 +27,212 @@ export function generateMetadata(): Metadata {
 export default function TasksScreen() {
   const { user } = useAuth();
   const userId = user?.id;
-  const [items, setItems] = useState<MemoryItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** Null until the server has said what there is. */
+  const [items, setItems] = useState<MemoryItem[] | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState<{ message: Message; canReload: boolean } | null>(null);
+  // What was asked for before the last change is out of date when it comes.
+  const latestRef = useRef(0);
 
   const load = useCallback(async () => {
     if (!userId) return;
-    setLoading(true);
-    setError(null);
+    const turn = ++latestRef.current;
     try {
-      setItems(await listReminders(userId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load reminders.');
-    } finally {
-      setLoading(false);
+      const next = await listReminders(userId);
+      if (turn !== latestRef.current) return;
+      setItems(next.sort(byWhatComesNext));
+      setError((current) => (current?.canReload ? null : current));
+    } catch (cause) {
+      if (turn !== latestRef.current) return;
+      setError({ message: messageOf('Could not load your tasks', cause), canReload: true });
     }
   }, [userId]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!userId) return;
-      let cancelled = false;
-      listReminders(userId)
-        .then((next) => {
-          if (!cancelled) {
-            setItems(next);
-            setError(null);
-            setLoading(false);
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) {
-            setError(err instanceof Error ? err.message : 'Could not load reminders.');
-            setLoading(false);
-          }
-        });
-      return () => {
-        cancelled = true;
-      };
-    }, [userId]),
+      void load();
+      return () => setError(null);
+    }, [load]),
   );
 
-  async function handleAction(id: string, action: ReminderAction) {
+  async function refresh() {
+    setIsRefreshing(true);
+    await load();
+    setIsRefreshing(false);
+  }
+
+  async function act(id: string, action: ReminderAction) {
     if (!userId) return;
-    setBusyId(id);
     setError(null);
     try {
       const updated = await actOnReminder(userId, id, action);
-      setItems((prev) => prev.map((item) => (item.id === id ? updated : item)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update reminder.');
-    } finally {
-      setBusyId(null);
+      latestRef.current++;
+      setItems((all) => all && all.map((item) => (item.id === id ? updated : item)));
+    } catch (cause) {
+      setError({ message: messageOf('Could not change it', cause), canReload: false });
+      // It may have changed in the chat meanwhile.
+      await load();
     }
   }
 
   return (
-    <SectionScreen
-      title="Tasks"
-      intro="Reminders and scheduled tasks from your chat and calls. You can also hand over a job in the chat and go on chatting. The answer comes there too."
-    >
+    <SectionScreen title="Tasks" intro="What Dolphin will do or remind you of.">
       {error ? (
         <Alert
           tone="destructive"
-          message={{ title: 'Could not update tasks', advice: error }}
+          message={error.message}
+          action={error.canReload ? <Button title="Try again" onPress={() => void load()} /> : undefined}
         />
       ) : null}
 
-      <View className="flex-row items-center justify-between">
-        <Text variant="small" tone="muted">
-          {loading ? 'Loading…' : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}
-        </Text>
-        <Button
-          title="Refresh"
-          variant="ghost"
-          icon="retry"
-          onPress={() => void load()}
-          disabled={loading}
-        />
-      </View>
-
-      {!loading && items.length === 0 ? (
-        <View className="gap-2 rounded-[20px] border border-border bg-card p-5">
-          <Text variant="title">No reminders or tasks yet</Text>
+      {items === null ? (
+        error ? null : (
+          <View accessibilityLabel="Loading your tasks" className="items-center">
+            <TravelDot />
+          </View>
+        )
+      ) : items.length === 0 ? (
+        <View className="gap-1 rounded-[20px] border border-border bg-card p-5">
+          <Text variant="title">Nothing planned yet</Text>
           <Text variant="small" tone="soft">
-            Ask Dolphin to remind you about something or schedule a recurring summary.
+            Say it in the chat or on a call, such as “Remind me to pay the electricity bill on Friday”.
           </Text>
         </View>
       ) : (
         <View className="gap-3">
-          {items.map((item) => {
-            const reminder = item.reminder;
-            if (!reminder) return null;
-            const isBusy = busyId === item.id;
-            const statusTone =
-              reminder.status === 'done'
-                ? 'success'
-                : reminder.status === 'waiting_approval'
-                  ? 'warning'
-                  : reminder.status === 'cancelled'
-                    ? 'neutral'
-                    : 'pending';
-            // It was sent, which does not say that the user has done it.
-            const wasSent = reminder.status === 'done' && reminder.kind === 'remind' && reminder.lastRunAt !== null;
-            const statusLabel = wasSent ? 'reminded' : reminder.status.replaceAll('_', ' ');
-            const isOpen =
-              reminder.status === 'pending' || reminder.status === 'waiting_approval';
-
-            return (
-              <View key={item.id} className="gap-3 rounded-[20px] border border-border bg-card p-4">
-                <View className="flex-row flex-wrap items-center gap-2">
-                  <StatusBadge
-                    label={reminder.kind === 'task' ? 'Task' : 'Reminder'}
-                    icon={reminder.kind === 'task' ? 'tasks' : 'clock'}
-                    tone="neutral"
-                  />
-                  <StatusBadge
-                    label={statusLabel}
-                    icon={reminder.status === 'done' ? 'check' : reminder.status === 'waiting_approval' ? 'alert' : 'clock'}
-                    tone={statusTone}
-                  />
-                </View>
-
-                <View className="gap-1">
-                  <Text variant="title">{item.content}</Text>
-                  <Text variant="small" tone="soft">
-                    {reminder.triggerType === 'topic'
-                      ? `When ${typeof item.data.trigger === 'string' ? item.data.trigger : 'this topic'} comes up`
-                      : reminder.dueAt
-                        ? `Due ${new Date(reminder.dueAt).toLocaleString(undefined, {
-                            day: 'numeric',
-                            month: 'short',
-                            hour: 'numeric',
-                            minute: '2-digit',
-                          })}`
-                        : 'No time set'}
-                    {reminder.repeatRule ? ` · ${describeRepeat(reminder.repeatRule)}` : ''}
-                  </Text>
-                </View>
-
-                {isOpen ? (
-                  <View className="flex-row flex-wrap items-center gap-2 pt-1">
-                    {reminder.status === 'waiting_approval' ? (
-                      <Button
-                        title="Approve"
-                        variant="primary"
-                        busyTitle={isBusy ? 'Saving…' : undefined}
-                        onPress={() => void handleAction(item.id, 'approve')}
-                      />
-                    ) : null}
-                    {reminder.status === 'waiting_approval' && reminder.repeatRule ? (
-                      <Button
-                        title="Skip this time"
-                        disabled={isBusy}
-                        onPress={() => void handleAction(item.id, 'skip')}
-                      />
-                    ) : null}
-                    {reminder.repeatRule ? null : (
-                      <Button
-                        title="Mark done"
-                        busyTitle={isBusy ? 'Saving…' : undefined}
-                        onPress={() => void handleAction(item.id, 'complete')}
-                      />
-                    )}
-                    <Button
-                      title={reminder.repeatRule ? 'Stop repeating' : 'Cancel'}
-                      variant="ghost"
-                      disabled={isBusy}
-                      onPress={() => void handleAction(item.id, 'cancel')}
-                    />
-                  </View>
-                ) : null}
-              </View>
-            );
-          })}
+          <View className="flex-row items-center justify-between">
+            <Text variant="small" tone="soft">
+              {items.length === 1 ? '1 task' : `${items.length} tasks`}
+            </Text>
+            <Button
+              title="Refresh"
+              busyTitle={isRefreshing ? 'Refreshing…' : undefined}
+              variant="ghost"
+              icon="retry"
+              onPress={() => void refresh()}
+            />
+          </View>
+          {items.map((item) =>
+            item.reminder ? (
+              <TaskCard
+                key={item.id}
+                item={item}
+                reminder={item.reminder}
+                onAct={(action) => act(item.id, action)}
+              />
+            ) : null,
+          )}
         </View>
       )}
     </SectionScreen>
+  );
+}
+
+function isOpen({ status }: ReminderInfo): boolean {
+  return status === 'pending' || status === 'waiting_approval';
+}
+
+/** What is still to come, the next one first. Then what is over, as the server has it: the newest first. */
+function byWhatComesNext({ reminder: one }: MemoryItem, { reminder: other }: MemoryItem): number {
+  if (!one || !other) return 0;
+  if (isOpen(one) !== isOpen(other)) return isOpen(one) ? -1 : 1;
+  if (!isOpen(one)) return 0;
+  const timeOf = ({ dueAt }: ReminderInfo) => (dueAt ? Date.parse(dueAt) : Number.MAX_SAFE_INTEGER);
+  return timeOf(one) - timeOf(other);
+}
+
+/** Nothing for one that simply waits for its time. */
+function statusOf({ status, kind, lastRunAt }: ReminderInfo): Status | null {
+  switch (status) {
+    case 'pending':
+      return null;
+    case 'waiting_approval':
+      return { label: 'Needs approval', icon: 'alert', tone: 'warning' };
+    case 'cancelled':
+      return { label: 'Cancelled', icon: 'close', tone: 'neutral' };
+    case 'done':
+      // It was sent, which does not say that the user has done it.
+      return { label: kind === 'remind' && lastRunAt ? 'Reminded' : 'Done', icon: 'check', tone: 'success' };
+  }
+}
+
+interface TaskCardProps {
+  item: MemoryItem;
+  reminder: ReminderInfo;
+  onAct: (action: ReminderAction) => Promise<void>;
+}
+
+function TaskCard({ item, reminder, onAct }: TaskCardProps) {
+  const [busy, setBusy] = useState<ReminderAction | null>(null);
+  const [isAsking, setIsAsking] = useState(false);
+  const status = statusOf(reminder);
+  const repeats = reminder.repeatRule !== null;
+
+  async function act(action: ReminderAction) {
+    setBusy(action);
+    await onAct(action);
+    setBusy(null);
+    setIsAsking(false);
+  }
+
+  const button = (action: ReminderAction, title: string, variant?: 'primary') => (
+    <Button
+      title={title}
+      variant={variant}
+      busyTitle={busy === action ? 'Saving…' : undefined}
+      disabled={busy !== null}
+      onPress={() => void act(action)}
+    />
+  );
+
+  return (
+    <View className="gap-3 rounded-[20px] border border-border bg-card p-4">
+      <View className="flex-row flex-wrap items-center gap-2">
+        <StatusBadge
+          label={reminder.kind === 'task' ? 'Task' : 'Reminder'}
+          icon={reminder.kind === 'task' ? 'tasks' : 'clock'}
+          tone="neutral"
+        />
+        {status ? <StatusBadge {...status} /> : null}
+      </View>
+
+      <View className="gap-1">
+        <Text variant="title">{item.content}</Text>
+        <Text variant="small" tone="soft">
+          {describeWhen(item)}
+        </Text>
+      </View>
+
+      {!isOpen(reminder) ? null : isAsking ? (
+        <View className="flex-row flex-wrap items-center gap-2 pt-1">
+          <Text variant="note" tone="muted" className="min-w-[84px] flex-1">
+            Are you sure?
+          </Text>
+          <View className="flex-row gap-2">
+            {/* First, so a double click on the button that asked never lands on the one that does it. */}
+            <Button
+              title="Keep"
+              variant="ghost"
+              disabled={busy !== null}
+              onPress={() => setIsAsking(false)}
+            />
+            {button('cancel', repeats ? 'Stop repeating' : 'Cancel it')}
+          </View>
+        </View>
+      ) : (
+        <View className="flex-row flex-wrap items-center gap-2 pt-1">
+          {reminder.status === 'waiting_approval' ? button('approve', 'Approve', 'primary') : null}
+          {reminder.status === 'waiting_approval' && repeats ? button('skip', 'Skip this time') : null}
+          {repeats ? null : button('complete', 'Mark done')}
+          <Button
+            title={repeats ? 'Stop repeating' : 'Cancel'}
+            // Without a border it would look out of line on its own.
+            variant={repeats && reminder.status === 'pending' ? 'secondary' : 'ghost'}
+            disabled={busy !== null}
+            onPress={() => setIsAsking(true)}
+          />
+        </View>
+      )}
+    </View>
   );
 }

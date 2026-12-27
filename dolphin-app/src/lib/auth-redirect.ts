@@ -1,6 +1,6 @@
 import * as AuthSession from 'expo-auth-session';
 
-import { attempt, type AuthActionResult } from '@/lib/auth-errors';
+import { attempt, type AuthActionResult, redirectErrorMessage } from '@/lib/auth-errors';
 import { authRedirectScheme, requireSupabaseClient } from '@/lib/supabase';
 
 export const authRedirectUrl = AuthSession.makeRedirectUri({
@@ -25,9 +25,7 @@ async function exchangeRedirectCode(url: string): Promise<AuthActionResult> {
   ]);
 
   if (params.error || params.error_description) {
-    return {
-      error: { title: params.error_description ?? params.error, advice: 'Ask for a new link.' },
-    };
+    return { error: redirectErrorMessage(params) };
   }
   if (!params.code) {
     return { error: { title: 'This link is not valid', advice: 'Ask for a new one.' } };

@@ -1,4 +1,4 @@
-import type { Session, User } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -17,6 +17,7 @@ import {
   authStorage,
   isGoogleSignInEnabled,
   isSupabaseConfigured,
+  readKeptSession,
   requireSupabaseClient,
   supabase,
   supabaseConfigError,
@@ -100,12 +101,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const client = supabase;
     let isMounted = true;
 
-    Promise.all([client.auth.getSession(), authStorage.getItem(NEEDS_NEW_PASSWORD_KEY)])
-      .then(([{ data }, needsNewPasswordFlag]) => {
-        if (isMounted) {
-          if (data.session && needsNewPasswordFlag) {
+    Promise.all([readKeptSession(), authStorage.getItem(NEEDS_NEW_PASSWORD_KEY)])
+      .then(async ([kept, needsNewPasswordFlag]) => {
+        if (isMounted && kept) {
+          if (needsNewPasswordFlag) {
             setNeedsNewPassword(true);
           }
+          setSession(kept);
+          setIsLoading(false);
+        }
+        const { data, error } = await client.auth.getSession();
+        // Without a connection the user stays signed in, and the screens say what is wrong.
+        if (isMounted && !(kept && isAuthRetryableFetchError(error))) {
           setSession(data.session ?? null);
           setIsLoading(false);
         }
@@ -120,7 +127,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const {
       data: { subscription },
     } = client.auth.onAuthStateChange((event, nextSession) => {
-      if (isMounted) {
+      // `getSession` above says more: why there is none.
+      if (isMounted && event !== 'INITIAL_SESSION') {
         if (event === 'PASSWORD_RECOVERY') {
           setNeedsNewPassword(true);
           authStorage.setItem(NEEDS_NEW_PASSWORD_KEY, 'true').catch(() => {});

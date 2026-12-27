@@ -39,7 +39,10 @@ const pinecone = {
     for (const id of ids) pinecone.texts.delete(id);
     return true;
   },
-  deleteUserNamespace: async () => {},
+  deleteUserNamespace: async () => {
+    if (!pinecone.isDown) pinecone.texts.clear();
+    return !pinecone.isDown;
+  },
 };
 
 /** The ids of what Pinecone still has to get. */
@@ -382,6 +385,49 @@ describe("memory system", { timeout: 60_000 }, () => {
     assert.equal(await db.orm.public.UserProfile.first({ id: userId }), null);
   });
 
+  it("does not say that all is deleted while Pinecone still has it", async () => {
+    const userId = randomUUID();
+    const { memory } = await indexedStore.saveMemory(userId, { type: "semantic", key: "city", content: "Lives in Pune" });
+    pinecone.isDown = true;
+    await assert.rejects(indexedStore.deleteAllUserData(userId), { status: 503 });
+    // The app says that nothing was deleted.
+    assert.equal((await indexedStore.listActive(userId)).length, 1);
+    pinecone.isDown = false;
+    await indexedStore.deleteAllUserData(userId);
+    assert.equal((await indexedStore.listActive(userId)).length, 0);
+    assert.equal(pinecone.texts.has(memory.id), false);
+  });
+
+  it("saves no summary or episode of messages that were deleted while it was written", async () => {
+    const userId = randomUUID();
+    const id = randomUUID();
+    await db.orm.public.ChatMessage.create({ id, userId, role: "user", text: "I moved to Pune" });
+    await store.deleteAllUserData(userId);
+    assert.equal(await chatStore.saveSummary(userId, null, { text: "They moved to Pune", upTo: 1 }, [{ id, text: "I moved to Pune" }]), false);
+    const episode = { title: "Move", summary: "Moved to Pune", startedAt: "2026-12-20T18:00:00.000Z", endedAt: "2026-12-20T18:00:00.000Z" };
+    assert.deepEqual(await store.saveEpisodes(userId, [episode], { sourceMessageIds: [id], upTo: 1 }), []);
+    assert.equal(await store.getSummary(userId), null);
+    assert.deepEqual(await store.listActive(userId), []);
+  });
+
+  it("keeps the new time of a repeating reminder whose rule had one of its own", async () => {
+    const userId = randomUUID();
+    for (const [repeatRule, kept] of [
+      ["FREQ=DAILY;BYHOUR=2;BYMINUTE=30", "FREQ=DAILY"],
+      ["BYHOUR=8;FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU"],
+      ["FREQ=DAILY;BYHOUR=9,17", "FREQ=DAILY;BYHOUR=9,17"],
+      // Without its hour it would come every hour.
+      ["FREQ=HOURLY;BYHOUR=9", "FREQ=HOURLY;BYHOUR=9"],
+    ] as const) {
+      const { memory } = await store.saveMemory(userId, {
+        type: "prospective", kind: "remind", triggerType: "time", dueAt: "2030-03-15T02:30:00", repeatRule, content: `Pills ${repeatRule}`,
+      });
+      const moved = await store.updateReminder(userId, memory.id, "reschedule", { dueAt: "2030-03-16T09:00:00" });
+      assert.equal(moved?.reminder?.repeatRule, kept);
+      assert.equal(moved?.reminder?.dueAt, "2030-03-16T03:30:00.000Z");
+    }
+  });
+
   it("interprets naive dueAt in user timezone and treats date-only toDate as end of day", async () => {
     const userId = randomUUID();
     await db.orm.public.UserProfile.upsert({
@@ -393,10 +439,10 @@ describe("memory system", { timeout: 60_000 }, () => {
       type: "prospective",
       kind: "remind",
       triggerType: "time",
-      dueAt: "2026-12-26T18:00:00",
+      dueAt: "2030-12-26T18:00:00",
       content: "Call mom",
     });
-    assert.equal(reminder.memory.reminder?.dueAt, "2026-12-26T12:30:00.000Z");
+    assert.equal(reminder.memory.reminder?.dueAt, "2030-12-26T12:30:00.000Z");
 
     await saveEpisode(store, userId,
       {
@@ -865,8 +911,9 @@ describe("memory system", { timeout: 60_000 }, () => {
 
   it("leaves out one time of a task that repeats, when asked to or when nobody answers", async () => {
     const userId = randomUUID();
-    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000 - 60_000).toISOString();
-    const { memory } = await store.saveMemory(userId, { type: "prospective", kind: "task", needsApproval: true, dueAt: twoDaysAgo, repeatRule: "FREQ=DAILY", content: "Pay rent" });
+    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000 - 60_000);
+    const { memory } = await store.saveMemory(userId, { type: "prospective", kind: "task", needsApproval: true, dueAt: past(), repeatRule: "FREQ=DAILY", content: "Pay rent" });
+    await db.orm.public.Reminder.where({ memoryId: memory.id }).updateFirst({ dueAt: twoDaysAgo });
     await jobs.processDueReminders();
     assert.match((await said(userId)).join(), /^Approval needed for task: Pay rent\n\n.*"skip"/);
     // It has come round twice since then, which is one question.
@@ -1012,5 +1059,164 @@ describe("memory system", { timeout: 60_000 }, () => {
     for (let waited = 0; waited < 100 && (await store.listActive(userId)).length === 0; waited += 1) await delay(100);
     assert.equal(tries, 2);
     assert.equal((await store.listActive(userId))[0]?.content, "I live in Pune");
+  });
+
+  it("does not remind of a time that has passed when it was asked for", async () => {
+    const userId = randomUUID();
+    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+    const once = await store.saveMemory(userId, { type: "prospective", dueAt: hourAgo, content: "Call mom" });
+    assert.match(once.warning ?? "", /passed/);
+    // "Every day at 8", asked for at 9, begins tomorrow.
+    const daily = await store.saveMemory(userId, { type: "prospective", dueAt: hourAgo, repeatRule: "FREQ=DAILY;COUNT=5", content: "Take medicine" });
+    const tomorrow = new Date(Math.floor((Date.parse(hourAgo) + 86_400_000) / 1_000) * 1_000).toISOString();
+    assert.equal(daily.memory.reminder?.dueAt, tomorrow);
+    assert.equal(daily.memory.reminder?.repeatRule, "FREQ=DAILY;COUNT=5");
+    const moved = await store.updateReminder(userId, daily.memory.id, "reschedule", { dueAt: hourAgo });
+    assert.equal(moved?.reminder?.dueAt, tomorrow);
+    await jobs.processDueReminders();
+    assert.deepEqual(await said(userId), []);
+
+    const later = await store.saveMemory(userId, { type: "prospective", dueAt: "2030-01-01T10:00:00Z", content: "Buy milk" });
+    // The app gets to know what is wrong with it, not that the server failed.
+    for (const dueAt of [hourAgo, "2030-01-01"]) {
+      await assert.rejects(store.updateReminder(userId, later.memory.id, "reschedule", { dueAt }), { status: 400 });
+    }
+  });
+
+  it("reminds also when the memory is said to end at that time", async () => {
+    const userId = randomUUID();
+    const dueAt = past();
+    const { memory } = await store.saveMemory(userId, { type: "prospective", dueAt, expiresAt: dueAt, content: "Call mom" });
+    await jobs.processDueReminders();
+    assert.deepEqual(await said(userId), ["Reminder: Call mom"]);
+    assert.equal((await statusOf(userId, memory.id))?.status, "done");
+
+    const topic = await store.saveMemory(userId, { type: "prospective", triggerType: "topic", trigger: "Goa", expiresAt: "2030-01-01", content: "Book the ferry" });
+    const moved = await store.updateReminder(userId, topic.memory.id, "reschedule", { dueAt: "2030-02-01T10:00:00Z" });
+    assert.equal(moved?.expiresAt, null);
+  });
+
+  it("reads a time without a zone as the user's, however it is written", async (t) => {
+    const { TZ } = process.env;
+    t.after(() => (TZ === undefined ? delete process.env.TZ : (process.env.TZ = TZ)));
+    process.env.TZ = "UTC";
+    const { memory } = await store.saveMemory(randomUUID(), { type: "prospective", dueAt: "2030-12-26 18:00", content: "Call mom" });
+    assert.equal(memory.reminder?.dueAt, "2030-12-26T12:30:00.000Z");
+  });
+
+  it("does not start a cancelled reminder again from a screen that is out of date", async () => {
+    const userId = randomUUID();
+    const { memory } = await store.saveMemory(userId, { type: "prospective", kind: "task", needsApproval: true, dueAt: "2030-01-01T10:00:00Z", repeatRule: "FREQ=DAILY", content: "Pay rent" });
+    await store.updateReminder(userId, memory.id, "cancel");
+    assert.equal((await store.updateReminder(userId, memory.id, "skip"))?.reminder?.status, "cancelled");
+  });
+
+  it("lists every reminder that is still to come, however many are over", async () => {
+    const userId = randomUUID();
+    const { memory } = await store.saveMemory(userId, { type: "prospective", dueAt: "2030-01-01T10:00:00Z", content: "Renew passport" });
+    for (let count = 0; count < 100; count += 1) {
+      const id = randomUUID();
+      await db.orm.public.Memory.create({ id, userId, type: "prospective", content: "Over", data: {}, sourceMessageIds: [], needsIndexing: false });
+      await db.orm.public.Reminder.create({ memoryId: id, userId, kind: "remind", triggerType: "time", status: "done" });
+    }
+    assert.equal((await store.listReminders(userId))[0]?.id, memory.id);
+  });
+
+  it("reminds everyone at once, however many there are, and asks again past many who do not answer", async () => {
+    const userId = randomUUID();
+    const add = async (reminder: object) => {
+      const id = randomUUID();
+      await db.orm.public.Memory.create({ id, userId, type: "prospective", content: "Drink water", data: {}, sourceMessageIds: [], needsIndexing: false });
+      await db.orm.public.Reminder.create({ memoryId: id, userId, kind: "remind", triggerType: "time", dueAt: new Date(past()), ...reminder });
+      return id;
+    };
+    for (let count = 0; count < 101; count += 1) await add({});
+    await jobs.processDueReminders();
+    assert.equal((await said(userId)).length, 101);
+
+    const asked = { kind: "task", needsApproval: true, status: "waiting_approval", lastRunAt: new Date() };
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000 - 60_000);
+    for (let count = 0; count < 100; count += 1) await add({ ...asked, dueAt: daysAgo(10), repeatRule: "FREQ=YEARLY" });
+    await add({ ...asked, dueAt: daysAgo(2), repeatRule: "FREQ=DAILY" });
+    await jobs.processDueReminders();
+    assert.equal((await said(userId)).length, 102);
+  });
+
+  it("summarizes the end of a long day, and says something when the model does not", async () => {
+    const userId = randomUUID();
+    for (let count = 0; count < 101; count += 1) await db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "user", text: `Message ${count}.` });
+    let read = "";
+    await answerJobs((_system, prompt) => {
+      read = prompt;
+      return {};
+    });
+    const summarize = () => store.saveMemory(userId, { type: "prospective", kind: "task", dueAt: past(), content: "Summarize my day" });
+    await summarize();
+    await jobs.processDueReminders();
+    assert.match(read, /Message 1\.[^]*Message 100\./);
+
+    const { fetch } = globalThis;
+    globalThis.fetch = async () => Response.json({ choices: [{ message: { role: "assistant", content: "" }, finish_reason: "stop" }] });
+    await summarize();
+    await jobs.processDueReminders().finally(() => (globalThis.fetch = fetch));
+    assert.match((await said(userId)).at(-1) ?? "", /Summarize my day/);
+  });
+
+  it("leaves a summary to the next server when this one stops", async () => {
+    const userId = randomUUID();
+    await exchange(userId, "Hi");
+    const { memory } = await store.saveMemory(userId, { type: "prospective", kind: "task", dueAt: past(), content: "Summarize my day" });
+    const { MemoryJobsService } = await import("./memory-jobs.service.ts");
+    const stopping = new MemoryJobsService(store);
+    await answerJobs(async () => {
+      await stopping.beforeApplicationShutdown();
+      await delay(100);
+      return {};
+    });
+    await stopping.processDueReminders();
+    assert.equal((await said(userId)).length, 2);
+    assert.equal((await statusOf(userId, memory.id))?.status, "pending");
+  });
+
+  it("wakes the phones of the user, and forgets those that are gone", async () => {
+    const userId = randomUUID();
+    const [gone, here] = [`ExponentPushToken[${randomUUID()}]`, `ExponentPushToken[${randomUUID()}]`];
+    await store.savePushToken(userId, gone, "android");
+    await store.savePushToken(userId, here, "android");
+    await store.saveMemory(userId, { type: "prospective", dueAt: past(), content: "Call mom" });
+    const { fetch } = globalThis;
+    let sent: { to: string; body: string; priority?: string; channelId?: string }[] = [];
+    globalThis.fetch = async (_url, init) => {
+      sent = JSON.parse(String(init?.body));
+      return Response.json({ data: sent.map(({ to }) => (to === gone ? { status: "error", details: { error: "DeviceNotRegistered" } } : { status: "ok", id: "1" })) });
+    };
+    await jobs.processDueReminders().finally(() => (globalThis.fetch = fetch));
+    assert.deepEqual(sent.map(({ to }) => to).sort(), [gone, here].sort());
+    // Android otherwise keeps it until somebody picks up the phone.
+    assert.deepEqual([sent[0]?.priority, sent[0]?.channelId, sent[0]?.body], ["high", "reminders", "Reminder: Call mom"]);
+    assert.deepEqual((await store.getPushTokens(userId)).map(({ token }) => token), [here]);
+  });
+
+  it("saves a fact again once it has expired, and never twice", async () => {
+    const userId = randomUUID();
+    const contents = async () => (await store.listActive(userId)).map(({ content }) => content);
+    const stay = { type: "semantic" as const, key: "hotel", content: "Staying at the Taj" };
+    await store.saveMemory(userId, { ...stay, expiresAt: past() });
+    await store.saveMemory(userId, stay);
+    assert.deepEqual(await contents(), ["Staying at the Taj"]);
+
+    // Without a key, and with one that is not in English.
+    for (const fact of [{ content: "Likes trekking" }, { content: "शाकाहारी", key: "आहार" }]) {
+      await store.saveMemory(userId, { type: "semantic", ...fact });
+      await store.saveMemory(userId, { type: "semantic", ...fact });
+    }
+    assert.deepEqual((await contents()).sort(), ["Likes trekking", "Staying at the Taj", "शाकाहारी"]);
+  });
+
+  it("shows the reminders after one that is too long for the model", async () => {
+    const userId = randomUUID();
+    await store.saveMemory(userId, { type: "prospective", dueAt: new Date(Date.now() + 60_000).toISOString(), content: "दवा ".repeat(480) });
+    await store.saveMemory(userId, { type: "prospective", dueAt: new Date(Date.now() + 120_000).toISOString(), content: "Call mom" });
+    assert.match(buildMemoryPromptSection(await store.loadAlwaysLoaded(userId)), /Call mom/);
   });
 });

@@ -1,5 +1,6 @@
 import { getDocumentProxy } from "unpdf";
 
+import { toStorable } from "../chat/chat-message.ts";
 import { CUT_SHORT } from "./attached-file.ts";
 import { type FileKind, decodeText } from "./file-kind.ts";
 import { lookAtImage } from "./look-at-image.ts";
@@ -24,9 +25,10 @@ export async function readFile(kind: FileKind, bytes: Buffer, signal: AbortSigna
   const text = kind === "image" ? await lookAtImage(bytes, signal) : kind === "pdf" ? await readPdf(bytes, signal) : unpack(kind, bytes);
   if (typeof text !== "string") return text;
   // Runs of empty lines and spaces mean nothing, and the model would have to read them all.
-  const tidy = text.replace(/[^\S\n]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  // Only looked at from where a run begins, or a long one inside a line would take minutes.
+  const tidy = text.replace(/(?<![^\S\n])[^\S\n]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
   if (!tidy) return { problem: EMPTY };
-  return { text: tidy.length > LONGEST_TEXT ? `${tidy.slice(0, LONGEST_TEXT)}\n${CUT_SHORT}` : tidy };
+  return { text: toStorable(tidy.length > LONGEST_TEXT ? `${tidy.slice(0, LONGEST_TEXT)}\n${CUT_SHORT}` : tidy) };
 }
 
 function unpack(kind: Exclude<FileKind, "image" | "pdf">, bytes: Buffer): string | FileContents {

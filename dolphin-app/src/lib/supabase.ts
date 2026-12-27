@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
@@ -117,10 +117,29 @@ export const authStorage = {
   },
 };
 
+/** The name Supabase would give it by itself. Another one would sign everyone out. */
+const sessionKey = isSupabaseConfigured
+  ? `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`
+  : '';
+
+/**
+ * The session as this device last knew it. Supabase first renews one that has run out, and without a
+ * connection it tries that for half a minute and then says that there is none.
+ */
+export async function readKeptSession(): Promise<Session | null> {
+  try {
+    const session = JSON.parse((await authStorage.getItem(sessionKey)) ?? 'null') as Session | null;
+    return session?.user?.id ? session : null;
+  } catch {
+    return null;
+  }
+}
+
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabasePublishableKey, {
       auth: {
         storage: authStorage,
+        storageKey: sessionKey,
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,

@@ -106,6 +106,7 @@ export class ChatStore {
    * False when `before`, the summary that this one was made from, is no longer the latest: another server
    * has replaced it, or something was taken out of it that the user wants forgotten. The same when that
    * happened to one of the messages it was made from: they are hidden, and the summary of a call is changed.
+   * They can also be gone, when the user has deleted everything.
    */
   saveSummary(
     userId: string,
@@ -119,6 +120,7 @@ export class ChatStore {
         .where((m) => m.id.in([...textOf.keys()]))
         .select("id", "text", "hiddenFromAi")
         .all();
+      if (current.length < textOf.size) return false;
       if (current.some(({ id, text, hiddenFromAi }) => hiddenFromAi || text !== textOf.get(id))) return false;
       const values = { text: toStorable(next.text), upTo: next.upTo };
       const latest = await tx.orm.public.ChatSummary.first({ userId });
@@ -196,14 +198,15 @@ export class ChatStore {
     return this.change(userId, async (tx) => {
       const reply = await requireLatestReply(tx, userId, id);
       if (reply.status !== "paused" && reply.status !== "failed") return reply;
-      const resumed = await tx.orm.public.ChatMessage.where({ id }).updateFirst({
+      // Its last run may be saving its end just now, on another server.
+      const resumed = await tx.orm.public.ChatMessage.where({ id, status: reply.status }).updateFirst({
         status: "working",
         failure: null,
         recoveries: 0,
         runId,
         leaseExpiresAt: leaseEnd(),
       });
-      return resumed ?? reply;
+      return resumed ?? (await requireReply(tx, userId, id));
     });
   }
 

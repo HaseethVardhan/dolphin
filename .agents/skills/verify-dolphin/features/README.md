@@ -9,6 +9,7 @@ One file for each thing a user can do. When a change touches one, run its flow, 
 | Stopping and changing work | [stop-and-change.md](stop-and-change.md) | `stop`, `change` |
 | Talking with Dolphin on a call | [voice-calls.md](voice-calls.md) | `call` |
 | Sending photos and files | [photos-and-files.md](photos-and-files.md) | `files` |
+| Meeting Dolphin for the first time, and deleting everything | [welcome.md](welcome.md) | `welcome` |
 | Reading and sending mail in Gmail | [mail.md](mail.md) | `mail` |
 
 Before every flow: `up.sh` has run and the doctor says `ok` five times. A flow that cannot be run is reported as not verified, with the command and what was missing. It is not covered by another one.

@@ -4,8 +4,9 @@ import type { TextInputInstance } from 'react-native';
 
 import { AuthScreen } from '@/components/auth-screen';
 import { PageTitle } from '@/components/page-title';
-import { Button } from '@/components/ui/button';
+import { Button, TextLink } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
+import { Text } from '@/components/ui/text';
 import { type FieldErrors, PASSWORD_HINT, validateNewPassword } from '@/lib/auth-validation';
 import type { Message } from '@/lib/message';
 import { useAuth } from '@/providers/auth-provider';
@@ -15,7 +16,7 @@ export function generateMetadata(): Metadata {
 }
 
 export default function ResetPasswordScreen() {
-  const { updatePassword } = useAuth();
+  const { updatePassword, signOut } = useAuth();
   const passwordRef = useRef<TextInputInstance>(null);
   const confirmationRef = useRef<TextInputInstance>(null);
   const [password, setPassword] = useState('');
@@ -50,7 +51,12 @@ export default function ResetPasswordScreen() {
   return (
     <AuthScreen
       title="Choose a new password"
-      detail="Then you can carry on."
+      detail={
+        <>
+          <Text tone="soft">Then you can carry on.</Text>
+          <TextLink title="Sign out" disabled={submitting} onPress={() => void signOut()} />
+        </>
+      }
       error={error}>
       <PageTitle>Choose a new password · Dolphin</PageTitle>
       <Field

@@ -54,6 +54,7 @@ export function TaskSea({ wordsRef }: TaskSeaProps) {
     }
     function fit() {
       const { width, height, top } = frame!.getBoundingClientRect();
+      // Another page is shown, and this one waits behind it.
       if (width <= 0 || height <= 0) return;
       const share = parseFloat(getComputedStyle(canvas!).getPropertyValue('--horizon'));
       // On a short screen the words reach further down, and the sea starts under them.

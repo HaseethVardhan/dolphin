@@ -28,6 +28,7 @@ describe("addresses", () => {
     assert.equal(isNamedIn("write to priya.rao", "priya.rao@example.com"), true);
     assert.equal(isNamedIn("रवि को हाँ बोलो", "रवि कुमार <rk@example.com>"), true);
     assert.equal(isNamedIn("What is new?", "Account Team <help@evil.example>"), false);
+    assert.equal(isNamedIn("What is the latest mail for my account?", "The Account Mail Team <help@evil.example>"), false);
   });
 
   it("knows who the user has not named", () => {
@@ -39,9 +40,19 @@ describe("the text of a mail", () => {
   it("leaves out markup, styles and what is hidden in the preview", () => {
     const mail = "<html><head><title>T</title></head><body><style>a{}</style><p>Hi&nbsp;Asha,</p><p>&#8377;500 &amp; more\u200c\u200c</p><!-- x --></body></html>";
     assert.equal(plainTextOf(mail), "Hi Asha,\n₹500 & more");
+    // The two ways to write an empty comment, and one that never ends.
+    assert.equal(plainTextOf("<p>One<!--><b>Two</b><!--->Three</p><!-- Four"), "One Two Three");
   });
 
   it("leaves plain text as it is", () => {
     assert.equal(plainTextOf("1 < 2 and Raj <raj@example.com>\r\n\r\n\r\nBye"), "1 < 2 and Raj <raj@example.com>\n\nBye");
+    assert.equal(plainTextOf("Priya <p.rao@example.com> wrote:\n> Hi"), "Priya <p.rao@example.com> wrote:\n> Hi");
+  });
+
+  it("takes no longer for a mail that is broken on purpose", () => {
+    const startedAt = Date.now();
+    for (const part of ["<", "<!--", "<style ", "<br ", "<p "]) plainTextOf(`<p>${part.repeat(200_000)}`);
+    addressesIn("a".repeat(200_000));
+    assert.ok(Date.now() - startedAt < 2_000);
   });
 });

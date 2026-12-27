@@ -232,17 +232,16 @@ export const Composer = memo(function Composer({
           </Animated.View>
         </Pressable>
       </Glass>
-      <Reveal>
-        {problem ? (
-          <Text
-            accessibilityLiveRegion="polite"
-            variant="note"
-            tone="destructive"
-            className="pt-2 text-center tabular-nums">
-            {problem}
-          </Text>
-        ) : null}
-      </Reveal>
+      {/* It is there before the words are, or a screen reader would not say them. */}
+      <View accessibilityLiveRegion="polite">
+        <Reveal>
+          {problem ? (
+            <Text variant="note" tone="destructive" className="pt-2 text-center tabular-nums">
+              {problem}
+            </Text>
+          ) : null}
+        </Reveal>
+      </View>
     </View>
   );
 });

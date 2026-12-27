@@ -56,3 +56,9 @@ export function inline(tokens: Token[]): string {
 export function isLineBreak({ type, raw }: Token): boolean {
   return type === 'html' && /^<br\s*\/?>\s*$/i.test(raw);
 }
+
+/** Goes by the first letter, as browsers do. Urdu, Arabic and Hebrew are written from the right. */
+export function isRightToLeft(text: string): boolean {
+  const [first = ''] = /\p{L}/u.exec(text) ?? [];
+  return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(first);
+}

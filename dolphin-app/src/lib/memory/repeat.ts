@@ -1,3 +1,5 @@
+import type { MemoryItem } from '@/lib/memory/api';
+
 const UNITS: Record<string, [every: string, unit: string]> = {
   HOURLY: ['every hour', 'hours'],
   DAILY: ['every day', 'days'],
@@ -29,4 +31,24 @@ export function describeRepeat(rule: string): string {
   const interval = Number(parts.get('INTERVAL') ?? 1);
   const days = (parts.get('BYDAY') ?? '').split(',').flatMap((day) => DAYS[day] ?? []);
   return `Repeats ${interval > 1 ? `every ${interval} ${unit[1]}` : unit[0]}${days.length > 0 ? ` on ${days.join(', ')}` : ''}`;
+}
+
+/** When a reminder comes, in a line: "Due 5 Jan, 09:00 · Repeats every day". */
+export function describeWhen({ reminder, data }: Pick<MemoryItem, 'reminder' | 'data'>): string {
+  if (!reminder) return '';
+  if (reminder.triggerType === 'topic') {
+    return `When ${typeof data.trigger === 'string' ? data.trigger : 'its topic'} comes up`;
+  }
+  const due = reminder.dueAt && new Date(reminder.dueAt);
+  const isThisYear = due && due.getFullYear() === new Date().getFullYear();
+  const day = due
+    ? `Due ${due.toLocaleString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        ...(!isThisYear && { year: 'numeric' }),
+        hour: 'numeric',
+        minute: '2-digit',
+      })}`
+    : 'No time set';
+  return reminder.repeatRule ? `${day} · ${describeRepeat(reminder.repeatRule)}` : day;
 }

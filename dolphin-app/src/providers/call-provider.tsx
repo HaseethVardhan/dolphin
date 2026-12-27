@@ -1,3 +1,4 @@
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import {
   createContext,
   type ReactNode,
@@ -12,6 +13,7 @@ import {
 
 import { apiBaseUrl } from '@/lib/api';
 import { openCallAudio } from '@/lib/call/audio';
+import { stopSample } from '@/lib/call/sample';
 import { CallSession, type CallState } from '@/lib/call/session';
 import { readPreference, setPreference, usePreference } from '@/lib/preferences';
 import { requireSupabaseClient } from '@/lib/supabase';
@@ -41,8 +43,11 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       new CallSession({
         openAudio: openCallAudio,
         openLine: () => new WebSocket(`${apiBaseUrl.replace(/^http/, 'ws')}/calls`),
-        getToken: async () => {
-          const { data } = await requireSupabaseClient().auth.getSession();
+        getToken: async (wasRefused) => {
+          const { auth } = requireSupabaseClient();
+          const { data, error } = await (wasRefused ? auth.refreshSession() : auth.getSession());
+          // Without a connection an old session cannot be renewed, but the user is still signed in.
+          if (isAuthRetryableFetchError(error)) throw error;
           return data.session?.user.id === userId ? data.session.access_token : null;
         },
         createId: createUuid,
@@ -70,6 +75,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const start = useCallback(() => {
     setIsAsking(false);
     setIsTuning(false);
+    stopSample();
     void session.start();
   }, [session]);
   const value = useMemo(

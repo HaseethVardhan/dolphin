@@ -88,7 +88,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
 
   async find(userId: string, id: string): Promise<ChatMessage | null> {
     const row = await this.store.find(userId, id);
-    return row && this.describe(row);
+    return row?.role === "assistant" ? this.describe(row) : null;
   }
 
   send(userId: string, message: NewMessage): Promise<ChatMessage[]> {
@@ -96,7 +96,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       const runId = randomUUID();
       const rows = await this.store.send(userId, message, runId);
       await this.stopLostRuns(userId);
-      return rows.map((row) => this.startIfOurs(row, runId));
+      return Promise.all(rows.map((row) => this.startIfOurs(row, runId)));
     });
   }
 
@@ -154,7 +154,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       }
 
       const row = await this.store.find(userId, id);
-      if (!row) return;
+      if (row?.role !== "assistant") return;
       const reply = toReply(row, progressOf(row));
       const added = last && addedText(last, reply);
       if (added === null) yield { type: "reply", reply };
@@ -171,8 +171,12 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   /** Another server may be writing the reply already, when the app sent its request twice. */
-  private startIfOurs(row: MessageRow, runId: string): ChatMessage {
-    if (row.runId === runId && !this.isStopping) this.start(row, runId);
+  private async startIfOurs(row: MessageRow, runId: string): Promise<ChatMessage> {
+    if (row.runId === runId) {
+      if (!this.isStopping) this.start(row, runId);
+      // Otherwise the next server would wait for the lease to run out.
+      else await this.store.release({ id: row.id, runId }, progressOf(row));
+    }
     return this.describe(row);
   }
 
@@ -346,7 +350,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
             // Our own run can lose its lease too, while the database is away.
             await this.stopLostRuns(userId);
             this.logger.warn(`Taking over reply ${id}`);
-            this.startIfOurs(row, runId);
+            await this.startIfOurs(row, runId);
           }),
         ),
       );
