@@ -26,12 +26,15 @@ Application screens and navigation are in `src/app`.
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
 apps. The landing page is `src/components/home-screen.web.tsx` and `src/components/landing`.
 
-- The tasks and replies it shows are real ones, only cut shorter (`tasks.ts`). To change one, give the
-  task to Dolphin and copy what it says.
+- The tasks and replies it shows are real ones, only cut shorter (`tasks.ts`), with the time that they took. To change one, give the
+  task to Dolphin and copy what it says. The page says that they are real, so nothing may be made up.
 - The examples in the hero are in `examples.ts`: tasks in Gmail, LinkedIn, Calendar, GitHub and Sheets that Dolphin did in
   pretend accounts, with `npm run eval:examples` in `server`. To change one, run it again and copy what it made. Show only
-  apps that Dolphin can connect. The next one starts when Dolphin starts its leaps again (`onRound` of `task-sea.tsx`),
-  and waits while the mouse is on the phone.
+  apps that Dolphin can connect. Before its last step each shows the card that the app would show (`use-example.ts`), in the
+  words of `cards.ts` on the server.
+- One example comes after the other. They wait while the mouse is on the phone or the hero is out of sight, and stop for good
+  when the visitor picks one or presses the pause. With less motion they do not start.
+- `overnight.tsx` tells of longer work, which only reads the web. No app of the user may stand there.
 - They run on a phone that lies in the sea (`hero-phone.tsx`), which is made of the parts of the app itself. The sea
   lifts it, hides its lower end behind the waves, and says how much of it is dry (`floatAt` in `sea.ts`).
 - A task typed there stays in the browser (`src/lib/first-task.ts`) and waits in the message box after

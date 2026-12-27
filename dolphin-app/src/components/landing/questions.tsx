@@ -10,7 +10,7 @@ const QUESTIONS = [
   {
     question: 'What can it not do yet?',
     answer:
-      'It cannot use your contacts, notes, places, SMS or WhatsApp. We are building those, in that order. On a call it cannot open your connected apps, so ask for that in the chat.',
+      'It cannot use your contacts, notes, SMS or WhatsApp, and it cannot pay for anything. On a call it looks into your apps, and what it wants to change it shows you first. For bigger edits it sends you to the chat.',
   },
   {
     question: 'Which languages can I use?',
@@ -26,6 +26,11 @@ const QUESTIONS = [
     question: 'Are my chats saved?',
     answer:
       'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. You can delete all of it in Settings. To answer you, recent messages are sent to the AI model that writes the reply. When it searches the web, the search words go to a search service.',
+  },
+  {
+    question: 'Are the examples on this page real?',
+    answer:
+      'Yes. Dolphin did each of them on 26 and 27 December 2026, and we only cut its words shorter. The ones at the top were done in accounts that we made for testing, so nobody’s mail is shown.',
   },
   {
     question: 'Can it be wrong?',
