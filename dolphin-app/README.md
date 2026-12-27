@@ -173,8 +173,10 @@ pill with the time, Voice, Mute and End, on every screen, and the user goes on t
   what is too high for that first, or it comes back as a wrong sound in the voice.
 - **A microphone that is off or taken gives no error**, only silence. `deaf.ts` notices 6 seconds of nothing but zeros,
   and the call says that Dolphin cannot hear, with a button that opens the microphone again.
-- `audio-device.ts` and `audio.web.ts` ask the device to take Dolphin's voice out of what the microphone hears. **After a change to its version
-  or its settings in `app.json`, the apps need a new build.**
+- `audio-device.ts` and `audio.web.ts` ask the device to take Dolphin's voice out of what the microphone hears.
+- **After a change to the version of `react-native-audio-api` or its settings in `app.json`, the apps need a new build.**
+- In a call Android uses the small speaker at the ear, so `audio-device.ts` asks for the loudspeaker, and gives way to a
+  headset (`route.ts`).
 - **Expo Go does not have that library**, so `audio.ts` loads it only when a call starts, and `sample.ts`
   when a sample is played. Never import it at the top of a file that a screen needs: where it is missing, the
   import alone breaks every screen. In Expo Go `audio-expo-go.ts` does

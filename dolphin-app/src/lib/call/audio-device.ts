@@ -18,10 +18,21 @@ import {
   VOICE_RATE,
 } from '@/lib/call/audio-types';
 import { watchForSound } from '@/lib/call/deaf';
+import { routeFor } from '@/lib/call/route';
 
 /** Before Android 12 there is no way to ask for a call's sound, and with it for echo cancellation. */
 const HEARS_ITSELF = Platform.OS === 'android' && Number(Platform.Version) < 31;
 const TRY_AGAIN_MS = 1_000;
+
+/** For Android. An iPhone has `defaultToSpeaker` for it. A phone that refuses still has the call, only quieter. */
+async function askForLoudspeaker(): Promise<void> {
+  const [{ availableOutputs }, current] = await Promise.all([
+    AudioManager.getDevicesInfo(),
+    AudioManager.getCommunicationDevice(),
+  ]);
+  const route = routeFor(availableOutputs, current);
+  if (route) await AudioManager.setCommunicationDevice(route);
+}
 
 export async function openDeviceAudio({ onSound, onTaken, onDeaf }: AudioHandlers): Promise<CallAudio> {
   if ((await AudioManager.requestRecordingPermissions()) !== 'Granted') throw new AudioError('blocked');
@@ -49,6 +60,13 @@ export async function openDeviceAudio({ onSound, onTaken, onDeaf }: AudioHandler
   try {
     await AudioManager.setAudioSessionActivity(true);
     cleanUp.push(() => AudioManager.setAudioSessionActivity(false));
+    if (Platform.OS === 'android' && !HEARS_ITSELF) {
+      await askForLoudspeaker().catch(console.warn);
+      const routes = AudioManager.addSystemEventListener('routeChange', () => {
+        if (!isClosed) askForLoudspeaker().catch(console.warn);
+      });
+      cleanUp.push(() => routes.remove());
+    }
 
     const voice = new AudioContext({
       sampleRate: VOICE_RATE,
