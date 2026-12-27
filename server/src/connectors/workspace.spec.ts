@@ -166,9 +166,11 @@ describe("Google Drive, Docs, and Sheets tools in chat", () => {
     await connect("google_sheets");
     await say("Find my files");
     const payload = asked.at(-1) ?? "";
-    for (const tool of [...DRIVE_TOOLS, ...DOCS_TOOLS, ...SHEETS_TOOLS]) {
+    // The others are found by a search, see `find-app-tool.ts`.
+    for (const tool of ["drive_find_file", "docs_search_documents", "sheets_append_values", "findAppTool"]) {
       assert.match(payload, new RegExp(`"${tool}"`), `expected ${tool} to be offered`);
     }
+    assert.doesNotMatch(payload, /"sheets_create_chart"/);
   });
 
   it("executes Drive, Docs, and Sheets operations directly, tags sourceConnectionId, and deduplicates creates", async () => {

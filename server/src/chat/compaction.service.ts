@@ -10,6 +10,8 @@ import { toFold, toSummarizerInput, trimSummary } from "./summary.ts";
 const PARTS = [1, 1 / 2, 1 / 4];
 /** A reply can wait for this, so a chat that cannot be summarized must not be tried for each of them. */
 const AGAIN_AFTER_MS = 5 * 60_000;
+/** Of one that a reply waits for. When the model is busy, that reply needs what time there is, and can go on without. */
+const LIMITS_FOR_A_REPLY = { attempts: 3, busyMs: 0 };
 
 /**
  * Makes room when a chat has filled what the model can read: everything but the last few messages becomes
@@ -93,6 +95,7 @@ export class CompactionService implements BeforeApplicationShutdown {
       userId,
       isBackground,
       signal: this.shutdown.signal,
+      ...(!isBackground && { limits: LIMITS_FOR_A_REPLY }),
     });
     for await (const event of events) {
       progress = advance(progress, event);

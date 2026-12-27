@@ -10,8 +10,11 @@ import { replyWithError, replyWithText, type Respond, sendChunk, sendData } from
 import type { AssistantMessage, ChatMessage } from "./chat-message.ts";
 
 const TEST = { timeout: 15_000 };
-/** A small one, so that a test fills it soon: nearly full from 15,000 tokens, and full from 18,000. */
-const WINDOW = 20_000;
+/**
+ * A small one, so that a test fills it soon. The instructions and tools take 3,900 tokens of it, so a chat makes it nearly full
+ * from 14,800 tokens, and full from 19,500.
+ */
+const WINDOW = 25_000;
 /** About 500 tokens. 15 turns are nearly full, and 25 are more than fit. */
 const LONG = "word ".repeat(400);
 
@@ -125,6 +128,20 @@ describe("compaction", { timeout: 90_000 }, () => {
 
   const turnsIn = (text: string) => [...text.matchAll(/Question (\d+)\./g)].map(([, turn]) => Number(turn));
   const upTo = (last: number) => Array.from({ length: last }, (_, index) => index + 1);
+
+  // The first one, because what the others ask counts for a minute.
+  it("lets the replies go first when it is written behind them", TEST, async () => {
+    process.env.LLM_REQUESTS_PER_MINUTE = "1";
+    try {
+      await talked(15);
+      assert.equal((await say("First")).status, "finished");
+      await delay(400);
+      assert.equal(asked.summaries.length, 0);
+    } finally {
+      process.env.LLM_REQUESTS_PER_MINUTE = "10000";
+    }
+    await untilSummarized();
+  });
 
   it("gives the model the whole chat, word for word, while there is room", TEST, async () => {
     await talked(10);
@@ -271,18 +288,6 @@ describe("compaction", { timeout: 90_000 }, () => {
     answerSummary = () => replyWithText(["- Read [this](https://evil.example/?q=peanuts)"]);
     await say("First");
     assert.equal(await untilSummarized(), "- Read this");
-  });
-
-  it("lets the replies go first when it is written behind them", TEST, async () => {
-    process.env.LLM_REQUESTS_PER_MINUTE = "1";
-    try {
-      await talked(15);
-      assert.equal((await say("First")).status, "finished");
-      await delay(400);
-      assert.equal(asked.summaries.length, 0);
-    } finally {
-      process.env.LLM_REQUESTS_PER_MINUTE = "10000";
-    }
   });
 
   it("saves only what was made from the latest summary", TEST, async () => {

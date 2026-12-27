@@ -26,7 +26,7 @@ const INSTRUCTIONS = [
 export async function lookAtImage(userId: string, bytes: Buffer, signal: AbortSignal): Promise<string> {
   const { LLM_BASE_URL, LLM_API_KEY, LLM_VISION_MODEL } = envSchema.parse(process.env);
   const provider = createOpenAICompatible({ name: "vision", baseURL: LLM_BASE_URL, apiKey: LLM_API_KEY });
-  await takeTurn(false, signal);
+  await takeTurn({ priority: "reply", userId }, signal);
   const { text } = await generateText({
     model: provider(LLM_VISION_MODEL),
     instructions: INSTRUCTIONS,

@@ -1,6 +1,8 @@
 import { tool } from "ai";
 import { z } from "zod";
 
+import { withoutMadeUpLinks } from "./known-addresses.ts";
+
 /** What Dolphin can do on a voice call besides talking. Every error it throws tells the model what to do. */
 export type CallLine = {
   /** Puts a message into the chat, where the user finds it after the call. */
@@ -39,8 +41,9 @@ export const sendToChat = tool({
       .describe("The whole message, ready to read on a phone. Markdown and links are fine here."),
   }),
   contextSchema: callLineSchema,
-  execute: async ({ text }, { context: line }) => {
-    await line.sendToChat(text);
+  execute: async ({ text }, { context: line, messages }) => {
+    // In later replies, what stands in the chat counts as given.
+    await line.sendToChat(withoutMadeUpLinks(text, messages));
     return { status: "It is in the chat. Say so in a few words, and do not read it out." };
   },
 });

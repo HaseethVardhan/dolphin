@@ -332,7 +332,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
             case "step":
               tokens.input += event.usage.inputTokens ?? 0;
               tokens.output += event.usage.outputTokens ?? 0;
-              isFull ||= isNearlyFull((event.usage.inputTokens ?? 0) + (event.usage.outputTokens ?? 0));
+              isFull ||= isNearlyFull(Math.max(event.sentTokens ?? 0, (event.usage.inputTokens ?? 0) + (event.usage.outputTokens ?? 0)));
               break;
             case "retrying":
               this.logger.warn(
