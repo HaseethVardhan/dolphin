@@ -7,6 +7,7 @@ import {
   type ReplyProgress,
   subjectOf,
 } from "../agent-core/index.ts";
+import { type Approval, approvalsOf } from "../approvals/approval.ts";
 import {
   type AssistantMessage,
   type MessageRow,
@@ -29,6 +30,8 @@ export class ReplyRun {
   done: Promise<void> = Promise.resolve();
 
   progress: ReplyProgress;
+  /** What this reply has asked the user about. */
+  approvals: Approval[];
   /** The tools of the step that is not finished. */
   private calls: (Omit<ToolStep, "id" | "at"> & { callId: string })[] = [];
   private isRetrying = false;
@@ -40,6 +43,7 @@ export class ReplyRun {
     this.userId = row.userId;
     this.runId = runId;
     this.progress = progressOf(row);
+    this.approvals = approvalsOf(row);
   }
 
   apply(event: AgentEvent): void {
@@ -68,6 +72,9 @@ export class ReplyRun {
         );
         break;
       }
+      case "tool-held":
+        this.calls = this.calls.filter(({ callId }) => callId !== event.callId);
+        break;
       case "step":
       case "retrying":
         this.calls = [];
@@ -79,7 +86,7 @@ export class ReplyRun {
   snapshot(): AssistantMessage {
     const visibleProgress =
       this.calls.length > 0 ? { ...this.progress, text: "" } : this.progress;
-    const reply = toReply(this.row, visibleProgress);
+    const reply = toReply(this.row, visibleProgress, this.approvals);
     const calls = this.calls.map(({ tool, status, subject }, index) => ({
       id: String(reply.steps.length + index),
       tool,
@@ -88,6 +95,16 @@ export class ReplyRun {
       at: reply.text.length,
     }));
     return { ...reply, steps: [...reply.steps, ...calls], isRetrying: this.isRetrying };
+  }
+
+  /** Someone has the chat open, and sees what happens. */
+  isWatched(): boolean {
+    return this.emitter.listenerCount("event") > 0;
+  }
+
+  /** Tells those who watch that something changed besides what `apply` was told. */
+  show(): void {
+    this.emit({ type: "reply", reply: this.snapshot() });
   }
 
   /** The reply as it is now, then every change until the run ends. */

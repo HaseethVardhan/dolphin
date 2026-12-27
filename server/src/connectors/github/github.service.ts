@@ -25,7 +25,7 @@ const artifactResponseSchema = z
   })
   .loose();
 
-/** What Dolphin may do in the GitHub account of a user. Executes directly when requested. */
+/** What Dolphin may do in the GitHub account of a user. Whether the user has to agree first is decided before it gets here. */
 @Injectable()
 export class GithubService {
   private readonly logger = new Logger(GithubService.name);
@@ -35,11 +35,6 @@ export class GithubService {
     @Inject(ConnectionService) private readonly connections: ConnectionService,
     @Inject(GithubClient) private readonly github: GithubClient,
   ) {}
-
-  async connectionOf(userId: string): Promise<ConnectionRow | undefined> {
-    const row = await this.connections.find(userId, "github");
-    return row?.status === "active" ? row : undefined;
-  }
 
   open(row: ConnectionRow, info: WorkspaceReplyInfo): GithubAccess {
     const account: GithubAccount = { userId: row.userId, accountId: row.vendorConnectionId };

@@ -5,8 +5,8 @@ import { SectionHeading } from '@/components/landing/section-heading';
 const RULES = [
   { title: 'On its own', text: 'It looks things up, makes plans and writes drafts.', free: 1 },
   {
-    title: 'When you ask',
-    text: 'It sends an email, adds an event or publishes a post. Mail goes only to people you name or are answering.',
+    title: 'When you approve',
+    text: 'It shows you the email, event or post first, and does it when you say yes. You can always approve what you trust it with.',
     free: 0.5,
   },
   { title: 'Never', text: 'It does not pay, buy, or type in your passwords.', free: 0 },
@@ -15,7 +15,7 @@ const RULES = [
 export function InCharge() {
   return (
     <section className="mx-auto w-full max-w-6xl px-5 pb-24 lg:pb-36">
-      <SectionHeading lines={['It acts for you.', 'Only when you ask.']} />
+      <SectionHeading lines={['It acts for you.', 'Only when you approve.']} />
       <dl className="mt-12 border-t border-border sm:mt-16">
         {RULES.map(({ title, text, free }) => (
           <div

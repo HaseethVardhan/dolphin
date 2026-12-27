@@ -31,7 +31,7 @@ const exportResponseSchema = z
   })
   .loose();
 
-/** What Dolphin may do in the Google Drive of a user. Executes directly when requested. */
+/** What Dolphin may do in the Google Drive of a user. Whether the user has to agree first is decided before it gets here. */
 @Injectable()
 export class DriveService {
   private readonly logger = new Logger(DriveService.name);
@@ -42,11 +42,6 @@ export class DriveService {
     @Inject(DriveClient) private readonly drive: DriveClient,
     @Inject(AttachmentService) private readonly attachments: AttachmentService,
   ) {}
-
-  async connectionOf(userId: string): Promise<ConnectionRow | undefined> {
-    const row = await this.connections.find(userId, "google_drive");
-    return row?.status === "active" ? row : undefined;
-  }
 
   open(row: ConnectionRow, info: WorkspaceReplyInfo): DriveAccess {
     const account: DriveAccount = { userId: row.userId, accountId: row.vendorConnectionId };

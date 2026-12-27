@@ -10,16 +10,11 @@ import {
 } from "@nestjs/common";
 import { waitUntil } from "@prisma/compute";
 
-import { classifyFailure, estimateTokens, isNearlyFull, runAgent } from "../agent-core/index.ts";
-import { CalendarService } from "../connectors/calendar/calendar.service.ts";
-import { GOOGLE_MAPS_ENABLED } from "../connectors/catalog.ts";
-import { DocsService } from "../connectors/docs/docs.service.ts";
-import { DriveService } from "../connectors/drive/drive.service.ts";
-import { GithubService } from "../connectors/github/github.service.ts";
-import { GmailService } from "../connectors/gmail/gmail.service.ts";
-import { LinkedinService } from "../connectors/linkedin/linkedin.service.ts";
-import { MapsService } from "../connectors/maps/maps.service.ts";
-import { SheetsService } from "../connectors/sheets/sheets.service.ts";
+import { classifyFailure, estimateTokens, isNearlyFull, openCalls, runAgent } from "../agent-core/index.ts";
+import { type Approval, approvalsOf, type Decision } from "../approvals/approval.ts";
+import { ApprovalService } from "../approvals/approval.service.ts";
+import { ApprovalStore } from "../approvals/approval.store.ts";
+import { PluginService } from "../connectors/plugin.service.ts";
 import { AttachmentService } from "../files/attachment.service.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { toWriterInput } from "../jobs/reports.ts";
@@ -37,7 +32,7 @@ import {
 import { ChatStore, MAX_HISTORY_ROWS, type NewMessage } from "./chat.store.ts";
 import { CompactionService } from "./compaction.service.ts";
 import { type ReplyEvent, ReplyRun } from "./reply-run.ts";
-import { keepSaving, type RunOutcome, saveEnd } from "./run-lease.ts";
+import { keepSaving, type ReplyOutcome, saveEnd } from "./run-lease.ts";
 
 const LOOK_FOR_ABANDONED_EVERY_MS = 5_000;
 const CHECK_OTHER_SERVER_EVERY_MS = 1_000;
@@ -66,14 +61,9 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(CompactionService) private readonly compaction: CompactionService,
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(AttachmentService) private readonly attachments: AttachmentService,
-    @Inject(GmailService) private readonly gmail: GmailService,
-    @Inject(CalendarService) private readonly calendar: CalendarService,
-    @Inject(DriveService) private readonly drive: DriveService,
-    @Inject(DocsService) private readonly docs: DocsService,
-    @Inject(SheetsService) private readonly sheets: SheetsService,
-    @Inject(MapsService) private readonly maps: MapsService,
-    @Inject(GithubService) private readonly github: GithubService,
-    @Inject(LinkedinService) private readonly linkedin: LinkedinService,
+    @Inject(PluginService) private readonly plugins: PluginService,
+    @Inject(ApprovalService) private readonly approvals: ApprovalService,
+    @Inject(ApprovalStore) private readonly decisions: ApprovalStore,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -86,6 +76,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     this.isStopping = true;
     clearInterval(this.recoveryTimer);
     await Promise.all([...this.runs.values()].map((run) => this.suspend(run)));
+    await this.approvals.whenDone();
   }
 
   async page(userId: string, options: { before?: number; limit: number }) {
@@ -125,6 +116,16 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     });
   }
 
+  /** What the user says to something that a reply wants to do. Once all is said, the reply goes on. */
+  decide(userId: string, id: string, approvalId: string, decision: Decision): Promise<ChatMessage> {
+    return this.change(userId, async () => {
+      const runId = randomUUID();
+      const row = await this.decisions.decide(userId, id, approvalId, decision, runId);
+      await this.stopLostRuns(userId);
+      return this.startIfOurs(row, runId);
+    });
+  }
+
   replace(userId: string, id: string, newId: string): Promise<ChatMessage> {
     return this.change(userId, async () => {
       const runId = randomUUID();
@@ -134,12 +135,15 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     });
   }
 
-  /** The longer work that is under way, and the newest message, so the app can tell that one came by itself. */
+  /**
+   * The longer work that is under way, the newest message, so the app can tell that one came by itself, and the reply that
+   * waits for the user, so it can tell that they have answered it on another device.
+   */
   async work(userId: string) {
     // In this order: a job that is delivered in between then shows as a message, or still as work.
     const work = await this.jobs.list(userId);
     const latest = await this.store.latest(userId);
-    return { work, latestId: latest?.id ?? null };
+    return { work, latestId: latest?.id ?? null, waitingId: await this.store.waitingId(userId) };
   }
 
   /** To the user it is one Dolphin that works, so all of it stops. */
@@ -202,7 +206,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   private async write(run: ReplyRun): Promise<void> {
     const startedAt = Date.now();
     const tokens = { input: 0, output: 0 };
-    let outcome: RunOutcome | null = null;
+    let outcome: ReplyOutcome | null = null;
     let isFull = false;
     const stopSaving = keepSaving(
       run,
@@ -216,97 +220,86 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       const history = toHistory(rows, summary);
       isFull = rows.length >= MANY_MESSAGES || isNearlyFull(estimateTokens(history));
       const userRows = rows.filter((row) => row.role === "user");
-      const { progress, userId, controller } = run;
-      const [{ timeZone, memoryContext, memoryAccess }, gmail, googleCalendar, googleDrive, googleDocs, googleSheets, googleMaps, githubAccount, linkedinAccount] = await Promise.all([
+      const { userId, controller } = run;
+      const [{ timeZone, memoryContext, memoryAccess }, connected] = await Promise.all([
         this.memory.prepareReplyContext(userId, {
           currentUserMessageId: userRows.at(-1)?.id,
           saidAt: userRows.at(-1)?.createdAt,
           previousUserMessage: userRows.at(-2)?.text,
           replyId: run.id,
         }),
-        this.gmail.connectionOf(userId),
-        this.calendar.connectionOf(userId),
-        this.drive.connectionOf(userId),
-        this.docs.connectionOf(userId),
-        this.sheets.connectionOf(userId),
-        GOOGLE_MAPS_ENABLED ? this.maps.connectionOf(userId) : Promise.resolve(undefined),
-        this.github.connectionOf(userId),
-        this.linkedin.connectionOf(userId),
+        this.plugins.connectedTo(userId),
       ]);
-      const requestId = userRows.at(-1)?.id ?? run.id;
-      const onUse = (connectionId: string) => this.store.tagSourceConnection(run.id, userId, connectionId);
       const before = rows[rows.map(({ role }) => role).lastIndexOf("user") - 1];
-      const mail =
-        gmail &&
-        this.gmail.open(gmail, {
-          requestId,
+      const open = (approval?: Approval) =>
+        this.plugins.open(connected, {
+          requestId: userRows.at(-1)?.id ?? run.id,
           timeZone,
           userMessages: userRows.map(({ text }) => text),
-          lastReply: before?.role === "assistant" ? { text: saidIn(before), steps: progressOf(before).steps } : undefined,
-          signal: controller.signal,
-          onUse,
+          lastReply: before?.role === "assistant" ? saidIn(before) : undefined,
+          approvedRecipients: [...rows.flatMap(approvalsOf), ...run.approvals].flatMap(({ status, recipients }) =>
+            status === "approved" ? recipients : [],
+          ),
+          approval,
+          // What the user has agreed to is not called back in the middle.
+          signal: approval ? new AbortController().signal : controller.signal,
+          onUse: (connectionId) => this.store.tagSourceConnection(run.id, userId, connectionId),
         });
-      const calendar =
-        googleCalendar &&
-        this.calendar.open(googleCalendar, {
-          requestId,
-          timeZone,
-          signal: controller.signal,
-          onUse,
-        });
-      const drive = googleDrive && this.drive.open(googleDrive, { requestId, signal: controller.signal, onUse });
-      const docs = googleDocs && this.docs.open(googleDocs, { requestId, signal: controller.signal, onUse });
-      const sheets = googleSheets && this.sheets.open(googleSheets, { requestId, signal: controller.signal, onUse });
-      const maps = googleMaps && this.maps.open(googleMaps, { requestId, signal: controller.signal, onUse });
-      const github = githubAccount && this.github.open(githubAccount, { requestId, signal: controller.signal, onUse });
-      const linkedin =
-        linkedinAccount && this.linkedin.open(linkedinAccount, { requestId, signal: controller.signal, onUse });
-      const events = runAgent({
-        history,
-        progress,
-        userId,
-        timeZone,
-        memoryContext,
-        memoryAccess,
-        mail,
-        calendar,
-        drive,
-        docs,
-        sheets,
-        maps,
-        github,
-        linkedin,
-        signal: controller.signal,
-        compact: async () => {
-          await this.waitForSummary(run);
-          isFull = false;
-          const shorter = await this.store.history(run.row);
-          return toHistory(shorter.rows, shorter.summary);
-        },
-        // An answer to longer work is written again from the same reports.
-        ...(toWriterInput(history, progress) ?? { desk: () => this.jobs.deskFor(run) }),
-      });
-      for await (const event of events) {
-        run.apply(event);
-        switch (event.type) {
-          case "step":
-            tokens.input += event.usage.inputTokens ?? 0;
-            tokens.output += event.usage.outputTokens ?? 0;
-            isFull ||= isNearlyFull((event.usage.inputTokens ?? 0) + (event.usage.outputTokens ?? 0));
-            break;
-          case "retrying":
-            this.logger.warn(
-              `Reply ${run.id}: ${event.failure.message}. Try ${event.attempt} is next.`,
-            );
-            break;
-          case "failed":
-            this.logger.error(`Reply ${run.id} failed: ${event.failure.message}`);
-            outcome = { status: "failed", failure: event.failure.reason };
-            break;
-          case "finished":
-            outcome = { status: "finished" };
-            break;
+      const plugins = open();
+
+      // Once around for each time that Dolphin wants to do something that turns out to need no answer.
+      while (outcome === null) {
+        if (!(await this.approvals.settle(run, open, () => run.show()))) break;
+        if (openCalls(run.progress.steps).length > 0) {
+          if (await this.approvals.ask(run, plugins, timeZone)) outcome = { status: "waiting" };
+          continue;
         }
+        const events = runAgent({
+          history,
+          progress: run.progress,
+          userId,
+          timeZone,
+          memoryContext,
+          memoryAccess,
+          ...plugins,
+          needsApproval: (call) => this.approvals.isNeeded(run, call, plugins),
+          signal: controller.signal,
+          compact: async () => {
+            await this.waitForSummary(run);
+            isFull = false;
+            const shorter = await this.store.history(run.row);
+            return toHistory(shorter.rows, shorter.summary);
+          },
+          // An answer to longer work is written again from the same reports.
+          ...(toWriterInput(history, run.progress) ?? { desk: () => this.jobs.deskFor(run) }),
+        });
+        let isWaiting = false;
+        for await (const event of events) {
+          run.apply(event);
+          switch (event.type) {
+            case "step":
+              tokens.input += event.usage.inputTokens ?? 0;
+              tokens.output += event.usage.outputTokens ?? 0;
+              isFull ||= isNearlyFull((event.usage.inputTokens ?? 0) + (event.usage.outputTokens ?? 0));
+              break;
+            case "retrying":
+              this.logger.warn(
+                `Reply ${run.id}: ${event.failure.message}. Try ${event.attempt} is next.`,
+              );
+              break;
+            case "failed":
+              this.logger.error(`Reply ${run.id} failed: ${event.failure.message}`);
+              outcome = { status: "failed", failure: event.failure.reason };
+              break;
+            case "finished":
+              outcome = { status: "finished" };
+              break;
+            case "waiting":
+              isWaiting = true;
+              break;
+          }
+        }
+        if (!isWaiting) break;
       }
     } catch (error) {
       if (!run.controller.signal.aborted) {
@@ -319,6 +312,13 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     await this.saveLast(run, outcome);
     if (outcome?.status === "finished") {
       this.memory.onReplyFinished(run.userId, run.id);
+    }
+    if (outcome?.status === "waiting" && !run.isWatched()) {
+      waitUntil(
+        this.approvals.notify(run.userId, run.approvals).catch((error) =>
+          this.logger.warn(`Could not tell the user that reply ${run.id} waits: ${String(error)}`),
+        ),
+      );
     }
     this.logger.log(
       `Reply ${run.id} ${outcome?.status ?? "suspended"} after ${Date.now() - startedAt} ms, ${tokens.input} tokens in, ${tokens.output} out`,
@@ -340,12 +340,12 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     ]).finally(() => isOver.abort());
   }
 
-  private saveLast(run: ReplyRun, outcome: RunOutcome | null): Promise<void> {
+  private saveLast(run: ReplyRun, outcome: ReplyOutcome | null): Promise<void> {
     return saveEnd(
       async () => {
         const { progress } = run;
         const isSaved = outcome
-          ? await this.store.finish(run, progress, outcome)
+          ? await this.store.finish(run, progress, outcome, run.approvals)
           : this.isStopping && (await this.store.release(run, progress));
         if (!isSaved) await this.store.saveLastWords(run, progress);
       },

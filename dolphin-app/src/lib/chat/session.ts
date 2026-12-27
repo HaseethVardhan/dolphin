@@ -14,6 +14,7 @@ import type {
   Attachment,
   ChatMessage,
   ChatPage,
+  Decision,
   UserMessage,
   Work,
 } from '@/lib/chat/types';
@@ -46,9 +47,10 @@ const LOAD_FAILED: Message = {
   title: 'Your chat could not be loaded',
   advice: CHECK_CONNECTION,
 };
-const CHANGE_FAILED: Record<'pause' | 'resume' | 'replace', string> = {
+const CHANGE_FAILED: Record<'pause' | 'resume' | 'decide' | 'replace', string> = {
   pause: 'The reply could not be paused',
   resume: 'The reply could not go on',
+  decide: 'Your answer did not get through',
   replace: 'Dolphin could not try again',
 };
 const STOP_FAILED: Message = {
@@ -190,6 +192,13 @@ export class ChatSession {
     }
   };
 
+  /** Answers something that Dolphin has asked before it does it. */
+  decide = (replyId: string, approvalId: string, decision: Decision): void => {
+    this.change({ type: 'decide', replyId, approvalId, decision }, async () => [
+      await this.api.decide(replyId, approvalId, decision),
+    ]);
+  };
+
   /** Goes on with a failed reply, and writes another in place of one that is done. */
   retry = (): void => {
     const latest = latestReplyOf(this.state.messages);
@@ -236,6 +245,8 @@ export class ChatSession {
         const answer = await tryAgain(request, signal);
         this.confirmed = confirmChange(this.confirmed, change, answer);
         this.settle(change);
+        // The reply goes on at the end of the chat, and something may have come after it by itself.
+        if (change.type === 'decide' && this.confirmed.at(-1)?.id !== change.replyId) this.open();
       } catch (error) {
         const isSignedOut = toChatError(error).kind === 'signed-out';
         if (change.type === 'send') {
@@ -296,12 +307,16 @@ export class ChatSession {
 
     while (!watch.signal.aborted) {
       try {
-        const { work, latestId } = await this.api.loadWork(watch.signal);
+        const { work, latestId, waitingId } = await this.api.loadWork(watch.signal);
         if (watch.signal.aborted) return;
         const isHere = (id: string) => this.state.messages.some((message) => message.id === id);
         // An answer has the id of its work, and may have come just before a message of the user.
         const isOver = ({ id }: Work) => !work.some((other) => other.id === id) && !isHere(id);
-        if ((latestId !== null && !isHere(latestId)) || this.state.work.some(isOver)) {
+        // The user may have answered it on another device, or not for so long that it is over.
+        const isAnswered = this.state.messages.some(
+          (message) => message.role === 'assistant' && message.status === 'waiting' && message.id !== waitingId,
+        );
+        if ((latestId !== null && !isHere(latestId)) || this.state.work.some(isOver) || isAnswered) {
           this.nextWork = work;
           // Asks again once the message is there.
           return this.open();
@@ -320,7 +335,10 @@ export class ChatSession {
       } catch (error) {
         if (isFinal(toChatError(error))) return;
       }
-      const isWaiting = this.state.work.length > 0;
+      const isAsking = this.state.messages.some(
+        (message) => message.role === 'assistant' && message.status === 'waiting',
+      );
+      const isWaiting = this.state.work.length > 0 || isAsking;
       await wait(isWaiting ? ASK_FOR_WORK_EVERY_MS : ASK_FOR_NEWS_EVERY_MS, watch.signal);
     }
   }

@@ -31,18 +31,11 @@ import {
   visibleTextOf,
   WORK_TOOLS,
 } from "../tools/index.ts";
-import type { CalendarAccess } from "../tools/calendar-access.ts";
-import type { DocsAccess } from "../tools/docs-access.ts";
-import type { DriveAccess } from "../tools/drive-access.ts";
-import type { GithubAccess } from "../tools/github-access.ts";
-import type { LinkedinAccess } from "../tools/linkedin-access.ts";
-import type { MailAccess } from "../tools/mail-access.ts";
-import type { MapsAccess } from "../tools/maps-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
-import type { SheetsAccess } from "../tools/sheets-access.ts";
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
 import { createWebAccess } from "../tools/web-access.ts";
 import type { CallLine } from "../tools/call.ts";
+import { openCalls, pluginContexts } from "../tools/plugins.ts";
 import type { WorkDesk } from "../tools/work.ts";
 import { contextRoom } from "./context-window.ts";
 import { CONTINUE_INSTRUCTION, withoutLastWord } from "./continuation.ts";
@@ -77,8 +70,8 @@ const OTHER_LETTERS = /(?!\p{Script=Latin})\p{L}/u;
 const WITHOUT_THINKING = { llm: { reasoningEffort: "none" } };
 
 /**
- * Answers the last message of `history`, and runs until the model is done. Every run ends with one
- * `finished`, `cancelled` or `failed` event. Pass each event to `advance` to keep the progress that
+ * Answers the last message of `history`, and runs until the model is done, or wants to do something that the user
+ * has to agree to first. Every run ends with one `finished`, `waiting`, `cancelled` or `failed` event. Pass each event to `advance` to keep the progress that
  * another run needs to go on from there.
  */
 export async function* runAgent({
@@ -147,6 +140,10 @@ export async function* runAgent({
         progress = advance(progress, finished);
         yield finished;
 
+        if (openCalls(step.messages).length > 0) {
+          yield { type: "waiting" };
+          return;
+        }
         if (step.toolCalls.length === 0) {
           // Without thinking, Sarvam now and then says that it does something and leaves it at that.
           if (input.line && !isReminded && !isTold(history) && isOnlyPromised(progress.steps)) {
@@ -257,10 +254,6 @@ function toolCallsIn(steps: ModelMessage[]): string[] {
   });
 }
 
-function sharedBy<Name extends string, Shared>(tools: readonly Name[], shared: Shared): Record<Name, Shared> {
-  return Object.fromEntries(tools.map((name) => [name, shared])) as Record<Name, Shared>;
-}
-
 /** Only Dolphin itself may change anything, in the chat or on a call. A helper reads web pages, so it must not get to the user's memory. */
 function toolsFor(
   role: PromptRole,
@@ -332,6 +325,7 @@ interface StepInput
       | "maps"
       | "github"
       | "linkedin"
+      | "needsApproval"
     > {
   /** The starter only says that work has begun. */
   role?: PromptRole;
@@ -372,6 +366,7 @@ async function* streamStep({
   maps,
   github,
   linkedin,
+  needsApproval,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -442,19 +437,13 @@ async function* streamStep({
       search_memory: memoryAccess as MemoryAccess,
       forget: memoryAccess as MemoryAccess,
       update_reminder: memoryAccess as MemoryAccess,
-      // Nor these without a mailbox.
-      ...sharedBy(MAIL_TOOLS, mail as MailAccess),
-      // Nor these without a calendar.
-      ...sharedBy(CALENDAR_TOOLS, calendar as CalendarAccess),
-      // Nor these without Drive, Docs, or Sheets.
-      ...sharedBy(DRIVE_TOOLS, drive as DriveAccess),
-      ...sharedBy(DOCS_TOOLS, docs as DocsAccess),
-      ...sharedBy(SHEETS_TOOLS, sheets as SheetsAccess),
-      ...sharedBy(MAPS_TOOLS, maps as MapsAccess),
-      ...sharedBy(GITHUB_TOOLS, github as GithubAccess),
-      ...sharedBy(LINKEDIN_TOOLS, linkedin as LinkedinAccess),
+      // Nor those of an app that is not connected.
+      ...pluginContexts({ mail, calendar, drive, docs, sheets, maps, github, linkedin }),
     },
     repairToolCall,
+    // One that has to wait is not carried out here. `runAgent` then ends with `waiting`.
+    toolApproval: async ({ toolCall: { toolCallId: callId, toolName: tool, input } }) =>
+      (await needsApproval?.({ callId, tool, input })) ? "user-approval" : undefined,
     ...(ROLES_IN_A_HURRY.includes(role) && { providerOptions: WITHOUT_THINKING }),
     abortSignal: signal,
     // Tries are counted in `runAgent`, which can also go on from a half-written answer.
@@ -501,6 +490,9 @@ async function* streamStep({
           tool: part.toolName,
           message: errorMessage(part.error),
         };
+        break;
+      case "tool-approval-request":
+        yield { type: "tool-held", callId: part.toolCall.toolCallId };
         break;
       case "abort":
         throw new AgentError("unavailable", `The model was silent for ${modelSilenceMs} ms`);
@@ -558,7 +550,10 @@ function askForEnglish(history: ModelMessage[]): ModelMessage[] {
   return [...history.slice(0, -1), { ...last, content }];
 }
 
-/** The messages of a step, with the text exactly as it was sent, and no oversized tool output. */
+/**
+ * The messages of a step, with the text exactly as it was sent, and no oversized tool output. A call that waits
+ * for the user is one without a result, so what the SDK adds to say the same is left out.
+ */
 function toStepMessages(messages: ModelMessage[], text: string): ModelMessage[] {
   const answerIndex = messages.findIndex(({ role }) => role === "assistant");
   const answer = messages[answerIndex] as AssistantModelMessage | undefined;
@@ -567,7 +562,7 @@ function toStepMessages(messages: ModelMessage[], text: string): ModelMessage[] 
   const content = [
     ...parts.filter(({ type }) => type === "reasoning"),
     ...written,
-    ...parts.filter(({ type }) => type !== "reasoning" && type !== "text"),
+    ...parts.filter(({ type }) => type !== "reasoning" && type !== "text" && type !== "tool-approval-request"),
   ];
   const step: ModelMessage[] = [
     ...(content.length > 0 ? [{ ...answer, role: "assistant" as const, content }] : []),

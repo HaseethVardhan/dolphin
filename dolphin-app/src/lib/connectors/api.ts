@@ -17,6 +17,15 @@ export interface Connector {
   status: 'unavailable' | 'not_connected' | 'active' | 'reconnect';
   account: string | null;
   newMailAlerts: boolean;
+  /** What Dolphin asks about before it does it here, and what of it the user always approves. */
+  actions: ConnectorAction[];
+}
+
+export interface ConnectorAction {
+  id: string;
+  /** Such as "Send mail". */
+  label: string;
+  isAlwaysApproved: boolean;
 }
 
 /** What the page that the user agreed on sends back with them. */
@@ -54,6 +63,20 @@ export async function setNewMailAlerts(userId: string, id: ConnectorId, isOn: bo
   const { connector } = await authorizedJson<{ connector: Connector }>(userId, `/connectors/${id}`, {
     method: 'PATCH',
     body: { newMailAlerts: isOn },
+  });
+  return connector;
+}
+
+/** Lets Dolphin do one kind of thing without asking, or has it ask again. */
+export async function setAlwaysApproved(
+  userId: string,
+  id: ConnectorId,
+  action: string,
+  isOn: boolean,
+): Promise<Connector> {
+  const { connector } = await authorizedJson<{ connector: Connector }>(userId, `/connectors/${id}`, {
+    method: 'PATCH',
+    body: { alwaysApprove: { action, isOn } },
   });
   return connector;
 }

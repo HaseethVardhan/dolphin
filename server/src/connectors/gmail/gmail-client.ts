@@ -88,7 +88,11 @@ const labelsSchema = z.object({ labels: z.array(z.object({ id: z.string(), name:
 const draftSchema = z.object({ id: z.string().min(1) });
 /** Only the headers name everyone, also those in Bcc. A draft without them is not one that we understand. */
 const wholeDraftSchema = z.object({
-  message: z.object({ payload: z.object({ headers: z.array(z.object({ name: z.string(), value: z.string() })).min(1) }) }),
+  message: z.object({
+    subject: text,
+    messageText: text,
+    payload: z.object({ headers: z.array(z.object({ name: z.string(), value: z.string() })).min(1) }),
+  }),
 });
 /** With `ids_only`, there is nothing else in them. */
 const foundSchema = z.object({ messages: z.array(z.unknown()) });
@@ -169,12 +173,19 @@ export class GmailClient {
     return parse(draftSchema, saved).id;
   }
 
-  /** Everyone whom the draft goes to. */
-  async draftRecipients(mailbox: Mailbox, draftId: string): Promise<string[]> {
+  /** Everyone whom the draft goes to, and what is in it. */
+  async draft(mailbox: Mailbox, draftId: string) {
     const draft = await this.run(mailbox, "GMAIL_GET_DRAFT", { draft_id: draftId, format: "full" });
-    return parse(wholeDraftSchema, draft)
-      .message.payload.headers.filter(({ name }) => /^(to|cc|bcc)$/i.test(name))
-      .flatMap(({ value }) => addressesInHeader(value));
+    const { subject, messageText, payload } = parse(wholeDraftSchema, draft).message;
+    const header = (name: string) => payload.headers.filter((h) => h.name.toLowerCase() === name).map(({ value }) => value);
+    const people = (name: string) => header(name).flatMap(addressesInHeader);
+    return {
+      to: people("to"),
+      cc: people("cc"),
+      bcc: people("bcc"),
+      subject: subject || header("subject")[0] || null,
+      text: messageText ? plainTextOf(messageText) : null,
+    };
   }
 
   async sendDraft(mailbox: Mailbox, draftId: string): Promise<void> {

@@ -1,7 +1,9 @@
 import type { Bubble } from '@/lib/chat/bubbles';
-import type { AgentStep, AssistantMessage, ToolStep, Work } from '@/lib/chat/types';
+import type { AgentStep, Approval, AssistantMessage, ToolStep, Work } from '@/lib/chat/types';
 
 type StepLabels = Record<ToolStep['status'], string>;
+
+const WAITING = 'Waiting for your approval';
 
 const TOOL_LABELS: Record<string, (subject: string | null) => StepLabels> = {
   getCurrentTime: (place) => {
@@ -498,10 +500,12 @@ const OTHER_TOOL: StepLabels = {
   running: 'Using a tool',
   done: 'Used a tool',
   failed: 'A tool did not work',
+  waiting: WAITING,
+  declined: 'A tool was not used',
 };
 
 function labels(running: string, done: string, failed: string): StepLabels {
-  return { running, done, failed: `Could not ${failed}` };
+  return { running, done, failed: `Could not ${failed}`, waiting: WAITING, declined: `Did not ${failed}` };
 }
 
 function toWhom(recipients: string | null): string {
@@ -512,8 +516,10 @@ function sending(what: string, whatFirst: string, to: string | null): StepLabels
   return {
     running: `Sending ${what}${toWhom(to)}`,
     done: `Sent ${what}${toWhom(to)}`,
-    // Perhaps Dolphin asks first who it is for, or nobody knows whether it went out.
+    // Perhaps nobody knows whether it went out.
     failed: `${whatFirst} was not confirmed as sent`,
+    waiting: WAITING,
+    declined: `${whatFirst}${toWhom(to)} was not sent`,
   };
 }
 
@@ -534,12 +540,29 @@ export function toAgentStep({ id, tool, status, subject }: ToolStep): AgentStep 
   return { id, status, label: (TOOL_LABELS[tool]?.(subject) ?? OTHER_TOOL)[status] };
 }
 
+/** What came of something that the user was asked about, and what they said. */
+export function approvalLabelsOf({ tool, subject, status, outcome, isAlways, scope }: Approval): {
+  what: string;
+  /** Null when there was none, because the user went on with something else. */
+  answer: string | null;
+} {
+  const words = TOOL_LABELS[tool]?.(subject) ?? OTHER_TOOL;
+  if (status === 'approved') {
+    // What goes on right now stands below it, where Dolphin always says it.
+    const what = outcome === 'done' || outcome === 'failed' ? words[outcome] : (scope ?? words.running);
+    return { what, answer: isAlways ? 'Always approved' : 'Approved' };
+  }
+  const answers = { pending: WAITING, declined: 'Declined', expired: 'Expired', cancelled: null };
+  return { what: words.declined, answer: answers[status] };
+}
+
 /** What Dolphin is doing right now. `writing` is what it says next, if that has begun. */
 export function activityOf(
   { status, steps, isRetrying }: Pick<AssistantMessage, 'status' | 'steps' | 'isRetrying'>,
   writing: Bubble['kind'] | null,
   isConnectionLost: boolean,
 ): string {
+  if (status === 'waiting') return WAITING;
   if (status === 'working' && isConnectionLost) return 'Connection lost. Reconnecting';
   if (status === 'working' && isRetrying) return 'Taking longer than usual. Trying again';
   // What it said before the tool still has to land.

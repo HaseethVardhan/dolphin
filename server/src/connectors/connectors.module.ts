@@ -20,6 +20,7 @@ import { LinkedinClient } from "./linkedin/linkedin-client.ts";
 import { LinkedinService } from "./linkedin/linkedin.service.ts";
 import { MapsClient } from "./maps/maps-client.ts";
 import { MapsService } from "./maps/maps.service.ts";
+import { PluginService } from "./plugin.service.ts";
 import { SheetsClient } from "./sheets/sheets-client.ts";
 import { SheetsService } from "./sheets/sheets.service.ts";
 
@@ -47,16 +48,8 @@ import { SheetsService } from "./sheets/sheets.service.ts";
     GithubService,
     LinkedinClient,
     LinkedinService,
+    PluginService,
   ],
-  exports: [
-    GmailService,
-    CalendarService,
-    DriveService,
-    DocsService,
-    SheetsService,
-    MapsService,
-    GithubService,
-    LinkedinService,
-  ],
+  exports: [ConnectionService, PluginService],
 })
 export class ConnectorsModule {}

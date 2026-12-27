@@ -16,7 +16,7 @@ import { type SheetsAccount, SheetsClient } from "./sheets-client.ts";
 
 const exportFileSchema = z.object({ file: downloadableFileSchema }).loose();
 
-/** What Dolphin may do in the Google Sheets of a user. Executes directly when requested. */
+/** What Dolphin may do in the Google Sheets of a user. Whether the user has to agree first is decided before it gets here. */
 @Injectable()
 export class SheetsService {
   private readonly logger = new Logger(SheetsService.name);
@@ -27,11 +27,6 @@ export class SheetsService {
     @Inject(SheetsClient) private readonly sheets: SheetsClient,
     @Inject(AttachmentService) private readonly attachments: AttachmentService,
   ) {}
-
-  async connectionOf(userId: string): Promise<ConnectionRow | undefined> {
-    const row = await this.connections.find(userId, "google_sheets");
-    return row?.status === "active" ? row : undefined;
-  }
 
   open(row: ConnectionRow, info: WorkspaceReplyInfo): SheetsAccess {
     const account: SheetsAccount = { userId: row.userId, accountId: row.vendorConnectionId };

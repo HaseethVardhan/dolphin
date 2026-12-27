@@ -44,6 +44,7 @@ const messageSchema = z
   })
   .refine(({ text, attachmentIds }) => text !== "" || attachmentIds.length > 0);
 const replacementSchema = z.object({ id: z.uuid() });
+const decisionSchema = z.object({ decision: z.enum(["approve", "always", "decline"]) });
 
 const replyId = () => Param("id", { schema: z.uuid() });
 
@@ -101,6 +102,18 @@ export class ChatController {
     @Body({ schema: replacementSchema }) body: z.infer<typeof replacementSchema>,
   ) {
     return { reply: await this.chat.replace(userId, id, body.id) };
+  }
+
+  /** Only the first decision counts, so it can be sent again. Gives the reply, which may go on by then. */
+  @Post("replies/:id/approvals/:approvalId")
+  @HttpCode(200)
+  async decide(
+    @CurrentUser() { id: userId }: AuthenticatedUser,
+    @replyId() id: string,
+    @Param("approvalId", { schema: z.uuid() }) approvalId: string,
+    @Body({ schema: decisionSchema }) { decision }: z.infer<typeof decisionSchema>,
+  ) {
+    return { reply: await this.chat.decide(userId, id, approvalId, decision) };
   }
 
   @Get("work")

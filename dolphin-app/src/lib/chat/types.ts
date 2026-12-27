@@ -1,8 +1,11 @@
+import type { ConnectorId } from '@/lib/connectors/api';
+
 /** Something Dolphin did, in words. */
 export interface AgentStep {
   id: string;
   label: string;
-  status: 'running' | 'done' | 'failed';
+  /** `waiting`: the user has to approve it first. `declined`: they did not, so it was not done. */
+  status: 'running' | 'done' | 'failed' | 'waiting' | 'declined';
 }
 
 export interface ToolStep {
@@ -15,7 +18,41 @@ export interface ToolStep {
   at: number;
 }
 
-export type ReplyStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';
+/** Something that Dolphin wants to do in an app of the user, and what they said to it. */
+export interface Approval {
+  id: string;
+  tool: string;
+  subject: string | null;
+  app: { id: ConnectorId; name: string; account: string };
+  /** `cancelled`: the user went on with something else. `expired`: they did not answer for a day. */
+  status: 'pending' | 'approved' | 'declined' | 'expired' | 'cancelled';
+  /** They do not want to be asked about this kind of thing again. */
+  isAlways: boolean;
+  /** How it went, once it is approved. */
+  outcome: 'running' | 'done' | 'failed' | null;
+  /** How much of the reply's text was there before it. */
+  at: number;
+  /** Only while it is pending. */
+  card: ApprovalCard | null;
+  /** What "always" allows, such as "Send mail". Null when it cannot be allowed for good. */
+  scope: string | null;
+}
+
+export interface ApprovalCard {
+  /** A question, such as "Send this mail?". */
+  title: string;
+  details: { label: string; value: string }[];
+  /** All of what will be written. */
+  text: string | null;
+  hint: string | null;
+  isWarning: boolean;
+  isRisky: boolean;
+}
+
+export type Decision = 'approve' | 'always' | 'decline';
+
+/** `waiting`: one of its approvals is pending. */
+export type ReplyStatus = 'working' | 'paused' | 'waiting' | 'finished' | 'stopped' | 'failed';
 
 export type ReplyFailure =
   | 'busy'
@@ -77,6 +114,8 @@ export interface AssistantMessage {
   role: 'assistant';
   status: ReplyStatus;
   steps: ToolStep[];
+  /** What Dolphin has asked the user about, in the order that it did. */
+  approvals?: Approval[];
   text: string;
   failure: ReplyFailure | null;
   /** The model could not be reached, and the server is about to ask it again. */
@@ -99,6 +138,8 @@ export interface WorkNews {
   work: Work[];
   /** The newest message on the server. One that we do not have has come by itself. */
   latestId: string | null;
+  /** The reply that waits for the user to approve something. */
+  waitingId: string | null;
 }
 
 export interface ChatPage {

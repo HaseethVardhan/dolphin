@@ -9,6 +9,7 @@ import type { LinkedinAccess } from "../tools/linkedin-access.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
 import type { MapsAccess } from "../tools/maps-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
+import type { ToolCall } from "../tools/plugins.ts";
 import type { SheetsAccess } from "../tools/sheets-access.ts";
 import type { WorkDesk } from "../tools/work.ts";
 import type { SpeakingStyle } from "./instructions.ts";
@@ -51,6 +52,11 @@ export interface AgentInput {
   github?: GithubAccess;
   /** The LinkedIn connection of the user. Without it, Dolphin can only say where to connect it. */
   linkedin?: LinkedinAccess;
+  /**
+   * Whether the user has to agree before this call is carried out. Then the run ends with `waiting`, and the call
+   * is in the last step without a result. Whoever goes on has to add one first.
+   */
+  needsApproval?: (call: ToolCall) => Promise<boolean>;
   /**
    * A helper does one part of longer work for Dolphin. It only reads, and reports. The writer turns the
    * reports into an answer, and uses no tools. The summarizer keeps the notes of a long chat. The caller
@@ -114,9 +120,13 @@ export type AgentEvent =
   | { type: "tool-call"; callId: string; tool: string; input: unknown }
   | { type: "tool-result"; callId: string; tool: string; output: unknown }
   | { type: "tool-error"; callId: string; tool: string; message: string }
+  /** It is not carried out, because the user has to agree first. */
+  | { type: "tool-held"; callId: string }
   /** A step is finished. Its messages replace the unfinished text and tool calls. */
   | { type: "step"; messages: ModelMessage[]; usage: LanguageModelUsage }
   | { type: "retrying"; attempt: number; delayMs: number; failure: Failure }
   | { type: "finished" }
+  /** Some calls of the last step have no result: the user has to agree to them. */
+  | { type: "waiting" }
   | { type: "cancelled" }
   | { type: "failed"; failure: Failure };
