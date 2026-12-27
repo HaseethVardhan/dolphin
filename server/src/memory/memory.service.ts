@@ -12,7 +12,7 @@ import { MemoryJobsService } from "./memory-jobs.service.ts";
 import { runBackgroundJson } from "./memory-llm.ts";
 import { buildMemoryPromptSection } from "./memory-prompt.ts";
 import { MemoryStore } from "./memory.store.ts";
-import type { MemoryItem, MemoryType } from "./memory.types.ts";
+import type { MemoryItem } from "./memory.types.ts";
 import { hasNewAddress, type WhatWasRead } from "./outside-words.ts";
 
 /** The user waits for this with the rest of the answer. */
@@ -85,8 +85,8 @@ export class MemoryService {
     void this.jobs.enqueueAfterReply(userId, replyId);
   }
 
-  listMemories(userId: string, type?: MemoryType): Promise<MemoryItem[]> {
-    return this.store.listActive(userId, type);
+  listMemories(...args: Parameters<MemoryStore["listPage"]>): ReturnType<MemoryStore["listPage"]> {
+    return this.store.listPage(...args);
   }
 
   saveName(userId: string, name: string) {

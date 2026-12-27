@@ -24,8 +24,19 @@ import { MemoryJobsService } from "./memory-jobs.service.ts";
 import { MemoryService } from "./memory.service.ts";
 import { MEMORY_TYPES, REMINDER_ACTIONS } from "./memory.types.ts";
 
+/** The last one of the page before: when it was changed, and its id. */
+const cursorSchema = z
+  .string()
+  .regex(/^[^_]{20,30}_[\w-]{36}$/)
+  .transform((cursor) => cursor.split("_") as [string, string])
+  .pipe(z.tuple([z.iso.datetime(), z.uuid()]))
+  .transform(([updatedAt, id]) => ({ updatedAt: new Date(updatedAt), id }));
+
 const listQuerySchema = z.object({
   type: z.enum(MEMORY_TYPES).optional(),
+  before: cursorSchema.optional(),
+  /** An app from before there were pages asks without it. */
+  limit: z.coerce.number().int().min(1).max(200).default(200),
 });
 
 const nameSchema = z.object({
@@ -52,7 +63,9 @@ export class MemoryController {
     @CurrentUser() { id: userId }: AuthenticatedUser,
     @Query({ schema: listQuerySchema }) query: z.infer<typeof listQuerySchema>,
   ) {
-    return { memories: await this.memory.listMemories(userId, query.type) };
+    const { memories, total, hasMore } = await this.memory.listMemories(userId, query);
+    const last = memories.at(-1);
+    return { memories, total, nextBefore: hasMore && last ? `${last.updatedAt}_${last.id}` : null };
   }
 
   /** What the user says at the welcome. Later they tell Dolphin in the chat. */

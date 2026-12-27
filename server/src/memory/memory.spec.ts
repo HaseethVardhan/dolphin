@@ -1318,6 +1318,60 @@ describe("memory system", { timeout: 60_000 }, () => {
     assert.equal((await store.updateReminder(userId, memory.id, "skip"))?.reminder?.status, "cancelled");
   });
 
+  it("shows all memories page by page, without the reminders that are over", async () => {
+    const userId = randomUUID();
+    const at = new Date("2026-12-01T10:00:00.000Z");
+    // Many can be saved at the same moment.
+    const rows = Array.from({ length: 7 }, (_, index) => ({ id: randomUUID(), userId, type: "semantic" as const, content: `Fact ${index}`, data: {}, sourceMessageIds: [], needsIndexing: false, updatedAt: at }));
+    await db.orm.public.Memory.createAndCount(rows);
+    await store.saveMemory(userId, { type: "semantic", key: "hotel", content: "Staying at the Taj", expiresAt: past() });
+    const open = await store.saveMemory(userId, { type: "prospective", content: "Call mom", dueAt: "2030-01-01T10:00:00Z" });
+    const over = await store.saveMemory(userId, { type: "prospective", content: "Buy milk", dueAt: "2030-01-01T10:00:00Z" });
+    await store.updateReminder(userId, over.memory.id, "complete");
+    const seen: string[] = [];
+    let before: { updatedAt: Date; id: string } | undefined;
+    for (let pages = 0; pages < 4; pages += 1) {
+      const { memories, total, hasMore } = await store.listPage(userId, { before, limit: 3 });
+      assert.equal(total, 8);
+      seen.push(...memories.map(({ content }) => content));
+      const last = memories.at(-1);
+      if (!hasMore || !last) break;
+      before = { updatedAt: new Date(last.updatedAt), id: last.id };
+    }
+    assert.equal(seen[0], open.memory.content);
+    assert.deepEqual([...seen].sort(), ["Call mom", ...rows.map(({ content }) => content)].sort());
+    assert.equal((await store.listPage(userId, { type: "prospective", limit: 5 })).total, 2);
+  });
+
+  it("looks for facts in what a server that stopped did not get to, and only once", async () => {
+    const userId = randomUUID();
+    const first = await exchange(userId, "I live in Panchgani.");
+    const { MemoryJobsService } = await import("./memory-jobs.service.ts");
+    const next = new MemoryJobsService(store, { tell: () => {} }, usage);
+    const read: string[] = [];
+    await answerJobs((_system, prompt) => {
+      read.push(...(/live in Panchgani|collect stamps/.exec(prompt) ?? []));
+      return {};
+    });
+    await jobs.runExtract({ userId, replyId: first.replyId });
+    await exchange(userId, "I collect stamps.");
+    await next.catchUpFacts();
+    await next.catchUpFacts();
+    assert.deepEqual(read, ["live in Panchgani", "collect stamps"]);
+  });
+
+  it("takes away reminders that are long over", async () => {
+    const userId = randomUUID();
+    const save = async (content: string) => (await store.saveMemory(userId, { type: "prospective", content, dueAt: "2030-01-01T10:00:00Z" })).memory.id;
+    const [old, recent, open] = [await save("Old"), await save("Recent"), await save("Open")];
+    const ages: [string, "done" | "pending", number][] = [[old, "done", 91], [recent, "done", 80], [open, "pending", 200]];
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+    for (const [memoryId, status, days] of ages) await db.orm.public.Reminder.where({ memoryId }).updateFirst({ status, updatedAt: daysAgo(days) });
+    await store.deleteOldReminders(daysAgo(90));
+    assert.deepEqual((await store.listReminders(userId)).map(({ content }) => content).sort(), ["Open", "Recent"]);
+    assert.equal(await db.orm.public.Memory.first({ id: old }), null);
+  });
+
   it("lists every reminder that is still to come, however many are over", async () => {
     const userId = randomUUID();
     const { memory } = await store.saveMemory(userId, { type: "prospective", dueAt: "2030-01-01T10:00:00Z", content: "Renew passport" });

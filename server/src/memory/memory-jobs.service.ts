@@ -42,6 +42,10 @@ const CATCH_UP_EVERY_MS = 30_000;
 /** Later than this, it says what time it was for. */
 const LATE_MS = 10 * 60_000;
 const REMINDERS_AT_ONCE = 8;
+const CATCH_UP_AT_ONCE = 3;
+const DAY_MS = 24 * 60 * 60_000;
+const TIDY_EVERY_MS = DAY_MS / 4;
+const KEEP_REMINDERS_MS = 90 * DAY_MS;
 const SUMMARIES_AT_ONCE = 5;
 /** What was said matters more than all of a long answer. */
 const LONGEST_SAID = 6_000;
@@ -131,6 +135,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   /** What is being done now, so that a slow one is not started again, and does not hold up the others. */
   private readonly underWay = new Set<string>();
   private caughtUpAt = 0;
+  private tidiedAt = 0;
   /** The messages that were read for what a user has had forgotten, while the chat went on. */
   private readonly readFor = new Map<string, { what: string; isRead: Set<string>; isSummaryDone: boolean }>();
   private readonly localChains = new Map<string, Promise<unknown>>();
@@ -154,7 +159,10 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     }
 
     // Postgres holds the truth, so looking there shortly after boot and at intervals survives restarts reliably.
-    this.firstTimer = setTimeout(() => void this.catchUp(), 2_000);
+    this.firstTimer = setTimeout(() => {
+      void this.catchUp();
+      void this.catchUpFacts();
+    }, 2_000);
     this.firstTimer.unref();
     this.timer = setInterval(() => void this.catchUp(), CATCH_UP_EVERY_MS);
     this.timer.unref();
@@ -167,7 +175,31 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       this.processDueReminders(),
       this.once("forget", () => this.forgetAll()),
       this.once("index", () => this.indexMissing()),
+      this.tidy(),
     ]);
+  }
+
+  /**
+   * Looks for facts in what the last server did not get to. Without Redis its jobs were only in its memory, and each
+   * deployment ends some.
+   */
+  async catchUpFacts(): Promise<void> {
+    if (this.extractQueue) return;
+    try {
+      const unread = await this.store.unreadForFacts(new Date(Date.now() - DAY_MS));
+      if (unread.length > 0) this.logger.log(`Looks for facts in ${unread.length} answers of the last server`);
+      await each(unread, CATCH_UP_AT_ONCE, (payload) => this.runInProcess(payload.userId, () => this.runExtract(payload)));
+    } catch (error) {
+      this.logger.warn(`Could not look for facts of before: ${String(error)}`);
+    }
+  }
+
+  private async tidy(): Promise<void> {
+    if (Date.now() - this.tidiedAt < TIDY_EVERY_MS) return;
+    this.tidiedAt = Date.now();
+    await this.store
+      .deleteOldReminders(new Date(Date.now() - KEEP_REMINDERS_MS))
+      .catch((error) => this.logger.warn(`Could not take away old reminders: ${String(error)}`));
   }
 
   /** The same for a caller that we do not know, and who may call as often as they like. */
@@ -512,6 +544,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
           if (warning) this.logger.warn(`A rule of ${userId} was not saved: ${warning.split("\n", 1)}`);
         }
       }
+      await this.store.markFactsRead(userId, exchange.position, begunAt);
     } catch (error) {
       this.logger.warn(
         `Memory extract failed for reply ${replyId}: ${error instanceof Error ? error.message : String(error)}`,

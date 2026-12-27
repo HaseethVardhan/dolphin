@@ -47,6 +47,8 @@ const LONGEST_FORGET_AGAIN_MS = 6 * 60 * 60_000;
 /** More than anyone sends before a reply is done. */
 const MOST_EARLIER_MESSAGES = 20;
 const SHORT_ANSWER = 30;
+/** How many old rows are looked at together. */
+const MOST_UNREAD = 500;
 /** "In a minute" can be over by the time Dolphin has saved it. What is older than this was never meant to be due. */
 const LATEST_DUE_MS = 5 * 60_000;
 const HAS_PASSED = "That time has already passed. Look up what time it is now, and ask the user when they mean if it is not clear.";
@@ -78,6 +80,8 @@ export interface Exchange {
   userMessages: MessageRow[];
   /** Null for a call. */
   assistantMessage: MessageRow | null;
+  /** Of the answer, or of the call. */
+  position: number;
   /** Whether what Dolphin said may be read too. Not when a stranger had a say in it, and the words of the user stand alone. */
   isAnswerRead: boolean;
 }
@@ -414,30 +418,40 @@ export class MemoryStore {
     };
   }
 
-  /** Lists active memories for the Memory screen (optionally filtered by type). */
-  async listActive(userId: string, type?: MemoryType, now = new Date()): Promise<MemoryItem[]> {
-    const rows = await this.prisma.db.orm.public.Memory.where({
-      userId,
-      status: "active",
-      ...(type && { type }),
-    })
-      .orderBy((m) => m.updatedAt.desc())
-      .limit(200)
+  /**
+   * A page of the active memories for the Memory screen, the newest first, and how many there are. Reminders that are over
+   * are only in the list of reminders. `before` is the last one of the page before.
+   */
+  async listPage(
+    userId: string,
+    { type, before, limit }: { type?: MemoryType; before?: { updatedAt: Date; id: string }; limit: number },
+    now = new Date(),
+  ): Promise<{ memories: MemoryItem[]; total: number; hasMore: boolean }> {
+    const { orm } = this.prisma.db;
+    const open = type === undefined ? await orm.public.Reminder.where({ userId, status: "pending" }).select("memoryId").all() : [];
+    const openIds = open.map(({ memoryId }) => memoryId);
+    const all = orm.public.Memory.where({ userId, status: "active" })
+      .where((m) => (type ? m.type.eq(type) : or(m.type.neq("prospective"), m.id.in(openIds))))
+      .where((m) => or(m.expiresAt.isNull(), m.expiresAt.gt(now)));
+    const { total } = await all.aggregate((rows) => ({ total: rows.count() }));
+    const rows = await all
+      .with((memories) => before !== undefined && memories.where((m) => or(m.updatedAt.lt(before.updatedAt), and(m.updatedAt.eq(before.updatedAt), m.id.lt(before.id)))))
+      .orderBy([(m) => m.updatedAt.desc(), (m) => m.id.desc()])
+      .limit(limit + 1)
       .all();
+    const page = rows.slice(0, limit);
+    const ids = page.filter((row) => row.type === "prospective").map(({ id }) => id);
+    const reminders = ids.length > 0 ? await orm.public.Reminder.where({ userId }).where((r) => r.memoryId.in(ids)).all() : [];
+    const reminderOf = new Map(reminders.map((reminder) => [reminder.memoryId, reminder]));
+    return {
+      memories: page.map((row) => toMemoryItem(row, row.type === "prospective" ? (reminderOf.get(row.id) ?? null) : undefined)),
+      total,
+      hasMore: rows.length > limit,
+    };
+  }
 
-    const active = rows.filter((row) => isUnexpired(row, now));
-    const prospectiveIds = active.filter((r) => r.type === "prospective").map((r) => r.id);
-    const reminders =
-      prospectiveIds.length > 0
-        ? await this.prisma.db.orm.public.Reminder.where({ userId })
-            .where((r) => r.memoryId.in(prospectiveIds))
-            .all()
-        : [];
-    const reminderMap = new Map(reminders.map((r) => [r.memoryId, r]));
-
-    return active.map((row) =>
-      toMemoryItem(row, row.type === "prospective" ? (reminderMap.get(row.id) ?? null) : undefined),
-    );
+  async listActive(userId: string, type?: MemoryType, now = new Date()): Promise<MemoryItem[]> {
+    return (await this.listPage(userId, { type, limit: MEMORY_LIMITS.loadedRows }, now)).memories;
   }
 
   /** Lists reminders & tasks for the user (for Tasks screen / tool inspection). */
@@ -1367,7 +1381,7 @@ export class MemoryStore {
     if (!assistantMessage || assistantMessage.hiddenFromAi) return null;
     if (assistantMessage.callSeconds !== null) {
       // What was said of a mail stands between the words of the user, and cannot be told from them.
-      return assistantMessage.sourceConnectionId === null ? { userMessages: [assistantMessage], assistantMessage: null, isAnswerRead: true } : null;
+      return assistantMessage.sourceConnectionId === null ? { userMessages: [assistantMessage], assistantMessage: null, position: assistantMessage.position, isAnswerRead: true } : null;
     }
     if (assistantMessage.role !== "assistant") return null;
     const earlier = await this.prisma.db.orm.public.ChatMessage.where({ userId })
@@ -1386,7 +1400,48 @@ export class MemoryStore {
     // "Yes, both" means nothing without what it answers. A mail is never read for that.
     const isShort = userMessages.reduce((sum, { text }) => sum + text.length, 0) < SHORT_ANSWER;
     const isAnswerRead = !hasOutsideWords(assistantMessage) || (isShort && assistantMessage.sourceConnectionId === null);
-    return { userMessages, assistantMessage, isAnswerRead };
+    return { userMessages, assistantMessage, position: assistantMessage.position, isAnswerRead };
+  }
+
+  /** Notes that facts were looked for up to this message. */
+  async markFactsRead(userId: string, position: number, begunAt: Date): Promise<void> {
+    await this.withUserLock(userId, async (tx) => {
+      if (await isDeletedSince(tx, userId, begunAt)) return;
+      const { EpisodeProgress } = tx.orm.public;
+      const before = await EpisodeProgress.first({ userId });
+      if ((before?.factsUpTo ?? 0) >= position) return;
+      await EpisodeProgress.upsert({ create: { userId, upTo: 0, factsUpTo: position }, update: { factsUpTo: position } });
+    });
+  }
+
+  /**
+   * Answers and calls since `since` in which nobody has looked for facts, the oldest first. Without those of users from
+   * before that was noted, because all of their last day would be read again.
+   */
+  async unreadForFacts(since: Date): Promise<{ userId: string; replyId: string }[]> {
+    const rows = await this.prisma.db.orm.public.ChatMessage.where((m) => m.createdAt.gt(since))
+      .where((m) => or(and(m.role.eq("assistant"), m.status.eq("finished")), and(m.callSeconds.isNotNull(), m.leaseExpiresAt.isNull())))
+      .select("id", "userId", "position")
+      .orderBy((m) => m.position.asc())
+      .limit(MOST_UNREAD)
+      .all();
+    const progress = await this.prisma.db.orm.public.EpisodeProgress.where((p) => p.userId.in([...new Set(rows.map(({ userId }) => userId))])).all();
+    const readUpTo = new Map(progress.map(({ userId, factsUpTo }) => [userId, factsUpTo ?? Number.MAX_SAFE_INTEGER]));
+    return rows.flatMap(({ id, userId, position }) => (position > (readUpTo.get(userId) ?? 0) ? [{ userId, replyId: id }] : []));
+  }
+
+  /** Takes away reminders that are long over. What they were about would otherwise stay for good, and nobody sees it. */
+  async deleteOldReminders(before: Date): Promise<void> {
+    const { Memory, Reminder } = this.prisma.db.orm.public;
+    const old = await Reminder.where((r) => r.status.in(["done", "cancelled"]))
+      .where((r) => r.updatedAt.lt(before))
+      .select("memoryId")
+      .limit(MOST_UNREAD)
+      .all();
+    if (old.length === 0) return;
+    const ids = old.map(({ memoryId }) => memoryId);
+    await Reminder.where((r) => r.memoryId.in(ids)).deleteAndCount();
+    await Memory.where((m) => m.id.in(ids)).deleteAndCount();
   }
 
   /** What these memories say. Those that are not there, or not of this user, are left out. */
