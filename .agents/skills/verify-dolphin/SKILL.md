@@ -61,7 +61,7 @@ It only reads. Run it first whenever something looks off.
 node .agents/skills/verify-dolphin/scripts/drive.mjs work
 ```
 
-Each run is a new user with an empty chat, and ends with `good` or `BROKEN` and that exit code. Flows: `work`, `several`, `stop`, `change`, `away`, `call`, `files`, `mail`. [features/](features/README.md) says what each proves. Run them one after another.
+Each run is a new user with an empty chat, and ends with `good` or `BROKEN` and that exit code. Flows: `work`, `several`, `stop`, `change`, `away`, `call`, `files`, `mail`, `welcome`. [features/](features/README.md) says what each proves. Run them one after another.
 
 To drive it by hand, use these handles:
 
