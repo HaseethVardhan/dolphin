@@ -22,7 +22,7 @@ Built on [Sarvam AI](https://www.sarvam.ai) for the [Sarvam Year-End Hackathon](
 | **Reads what you send** | Photos, PDFs, scans, Word, Excel, PowerPoint and text files. |
 | **Remembers** | Facts, rules and past conversations, from the chat and from calls. You can read and delete them. |
 | **Reminds you** | Once or on a repeat, by your own clock, or when a topic comes up again. |
-| **Works in your Google account** | Gmail, Calendar, Drive, Docs and Sheets, each connected with one tap. Mail goes only to people you name or are answering. |
+| **Works in your Google account** | Gmail, Calendar, Drive, Docs and Sheets, each connected with one tap. It shows you what it will send or change, and does it when you approve. |
 | **Shows its work** | Every step is visible. Pause a reply and it goes on from the same word. |
 
 ## Sarvam at the core

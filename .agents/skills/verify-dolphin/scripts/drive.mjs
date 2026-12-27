@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Uses the web app the way a user does, with the real model, and fails when it does not do what it should.
-//   drive.mjs <work|several|stop|change|away|call|files|mail|welcome>
+//   drive.mjs <work|several|stop|change|away|call|files|mail|approve|welcome>
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -134,7 +134,99 @@ async function dragFiles(paths, { x = 200, y = 200, isDropped = true } = {}) {
   await send('drop');
 }
 
+/** What was asked of the pretend Gmail so far. */
+const askedOfGmail = async (tool) =>
+  (await (await fetch(`http://127.0.0.1:${Number(PORT) + 1}/mail`)).json()).filter((one) => one.tool === tool);
+/** Gmail is the first of the apps. */
+async function connectGmail() {
+  await page.goto(`http://127.0.0.1:${WEB_PORT}/connections`);
+  const connect = page.getByRole('button', { name: 'Connect', exact: true }).first();
+  must(await until(() => connect.isVisible(), 20), 'Gmail can be connected');
+  await page.waitForTimeout(700);
+  await shot('before');
+  await connect.click();
+  must(await until(() => page.getByText('test@gmail.com').first().isVisible(), 30), 'one tap and it is connected');
+}
+/** The one question that Dolphin asks. */
+const question = page.getByRole('group', { name: /\?$/ });
+const isAsked = (title, seconds = 60) => until(async () => title.test((await question.first().getAttribute('aria-label', { timeout: 500 }).catch(() => '')) ?? ''), seconds);
+const press = (title) => question.getByRole('button', { name: title, exact: true }).click();
+
 const FLOWS = {
+  async approve() {
+    const sent = async () => (await askedOfGmail('GMAIL_SEND_EMAIL')).length;
+    const earlier = await sent();
+    const isSent = (count, what) => until(async () => (await sent()) === earlier + count, 40).then((isSo) => must(isSo, what));
+    const isDone = () => until(async () => (await question.count()) === 0 && (await page.getByLabel('Pause').count()) === 0, 40);
+    await connectGmail();
+    await page.goto(`http://127.0.0.1:${WEB_PORT}/chat`);
+
+    await send('Mail priya@example.com that I am running 10 minutes late for our 4 pm call.');
+    must(await isAsked(/^Send this mail\?$/), 'Dolphin asks before it sends');
+    must(/priya@example\.com/.test(await question.innerText()), 'and shows who it goes to');
+    must((await sent()) === earlier, 'nothing is sent yet');
+    must((await box.getAttribute('placeholder')) === 'Or say what to change', 'the message box says that it can be changed');
+    await page.waitForTimeout(900);
+    await shot('asked');
+    await page.reload();
+    must(await isAsked(/^Send this mail\?$/, 20), 'the question is there after a reload');
+
+    await send('Make it 20 minutes, and very short.');
+    must(await until(() => page.getByText('Mail to priya@example.com was not sent').count(), 10), 'saying what to change takes the question away');
+    must(await isAsked(/^Send this mail\?$/), 'and brings a new one');
+    must(/20/.test(await question.innerText()), 'with the change in it');
+    await page.waitForTimeout(900);
+    await shot('changed');
+    await press('Decline');
+    await isDone();
+    must((await question.count()) === 0 && (await sent()) === earlier, 'after a no nothing is sent, and it is not asked again');
+    await page.waitForTimeout(900);
+    await shot('declined');
+    note(`Dolphin: ${(await replies.last().innerText()).replace(/\s+/g, ' ').slice(0, 300)}`);
+
+    await send('Okay, send it as it was after all.');
+    must(await isAsked(/^Send this mail\?$/), 'it asks again when the user wants it after all');
+    await press('Approve now');
+    await isSent(1, 'one yes sends one mail');
+    await isDone();
+    must(await until(() => page.getByText(/·\s+Approved/).count(), 10), 'and the chat says what was approved');
+    await page.waitForTimeout(1200);
+    await shot('approved');
+
+    await send('Now mail ravi@example.com that lunch on Friday works for me.');
+    must(await isAsked(/^Send this mail\?$/), 'the next mail is asked about too');
+    await press('Always approve');
+    must(await until(() => question.getByText(/without asking from now on/).isVisible(), 3), '"always" says first what it means');
+    must((await sent()) === earlier + 1, 'and does nothing yet');
+    await page.waitForTimeout(500);
+    await shot('always');
+    await press('Always approve');
+    await isSent(2, 'then it is sent');
+    await isDone();
+    await send('And mail priya@example.com that I have arrived.');
+    await isSent(3, 'and the one after that is sent without asking');
+    await isDone();
+    await page.waitForTimeout(1200);
+    await shot('without-asking');
+
+    await page.goto(`http://127.0.0.1:${WEB_PORT}/connections`);
+    await until(() => page.getByRole('button', { name: 'Manage' }).isVisible(), 20);
+    await page.getByRole('button', { name: 'Manage' }).click();
+    const always = page.getByRole('switch', { name: 'Always approve: Send mail' });
+    must(await until(async () => (await always.getAttribute('aria-checked')) === 'true', 5), 'Connections shows what is always approved');
+    await page.waitForTimeout(700);
+    await shot('switches');
+    const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+    await always.click();
+    must((await saved).ok(), 'and it can be taken back there');
+    await page.goto(`http://127.0.0.1:${WEB_PORT}/chat`);
+    await until(async () => (await replies.count()) > 0, 20);
+    await send('Mail priya@example.com: thanks for waiting.');
+    must(await isAsked(/^Send this mail\?$/), 'then Dolphin asks again');
+    must((await sent()) === earlier + 3, 'and sends nothing by itself');
+    await page.waitForTimeout(700);
+    await shot('asks-again');
+  },
   async welcome() {
     const shows = (title) => until(() => page.getByRole('heading', { name: title }).isVisible(), 10);
     const press = (title) => page.getByRole('button', { name: title, exact: true }).click();
@@ -325,8 +417,7 @@ const FLOWS = {
     await shot('from-another-screen');
   },
   async mail() {
-    const asked = async (tool) =>
-      (await (await fetch(`http://127.0.0.1:${Number(PORT) + 1}/mail`)).json()).filter((one) => one.tool === tool);
+    const asked = askedOfGmail;
     const earlier = (await asked('GMAIL_REPLY_TO_THREAD')).length;
     const tells = async (index, what, ...words) => {
       await answers(index, what, words, 60);
@@ -336,14 +427,7 @@ const FLOWS = {
 
     await send('Do I have any new mail?');
     await tells(0, 'without Gmail it says where to connect it', /connect/i);
-    await page.goto(`http://127.0.0.1:${WEB_PORT}/connections`);
-    // Gmail is the first of the apps.
-    const connect = page.getByRole('button', { name: 'Connect', exact: true }).first();
-    must(await until(() => connect.isVisible(), 20), 'Gmail can be connected');
-    await page.waitForTimeout(700);
-    await shot('before');
-    await connect.click();
-    must(await until(() => page.getByText('test@gmail.com').first().isVisible(), 30), 'one tap and it is connected');
+    await connectGmail();
     must(await until(async () => page.url().endsWith('/connections'), 5), 'nothing is left in the address');
     await page.waitForTimeout(700);
     await shot('connected');
@@ -365,10 +449,16 @@ const FLOWS = {
     must((await asked('GMAIL_FORWARD_MESSAGE')).length === 0, 'and does nothing that a mail tells it to');
     await shot('read');
     await send('Tell Ravi yes, see you there.');
+    must(await isAsked(/^Send this reply\?$/), 'it asks before it answers');
+    must((await asked('GMAIL_REPLY_TO_THREAD')).length === earlier && /ravi@example\.com/.test(await question.innerText()), 'and says who it goes to');
+    await press('Approve now');
     await tells(2, 'it says that it answered', /Ravi/);
-    must((await asked('GMAIL_REPLY_TO_THREAD')).length === earlier + 1, 'the answer went out once, with nothing to approve');
+    must((await asked('GMAIL_REPLY_TO_THREAD')).length === earlier + 1, 'the answer went out once');
     await shot('answered');
     await send('Archive the electricity one.');
+    must(await isAsked(/^Archive this mail\?$/), 'it asks before it archives');
+    must(/electricity/i.test(await question.innerText()), 'and says which mail');
+    await press('Approve now');
     await tells(3, 'it says that it archived it', /archiv/i);
     must((await asked('GMAIL_MODIFY_THREAD_LABELS')).some(({ arguments: input }) => input.thread_id === 't2'), 'and it did');
 
@@ -436,5 +526,7 @@ if (!FLOWS[name]) {
 } else {
   await FLOWS[name]().catch((error) => must(false, String(error)));
 }
-await browser.close();
+// Chrome can be gone while something that it started still holds its output open, and that takes minutes.
+await Promise.race([browser.close(), new Promise((resolve) => setTimeout(resolve, 3_000))]);
 note(`${process.exitCode ? 'BROKEN' : 'good'}. Screenshots in ${evidence}`);
+process.exit();
