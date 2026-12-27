@@ -6,7 +6,8 @@ export type ConnectorId =
   | 'google_drive'
   | 'google_docs'
   | 'google_sheets'
-  | 'google_maps';
+  | 'google_maps'
+  | 'github';
 
 export interface Connector {
   id: ConnectorId;

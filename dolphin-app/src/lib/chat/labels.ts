@@ -236,6 +236,182 @@ const TOOL_LABELS: Record<string, (subject: string | null) => StepLabels> = {
     ),
   maps_geocode_location: () =>
     labels('Looking up address', 'Looked up address', 'look up address'),
+  github_find_repositories: (subject) =>
+    labels(
+      subject ? `Searching GitHub for “${subject}”` : 'Searching GitHub repositories',
+      subject ? `Searched GitHub for “${subject}”` : 'Searched GitHub repositories',
+      'search GitHub repositories',
+    ),
+  github_list_repositories: () =>
+    labels('Listing GitHub repositories', 'Listed GitHub repositories', 'list GitHub repositories'),
+  github_get_repository: (subject) =>
+    labels(
+      subject ? `Checking repo ${subject}` : 'Checking repository',
+      subject ? `Checked repo ${subject}` : 'Checked repository',
+      'check repository',
+    ),
+  github_get_repository_readme: (subject) =>
+    labels(
+      subject ? `Reading README in ${subject}` : 'Reading repository README',
+      subject ? `Read README in ${subject}` : 'Read repository README',
+      'read repository README',
+    ),
+  github_get_repository_content: (subject) =>
+    labels(
+      subject ? `Reading files in ${subject}` : 'Reading repository files',
+      subject ? `Read files in ${subject}` : 'Read repository files',
+      'read repository files',
+    ),
+  github_get_tree: (subject) =>
+    labels(
+      subject ? `Browsing files in ${subject}` : 'Browsing repository tree',
+      subject ? `Browsed files in ${subject}` : 'Browsed repository tree',
+      'browse repository tree',
+    ),
+  github_create_or_update_file: (subject) =>
+    labels(
+      subject ? `Updating file in ${subject}` : 'Updating repository file',
+      subject ? `Updated file in ${subject}` : 'Updated repository file',
+      'update repository file',
+    ),
+  github_list_commits: (subject) =>
+    labels(
+      subject ? `Checking commits in ${subject}` : 'Checking commits',
+      subject ? `Checked commits in ${subject}` : 'Checked commits',
+      'check commits',
+    ),
+  github_get_commit: (subject) =>
+    labels(
+      subject ? `Reading commit in ${subject}` : 'Reading commit details',
+      subject ? `Read commit in ${subject}` : 'Read commit details',
+      'read commit details',
+    ),
+  github_create_issue: (subject) =>
+    labels(
+      subject ? `Creating issue “${subject}”` : 'Creating GitHub issue',
+      subject ? `Created issue “${subject}”` : 'Created GitHub issue',
+      'create GitHub issue',
+    ),
+  github_get_issue: (subject) =>
+    labels(
+      subject ? `Reading issue in ${subject}` : 'Reading GitHub issue',
+      subject ? `Read issue in ${subject}` : 'Reading GitHub issue',
+      'read GitHub issue',
+    ),
+  github_update_issue: (subject) =>
+    labels(
+      subject ? `Updating issue “${subject}”` : 'Updating GitHub issue',
+      subject ? `Updated issue “${subject}”` : 'Updated GitHub issue',
+      'update GitHub issue',
+    ),
+  github_create_issue_comment: (subject) =>
+    labels(
+      subject ? `Commenting on issue in ${subject}` : 'Commenting on GitHub issue',
+      subject ? `Commented on issue in ${subject}` : 'Commented on GitHub issue',
+      'comment on GitHub issue',
+    ),
+  github_list_pull_requests: (subject) =>
+    labels(
+      subject ? `Listing PRs in ${subject}` : 'Listing pull requests',
+      subject ? `Listed PRs in ${subject}` : 'Listed pull requests',
+      'list pull requests',
+    ),
+  github_get_pull_request: (subject) =>
+    labels(
+      subject ? `Reading PR in ${subject}` : 'Reading pull request',
+      subject ? `Read PR in ${subject}` : 'Read pull request',
+      'read pull request',
+    ),
+  github_create_pull_request: (subject) =>
+    labels(
+      subject ? `Creating PR “${subject}”` : 'Creating pull request',
+      subject ? `Created PR “${subject}”` : 'Created pull request',
+      'create pull request',
+    ),
+  github_create_pull_request_review: (subject) =>
+    labels(
+      subject ? `Reviewing PR in ${subject}` : 'Reviewing pull request',
+      subject ? `Reviewed PR in ${subject}` : 'Reviewed pull request',
+      'review pull request',
+    ),
+  github_merge_pull_request: (subject) =>
+    labels(
+      subject ? `Merging PR in ${subject}` : 'Merging pull request',
+      subject ? `Merged PR in ${subject}` : 'Merged pull request',
+      'merge pull request',
+    ),
+  github_dispatch_workflow: (subject) =>
+    labels(
+      subject ? `Triggering workflow in ${subject}` : 'Triggering workflow',
+      subject ? `Triggered workflow in ${subject}` : 'Triggered workflow',
+      'trigger workflow',
+    ),
+  github_list_workflow_runs: (subject) =>
+    labels(
+      subject ? `Listing workflow runs in ${subject}` : 'Listing workflow runs',
+      subject ? `Listed workflow runs in ${subject}` : 'Listed workflow runs',
+      'list workflow runs',
+    ),
+  github_list_workflow_runs_for_workflow: (subject) =>
+    labels(
+      subject ? `Listing workflow runs in ${subject}` : 'Listing workflow runs',
+      subject ? `Listed workflow runs in ${subject}` : 'Listed workflow runs',
+      'list workflow runs',
+    ),
+  github_get_workflow_run: (subject) =>
+    labels(
+      subject ? `Checking workflow run in ${subject}` : 'Checking workflow run',
+      subject ? `Checked workflow run in ${subject}` : 'Checked workflow run',
+      'check workflow run',
+    ),
+  github_get_workflow_run_job: (subject) =>
+    labels(
+      subject ? `Checking workflow job in ${subject}` : 'Checking workflow job',
+      subject ? `Checked workflow job in ${subject}` : 'Checked workflow job',
+      'check workflow job',
+    ),
+  github_download_job_logs: (subject) =>
+    labels(
+      subject ? `Reading job logs in ${subject}` : 'Reading workflow job logs',
+      subject ? `Read job logs in ${subject}` : 'Read workflow job logs',
+      'read workflow job logs',
+    ),
+  github_cancel_workflow_run: (subject) =>
+    labels(
+      subject ? `Cancelling workflow run in ${subject}` : 'Cancelling workflow run',
+      subject ? `Cancelled workflow run in ${subject}` : 'Cancelled workflow run',
+      'cancel workflow run',
+    ),
+  github_rerun_workflow: (subject) =>
+    labels(
+      subject ? `Rerunning workflow in ${subject}` : 'Rerunning workflow',
+      subject ? `Reran workflow in ${subject}` : 'Reran workflow',
+      'rerun workflow',
+    ),
+  github_rerun_failed_jobs: (subject) =>
+    labels(
+      subject ? `Rerunning failed jobs in ${subject}` : 'Rerunning failed jobs',
+      subject ? `Reran failed jobs in ${subject}` : 'Reran failed jobs',
+      'rerun failed jobs',
+    ),
+  github_rerun_job: (subject) =>
+    labels(
+      subject ? `Rerunning job in ${subject}` : 'Rerunning workflow job',
+      subject ? `Reran job in ${subject}` : 'Reran workflow job',
+      'rerun workflow job',
+    ),
+  github_list_workflow_run_artifacts: (subject) =>
+    labels(
+      subject ? `Listing artifacts in ${subject}` : 'Listing workflow artifacts',
+      subject ? `Listed artifacts in ${subject}` : 'Listed workflow artifacts',
+      'list workflow artifacts',
+    ),
+  github_download_artifact: (subject) =>
+    labels(
+      subject ? `Downloading artifact in ${subject}` : 'Downloading workflow artifact',
+      subject ? `Downloaded artifact in ${subject}` : 'Downloaded workflow artifact',
+      'download workflow artifact',
+    ),
 };
 const MAIL_CHANGES: Record<string, StepLabels> = {
   archive: labels('Archiving mail', 'Archived mail', 'archive mail'),

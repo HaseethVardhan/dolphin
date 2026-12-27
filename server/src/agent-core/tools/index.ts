@@ -5,6 +5,7 @@ import { textOf } from "../runtime/messages.ts";
 import { calendarQueryOf, calendarTitleOf, calendarTools } from "./calendar.ts";
 import { docsSubjectOf, docsTools } from "./docs.ts";
 import { driveSubjectOf, driveTools } from "./drive.ts";
+import { githubQueryOf, githubRepoOf, githubTitleOrRepoOf, githubTools } from "./github.ts";
 import { mapsRouteSubjectOf, mapsSubjectOf, mapsTools } from "./maps.ts";
 import { sheetsSubjectOf, sheetsTools } from "./sheets.ts";
 import { forget, forgetSubjectOf } from "./forget.ts";
@@ -36,6 +37,7 @@ export const agentTools = {
   ...docsTools,
   ...sheetsTools,
   ...mapsTools,
+  ...githubTools,
 } satisfies ToolSet;
 
 export type ToolName = keyof typeof agentTools;
@@ -57,6 +59,8 @@ export const DOCS_TOOLS = Object.keys(docsTools) as (keyof typeof docsTools)[];
 export const SHEETS_TOOLS = Object.keys(sheetsTools) as (keyof typeof sheetsTools)[];
 /** Only while the user has their Google Maps connected. */
 export const MAPS_TOOLS = Object.keys(mapsTools) as (keyof typeof mapsTools)[];
+/** Only while the user has their GitHub connected. */
+export const GITHUB_TOOLS = Object.keys(githubTools) as (keyof typeof githubTools)[];
 /** Only while the user is on a voice call. */
 export const LINE_TOOLS: ToolName[] = ["sendToChat", "endCall"];
 
@@ -231,6 +235,36 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
         maps_geocode_location: () => null,
       }
     : {}),
+  github_find_repositories: githubQueryOf,
+  github_list_repositories: () => null,
+  github_get_repository: githubRepoOf,
+  github_get_repository_readme: githubRepoOf,
+  github_get_repository_content: githubRepoOf,
+  github_get_tree: githubRepoOf,
+  github_create_or_update_file: githubRepoOf,
+  github_list_commits: githubRepoOf,
+  github_get_commit: githubRepoOf,
+  github_create_issue: githubTitleOrRepoOf,
+  github_get_issue: githubRepoOf,
+  github_update_issue: githubTitleOrRepoOf,
+  github_create_issue_comment: githubRepoOf,
+  github_list_pull_requests: githubRepoOf,
+  github_get_pull_request: githubRepoOf,
+  github_create_pull_request: githubTitleOrRepoOf,
+  github_create_pull_request_review: githubRepoOf,
+  github_merge_pull_request: githubRepoOf,
+  github_dispatch_workflow: githubRepoOf,
+  github_list_workflow_runs: githubRepoOf,
+  github_list_workflow_runs_for_workflow: githubRepoOf,
+  github_get_workflow_run: githubRepoOf,
+  github_get_workflow_run_job: githubRepoOf,
+  github_download_job_logs: githubRepoOf,
+  github_cancel_workflow_run: githubRepoOf,
+  github_rerun_workflow: githubRepoOf,
+  github_rerun_failed_jobs: githubRepoOf,
+  github_rerun_job: githubRepoOf,
+  github_list_workflow_run_artifacts: githubRepoOf,
+  github_download_artifact: githubRepoOf,
 };
 
 /** The input is what the model wrote, so it can be anything. */

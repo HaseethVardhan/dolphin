@@ -11,6 +11,7 @@ import { ConnectorError } from "./connector-error.ts";
 import { CalendarClient } from "./calendar/calendar-client.ts";
 import { DocsClient } from "./docs/docs-client.ts";
 import { DriveClient } from "./drive/drive-client.ts";
+import { GithubClient } from "./github/github-client.ts";
 import { GmailClient } from "./gmail/gmail-client.ts";
 import { MapsClient } from "./maps/maps-client.ts";
 import { SheetsClient } from "./sheets/sheets-client.ts";
@@ -49,6 +50,7 @@ export class ConnectionService {
     @Inject(DocsClient) private readonly docs: DocsClient,
     @Inject(SheetsClient) private readonly sheets: SheetsClient,
     @Inject(MapsClient) private readonly maps: MapsClient,
+    @Inject(GithubClient) private readonly github: GithubClient,
   ) {}
 
   async list(userId: string): Promise<Connector[]> {
@@ -110,7 +112,10 @@ export class ConnectionService {
       throw new ConnectorError("not_finished", "That took too long. Connect it again.");
     }
     if (!(await this.composio.waitUntilActive(accountId))) {
-      throw new ConnectorError("not_finished", `${name} was not connected. Try again, and allow what Google asks.`);
+      throw new ConnectorError(
+        "not_finished",
+        `${name} was not connected. Try again, and allow what ${id === "github" ? "GitHub" : "Google"} asks.`,
+      );
     }
 
     const account = await this.accountOf(id, user, accountId);
@@ -241,6 +246,8 @@ export class ConnectionService {
         await this.maps.verify({ userId: user.id, accountId });
         return "Google Maps";
       }
+      case "github":
+        return this.github.accountOf({ userId: user.id, accountId });
     }
   }
 
