@@ -1,20 +1,3 @@
-export interface EmailCard {
-  kind: 'email';
-  to: string;
-  from: string;
-  body: string;
-  status: 'pending' | 'approved' | 'declined';
-}
-
-export interface ToggleCard {
-  kind: 'event' | 'routine';
-  title: string;
-  detail: string;
-  isActive: boolean;
-}
-
-export type ResultCard = EmailCard | ToggleCard;
-
 /** Something Dolphin did, in words. */
 export interface AgentStep {
   id: string;

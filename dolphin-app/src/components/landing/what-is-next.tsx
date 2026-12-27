@@ -1,40 +1,32 @@
-import { useState } from 'react';
 import { ScopedTheme } from 'uniwind';
 
-import { ResultCardView } from '@/components/chat/result-card';
 import { Painting } from '@/components/landing/painting';
-import type { ResultCard } from '@/lib/chat/types';
+import { Icon } from '@/components/ui/icon';
 
-const DRAFT: ResultCard = {
-  kind: 'email',
-  to: 'landlord@example.com',
-  from: 'you@example.com',
-  body: 'It has now been over two months since I returned possession. Please return the full deposit by Friday, or send me an itemised account of any deductions.',
-  status: 'pending',
-};
+const TODAY = [
+  'Remembers what you tell it',
+  'Reminds you, once or every week',
+  'Works in your Gmail, Calendar, Drive, Docs and Sheets',
+  'Reads your photos and files',
+  'Talks with you on a call',
+];
 
 const RULES = [
   { title: 'On its own', text: 'Looks things up, makes plans and writes drafts.' },
-  { title: 'Asks every time', text: 'Sends a message, shares a file or deletes anything.' },
+  { title: 'When you ask', text: 'Sends an email, adds an event or sets a reminder.' },
   { title: 'Never', text: 'Pays, buys, or types in your passwords.' },
 ];
 
 /** The build order in the product specification. */
 const NEXT = [
-  'Memory',
-  'Reminders and tasks',
-  'Calendar',
-  'Email',
   'Notifications',
   'Contacts',
-  'Notes and files',
+  'Notes',
   'Places',
-  'Calls and messages',
+  'SMS and WhatsApp',
 ];
 
 export function WhatIsNext() {
-  const [card, setCard] = useState(DRAFT);
-
   return (
     <section id="next" className="scroll-mt-4 px-2 sm:px-3">
       <ScopedTheme theme="dark">
@@ -53,7 +45,7 @@ export function WhatIsNext() {
             <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_440px] lg:items-center lg:gap-20">
               <div className="reveal">
                 <h2 className="max-w-lg text-[36px]/[40px] sm:text-[56px]/[60px]">
-                  Next, it acts for you. And it asks first.
+                  It acts for you. <span className="block">Only when you ask.</span>
                 </h2>
                 <dl className="mt-10 max-w-lg">
                   {RULES.map(({ title, text }) => (
@@ -66,11 +58,16 @@ export function WhatIsNext() {
                   ))}
                 </dl>
               </div>
-              <div className="reveal">
-                <ResultCardView card={card} onChange={setCard} />
-                <p className="mt-4 text-[14px]/[20px] text-[#d6d3ca]">
-                  A preview. Dolphin writes the email today, and you send it.
-                </p>
+              <div className="reveal rounded-[20px] border border-border bg-card p-6 text-foreground">
+                <h3 className="font-medium">Working today</h3>
+                <ul className="mt-3">
+                  {TODAY.map((item) => (
+                    <li key={item} className="flex items-center gap-3 border-t border-border py-3 first:border-0 last:pb-0">
+                      <Icon name="check" className="text-success" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
             <div className="reveal mt-14 border-t border-white/20 pt-6 sm:mt-20">

@@ -22,9 +22,11 @@ export function SiteHeader() {
       const menu = menuRef.current;
       if (!menu?.open) return;
       const isOutside = event.type === 'pointerdown' && !menu.contains(event.target as Node);
-      if (isOutside || (event as KeyboardEvent).key === 'Escape') {
+      const isEscape = (event as KeyboardEvent).key === 'Escape';
+      if (isOutside || isEscape) {
         menu.open = false;
       }
+      if (isEscape) menu.querySelector('summary')?.focus();
     }
 
     document.addEventListener('pointerdown', closeMenu);
