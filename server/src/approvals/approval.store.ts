@@ -11,6 +11,9 @@ import { PrismaService } from "../prisma.service.ts";
 import { changeForUser } from "../prisma/user-lock.ts";
 import { type Approval, approvalsOf, type Decision, decided, isOfCall, isPending, superseded } from "./approval.ts";
 
+/** Nobody gets as many messages in an hour, and that is the longest a call can be. */
+const MOST_SINCE_A_CALL = 300;
+
 /** Something that a voice call wants to do, and what the user is asked about it, or has agreed to for good. */
 export interface Wanted {
   call: ToolCall;
@@ -111,16 +114,16 @@ export class ApprovalStore {
 
   /**
    * The replies that hold what a voice call has asked for, oldest first. `since` is when it began. One of them can be from
-   * an earlier call, whose question was still open.
+   * an earlier call, whose question was still open. They are all near the end of the chat. This is asked for again and
+   * again during a call, and must not go through years of messages.
    */
   async ofCall(userId: string, callId: string, since: Date): Promise<Pick<MessageRow, "id" | "status" | "approvals" | "updatedAt">[]> {
-    const replies = await this.prisma.db.orm.public.ChatMessage.where({ userId, role: "assistant" })
-      .where((m) => m.updatedAt.gte(since))
-      .where((m) => m.approvals.isNotNull())
+    const newest = await this.prisma.db.orm.public.ChatMessage.where({ userId })
       .select("id", "status", "approvals", "updatedAt")
-      .orderBy((m) => m.position.asc())
+      .orderBy((m) => m.position.desc())
+      .limit(MOST_SINCE_A_CALL)
       .all();
-    return replies.filter((reply) => isOfCall(approvalsOf(reply), callId));
+    return newest.filter((reply) => reply.updatedAt >= since && isOfCall(approvalsOf(reply), callId)).reverse();
   }
 
   /** Notes that it is about to be done. False when the run lost the reply, and then it must not be. */

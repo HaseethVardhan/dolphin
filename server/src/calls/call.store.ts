@@ -94,13 +94,19 @@ export class CallStore {
 
   /** What was written in the chat since `since`, besides the call itself. */
   async chatSince(userId: string, callId: string, since: Date): Promise<MessageRow[]> {
-    const rows = await this.prisma.db.orm.public.ChatMessage.where({ userId, hiddenFromAi: false })
-      .where((m) => m.createdAt.gt(since))
-      .where((m) => m.id.neq(callId))
+    const { ChatMessage } = this.prisma.db.orm.public;
+    // Asked before each answer, and mostly there is nothing. By their time alone, Postgres would look at the whole chat.
+    const newest = await ChatMessage.where({ userId, hiddenFromAi: false })
+      .select("id", "createdAt", "status", "callSeconds")
       .orderBy((m) => m.position.desc())
-      .limit(CHAT_ROWS)
+      .limit(2 * CHAT_ROWS)
       .all();
-    return rows.filter(({ status, callSeconds }) => status !== "replaced" && callSeconds === null).reverse();
+    const ids = newest
+      .filter(({ id, createdAt, status, callSeconds }) => createdAt > since && id !== callId && status !== "replaced" && callSeconds === null)
+      .slice(0, CHAT_ROWS)
+      .map(({ id }) => id);
+    if (ids.length === 0) return [];
+    return ChatMessage.where({ userId }).where((m) => m.id.in(ids)).orderBy((m) => m.position.asc()).all();
   }
 
   /**
