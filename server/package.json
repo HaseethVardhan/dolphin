@@ -11,6 +11,7 @@
     "check:calendar": "tsx scripts/check-calendar.ts",
     "check:docs": "tsx scripts/check-docs.ts",
     "check:drive": "tsx scripts/check-drive.ts",
+    "check:github": "tsx scripts/check-github.ts",
     "check:gmail": "tsx scripts/check-gmail.ts",
     "check:maps": "tsx scripts/check-maps.ts",
     "check:sheets": "tsx scripts/check-sheets.ts",

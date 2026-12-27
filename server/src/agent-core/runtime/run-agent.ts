@@ -18,6 +18,7 @@ import {
   CALENDAR_TOOLS,
   DOCS_TOOLS,
   DRIVE_TOOLS,
+  GITHUB_TOOLS,
   isHidden,
   LINE_TOOLS,
   MAIL_TOOLS,
@@ -32,6 +33,7 @@ import {
 import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { DocsAccess } from "../tools/docs-access.ts";
 import type { DriveAccess } from "../tools/drive-access.ts";
+import type { GithubAccess } from "../tools/github-access.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
 import type { MapsAccess } from "../tools/maps-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
@@ -271,6 +273,7 @@ function toolsFor(
     hasDocs,
     hasSheets,
     hasMaps,
+    hasGithub,
   }: {
     mustAnswer: boolean;
     hasDesk: boolean;
@@ -282,6 +285,7 @@ function toolsFor(
     hasDocs: boolean;
     hasSheets: boolean;
     hasMaps: boolean;
+    hasGithub: boolean;
   },
 ): ToolName[] {
   if (ROLES_WITHOUT_TOOLS.includes(role)) return [];
@@ -297,6 +301,7 @@ function toolsFor(
     ...(hasDocs && role === "dolphin" ? DOCS_TOOLS : []),
     ...(hasSheets && role === "dolphin" ? SHEETS_TOOLS : []),
     ...(GOOGLE_MAPS_ENABLED && hasMaps && role === "dolphin" ? MAPS_TOOLS : []),
+    ...(hasGithub && role === "dolphin" ? GITHUB_TOOLS : []),
     ...(hasLine ? LINE_TOOLS : []),
   ];
 }
@@ -320,6 +325,7 @@ interface StepInput
       | "docs"
       | "sheets"
       | "maps"
+      | "github"
     > {
   /** The starter only says that work has begun. */
   role?: PromptRole;
@@ -358,6 +364,7 @@ async function* streamStep({
   docs,
   sheets,
   maps,
+  github,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -380,6 +387,7 @@ async function* streamStep({
       docsAccount: docs?.account,
       sheetsAccount: sheets?.account,
       mapsAccount: maps?.account,
+      githubAccount: github?.account,
       style,
     }),
     messages: fitContext(
@@ -409,6 +417,7 @@ async function* streamStep({
       hasDocs: docs !== undefined,
       hasSheets: sheets !== undefined,
       hasMaps: maps !== undefined,
+      hasGithub: github !== undefined,
     }),
     toolsContext: {
       searchWeb: webAccess,
@@ -433,6 +442,7 @@ async function* streamStep({
       ...sharedBy(DOCS_TOOLS, docs as DocsAccess),
       ...sharedBy(SHEETS_TOOLS, sheets as SheetsAccess),
       ...sharedBy(MAPS_TOOLS, maps as MapsAccess),
+      ...sharedBy(GITHUB_TOOLS, github as GithubAccess),
     },
     repairToolCall,
     ...(ROLES_IN_A_HURRY.includes(role) && { providerOptions: WITHOUT_THINKING }),

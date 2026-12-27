@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
+import { GitHubLogo } from '@/components/github-logo';
 import { GmailLogo } from '@/components/gmail-logo';
 import { GoogleCalendarLogo } from '@/components/google-calendar-logo';
 import { GoogleDocsLogo } from '@/components/google-docs-logo';
@@ -37,6 +38,10 @@ const ABOUT: Record<ConnectorId, { logo: ReactNode; does: string }> = {
   google_maps: {
     logo: <GoogleMapsLogo />,
     does: 'Search places, directions and distances',
+  },
+  github: {
+    logo: <GitHubLogo />,
+    does: 'Repos, issues, pull requests and workflows',
   },
 };
 
@@ -119,7 +124,7 @@ function Detail({ connector: { id, status, account } }: Pick<ConnectorRowProps, 
   }
   const [text, tone] =
     status === 'reconnect'
-      ? (['Google has signed Dolphin out', 'warning'] as const)
+      ? ([id === 'github' ? 'GitHub has signed Dolphin out' : 'Google has signed Dolphin out', 'warning'] as const)
       : ([status === 'unavailable' ? 'Not set up on this server' : ABOUT[id].does, 'muted'] as const);
   return (
     <Text variant="note" tone={tone} numberOfLines={2}>

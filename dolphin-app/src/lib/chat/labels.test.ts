@@ -23,6 +23,13 @@ describe('toAgentStep', () => {
     assert.equal(label('maps_get_route', 'done', 'A to B'), 'Checked route A to B');
     assert.equal(label('maps_nearby_search', 'failed', 'cafe'), 'Could not find nearby places');
   });
+
+  it('labels GitHub tools', () => {
+    assert.equal(label('github_find_repositories', 'running', 'dolphin'), 'Searching GitHub for “dolphin”');
+    assert.equal(label('github_create_issue', 'done', 'Fix bug'), 'Created issue “Fix bug”');
+    assert.equal(label('github_merge_pull_request', 'done', 'octo/app'), 'Merged PR in octo/app');
+    assert.equal(label('github_download_job_logs', 'failed', 'octo/app'), 'Could not read workflow job logs');
+  });
 });
 
 it('says in one line what goes on, however much it is', () => {

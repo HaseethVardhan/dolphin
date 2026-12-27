@@ -357,6 +357,85 @@ export async function startComposio(address = "asha@gmail.com") {
           content:
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
         };
+      case "GITHUB_GET_THE_AUTHENTICATED_USER":
+        return { login: "octoasha", email: state.address, name: "Asha" };
+      case "GITHUB_FIND_REPOSITORIES":
+        return { total_count: 1, items: [{ id: 1, full_name: "octoasha/dolphin" }] };
+      case "GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER":
+        return { repositories: [{ id: 1, full_name: "octoasha/dolphin", private: true }] };
+      case "GITHUB_GET_A_REPOSITORY":
+        return { id: 1, full_name: `${input.owner}/${input.repo}`, default_branch: "main" };
+      case "GITHUB_GET_A_REPOSITORY_README":
+        return {
+          name: "README.md",
+          encoding: "base64",
+          content: Buffer.from("# Dolphin\nHello GitHub!").toString("base64"),
+        };
+      case "GITHUB_GET_REPOSITORY_CONTENT":
+        return {
+          content: {
+            type: "file",
+            name: String(input.path),
+            path: String(input.path),
+            encoding: "base64",
+            content: Buffer.from("console.log('hi');").toString("base64"),
+          },
+        };
+      case "GITHUB_GET_A_TREE":
+        return { sha: input.tree_sha, tree: [{ path: "README.md", type: "blob" }], truncated: false };
+      case "GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS":
+        return { content: { path: input.path, sha: "abc123" }, commit: { sha: "def456", message: input.message } };
+      case "GITHUB_LIST_COMMITS":
+        return { commits: [{ sha: "def456", commit: { message: "Initial commit" } }] };
+      case "GITHUB_GET_A_COMMIT":
+        return { sha: input.ref, commit: { message: "Initial commit" } };
+      case "GITHUB_CREATE_AN_ISSUE":
+        return { id: 101, number: 42, title: input.title, state: "open" };
+      case "GITHUB_GET_AN_ISSUE":
+        return { id: 101, number: input.issue_number, title: "Bug", state: "open" };
+      case "GITHUB_UPDATE_AN_ISSUE":
+        return { id: 101, number: input.issue_number, title: input.title ?? "Bug", state: input.state ?? "open" };
+      case "GITHUB_CREATE_AN_ISSUE_COMMENT":
+        return { id: 202, body: input.body };
+      case "GITHUB_LIST_PULL_REQUESTS":
+        return { pull_requests: [{ number: 7, title: "Add feature", state: "open" }] };
+      case "GITHUB_GET_A_PULL_REQUEST":
+        return { id: 301, number: input.pull_number, title: "Add feature", state: "open" };
+      case "GITHUB_CREATE_A_PULL_REQUEST":
+        return { id: 302, number: 8, title: input.title ?? "PR", state: "open" };
+      case "GITHUB_CREATE_A_REVIEW_FOR_A_PULL_REQUEST":
+        return { id: 401, state: input.event ?? "PENDING" };
+      case "GITHUB_MERGE_A_PULL_REQUEST":
+        return { merged: true, sha: "merge123", message: "Pull Request successfully merged" };
+      case "GITHUB_CREATE_A_WORKFLOW_DISPATCH_EVENT":
+        return { dispatched: true };
+      case "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_REPOSITORY":
+      case "GITHUB_LIST_WORKFLOW_RUNS_FOR_A_WORKFLOW":
+        return { total_count: 1, workflow_runs: [{ id: 501, name: "CI", status: "completed", conclusion: "success" }] };
+      case "GITHUB_GET_A_WORKFLOW_RUN":
+        return { id: input.run_id, name: "CI", status: "completed", conclusion: "failure" };
+      case "GITHUB_GET_WORKFLOW_RUN_JOB":
+        return { id: input.job_id, name: "test", status: "completed", conclusion: "failure" };
+      case "GITHUB_DOWNLOAD_JOB_LOGS_FOR_A_WORKFLOW_RUN":
+        return { details: `${"x".repeat(20_000)}\nERROR: test failed` };
+      case "GITHUB_CANCEL_WORKFLOW_RUN":
+        return { message: "Cancellation requested" };
+      case "GITHUB_RE_RUN_A_WORKFLOW":
+      case "GITHUB_RE_RUN_FAILED_JOBS_FROM_A_WORKFLOW_RUN":
+      case "GITHUB_RE_RUN_A_JOB_FROM_A_WORKFLOW_RUN":
+        return { message: "Rerun requested" };
+      case "GITHUB_LIST_WORKFLOW_RUN_ARTIFACTS":
+        return { total_count: 1, artifacts: [{ id: 601, name: "build-output", size_in_bytes: 1024 }] };
+      case "GITHUB_DOWNLOAD_AN_ARTIFACT":
+        return {
+          artifact_name: "build-output",
+          size_bytes: 1024,
+          artifact_file: {
+            name: "build-output.zip",
+            mimetype: "application/zip",
+            s3url: `${state.url}/download/build-output.zip`,
+          },
+        };
       default:
         return { id: `sent-${requests.length}`, threadId: "t-sent" };
     }
@@ -444,5 +523,6 @@ export async function startComposio(address = "asha@gmail.com") {
   delete process.env.COMPOSIO_GOOGLEDOCS_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GOOGLESHEETS_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GOOGLE_MAPS_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_GITHUB_AUTH_CONFIG_ID;
   return state;
 }
