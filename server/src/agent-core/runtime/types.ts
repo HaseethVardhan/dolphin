@@ -1,5 +1,6 @@
 import type { LanguageModelUsage, ModelMessage } from "ai";
 
+import type { Budget } from "../providers/costs.ts";
 import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { CallLine } from "../tools/call.ts";
 import type { DocsAccess } from "../tools/docs-access.ts";
@@ -80,6 +81,8 @@ export interface AgentInput {
   isBackground?: boolean;
   /** From then on the web tools tell the model to finish. */
   wrapUpAt?: Date;
+  /** What is left of the day of the user. When it is used up, the reply has to answer with what it has. */
+  budget?: Budget;
   signal?: AbortSignal;
   limits?: Partial<AgentLimits>;
 }

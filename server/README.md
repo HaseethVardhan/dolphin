@@ -375,7 +375,8 @@ reply ── startWork ──> job ──> up to 4 research subtasks, at the sam
 - A reply ends as soon as it has started work. Otherwise Sarvam goes on to do that same work in the chat.
 - Helpers get their brief and nothing else of the chat, and can only read. Links that no tool gave them are taken out of their briefs and reports.
 - The writer gets the chat and the reports as plain text, and no tools. With the reports as a tool result, Sarvam called for more of them and wrote that call into the answer. Links that are in no report are taken out before the user sees them.
-- One user can have 5 jobs at a time and 40 a day, and one server works on 6 subtasks at a time, taking users in turn (`MOST_JOBS`, `MOST_JOBS_A_DAY`, `RUNS_PER_SERVER`).
+- One user can have 5 jobs at a time (`MOST_JOBS`) and `LONGER_WORK_PER_DAY` in a day, and one server works on 6 subtasks at a time, taking users in turn (`RUNS_PER_SERVER`). A job counts once, also when the reply that started it is written again. When the money of the day is gone, helpers report what they have.
+- What is over is deleted after a week. Its answer is a message of the chat by then.
 - `LLM_REQUESTS_PER_MINUTE` is what the plan of the model allows, for each server. Longer work uses 70% of it, so that replies always get through.
 - To check it: `npm run eval:routing` (is the right work handed over), `eval:answers` (are the answers good), `eval:stress` (does every job answer once). `.agents/skills/verify-dolphin` drives all of it in a browser.
 - Prisma Compute puts a server to sleep when no request is open. `waitUntil` keeps it awake while a reply or a subtask is worked on, so the user can close the app. It does nothing on other hosts.

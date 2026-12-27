@@ -17,7 +17,7 @@ await startTestDatabase();
 const { db } = await import("../src/prisma/db.ts");
 const { JobStore } = await import("../src/jobs/job.store.ts");
 const { ChatStore } = await import("../src/chat/chat.store.ts");
-const jobs = new JobStore({ db });
+const jobs = new JobStore({ db }, { mayBegin: async () => {}, take: async (_tx, userId, amounts) => ({ userId, day: "", amounts }) });
 const chat = new ChatStore({ db });
 
 const PARTS = ["a", "b", "c"].map((title) => ({ title, brief: title }));

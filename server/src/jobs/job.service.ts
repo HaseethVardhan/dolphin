@@ -26,11 +26,13 @@ import {
   saveEnd,
 } from "../chat/run-lease.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
+import { UsageService } from "../usage/usage.service.ts";
 import { describeWork } from "./describe-work.ts";
 import { type JobRow, JobStore, type SubtaskRow } from "./job.store.ts";
 import { briefing, reportOf, toWriterInput, WRAP_UP_AFTER_MS } from "./reports.ts";
 
 const LOOK_EVERY_MS = 5_000;
+const TIDY_EVERY_MS = 6 * 60 * 60_000;
 /** The model provider limits how much we may ask, and the user's own replies need some of that. */
 const RUNS_PER_SERVER = 6;
 /** One that does not finish when it is told to is ended. */
@@ -52,6 +54,7 @@ export class JobService implements OnApplicationBootstrap, BeforeApplicationShut
   private readonly logger = new Logger(JobService.name);
   private readonly runs = new Map<string, SubtaskRun>();
   private timer: NodeJS.Timeout | undefined;
+  private tidyTimer: NodeJS.Timeout | undefined;
   private looking: Promise<void> | null = null;
   private shouldLookAgain = false;
   private isStopping = false;
@@ -60,17 +63,25 @@ export class JobService implements OnApplicationBootstrap, BeforeApplicationShut
     @Inject(JobStore) private readonly store: JobStore,
     @Inject(ChatStore) private readonly chat: ChatStore,
     @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(UsageService) private readonly usage: UsageService,
   ) {}
 
   onApplicationBootstrap(): void {
     void this.look();
     this.timer = setInterval(() => void this.look(), LOOK_EVERY_MS);
     this.timer.unref();
+    this.tidyTimer = setInterval(() => void this.tidy(), TIDY_EVERY_MS);
+    this.tidyTimer.unref();
+  }
+
+  private async tidy(): Promise<void> {
+    await this.store.deleteOld().catch((error) => this.logger.warn(`Could not take away old jobs: ${String(error)}`));
   }
 
   async beforeApplicationShutdown(): Promise<void> {
     this.isStopping = true;
     clearInterval(this.timer);
+    clearInterval(this.tidyTimer);
     await this.looking;
     for (const { controller } of this.runs.values()) controller.abort();
     await Promise.all([...this.runs.values()].map(({ done }) => done));
@@ -198,6 +209,7 @@ export class JobService implements OnApplicationBootstrap, BeforeApplicationShut
           ...input,
           userId: job.userId,
           isBackground: true,
+          budget: await this.usage.budgetFor(job.userId),
           signal: AbortSignal.any([run.controller.signal, timeout]),
         });
         for await (const event of events) {
