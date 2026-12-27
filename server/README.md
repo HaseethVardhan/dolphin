@@ -57,6 +57,7 @@ What the runtime does about trouble:
 - `runtime/` runs the model and streams events.
 - `providers/` turns the `LLM_*` settings into a model, and talks to Exa.
 - A run can also end with `waiting`: the last step has a call that the user has to approve (`needsApproval`). Add a result with `withOutputs` before you go on.
+- **Everybody shares the limit of the provider**, `LLM_REQUESTS_PER_MINUTE`. `providers/pace.ts` lets requests through in this order: calls, replies, what nobody looks at, and among those first the user who has asked least. Replies leave a tenth of the minute for calls, and the background leaves 30%. Who has waited 30 seconds (the background: 45) goes before those who have just come. A reply waits 2 minutes at most, the background 5, a call 4 seconds, and then hears that the model is busy. Whoever else asks the model does it with `takeTurn({ priority, userId }, signal)` too.
 - `tools/` holds one file per tool. Register each one in `tools/index.ts`, with what the app may say a call is about: only that, the tool's name and whether it worked leave the server. A tool can run twice if its step is interrupted, so one that changes something must allow for that.
 
 ### Web search
@@ -347,7 +348,7 @@ reply ── startWork ──> job ──> up to 4 research subtasks, at the sam
 - Helpers get their brief and nothing else of the chat, and can only read. Links that no tool gave them are taken out of their briefs and reports.
 - The writer gets the chat and the reports as plain text, and no tools. With the reports as a tool result, Sarvam called for more of them and wrote that call into the answer. Links that are in no report are taken out before the user sees them.
 - One user can have 5 jobs at a time and 40 a day, and one server works on 6 subtasks at a time, taking users in turn (`MOST_JOBS`, `MOST_JOBS_A_DAY`, `RUNS_PER_SERVER`).
-- `LLM_REQUESTS_PER_MINUTE` is what the plan of the model allows, for each server. Longer work uses 70% of it, so that replies always get through.
+- `LLM_REQUESTS_PER_MINUTE` is what the plan of the model allows, for each server. Longer work uses 70% of it, so that replies get through.
 - To check it: `npm run eval:routing` (is the right work handed over), `eval:answers` (are the answers good), `eval:stress` (does every job answer once). `.agents/skills/verify-dolphin` drives all of it in a browser.
 - Prisma Compute puts a server to sleep when no request is open. `waitUntil` keeps it awake while a reply or a subtask is worked on, so the user can close the app. It does nothing on other hosts.
 - The app asks `GET /chat/work` every 3 seconds while something is under way. When `latestId` is a message it does not have, it loads the chat.

@@ -48,7 +48,7 @@ export async function runBackgroundJson<T>(
   const model = createBackgroundModel();
   const { signal = new AbortController().signal } = options;
   // Replies go first when the model is busy.
-  await takeTurn(true, signal);
+  await takeTurn({ priority: "background" }, signal);
   const abortSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs ?? 60_000)]);
   const result = await generateText({
     model,
@@ -70,7 +70,7 @@ export async function runBackgroundText(
   const model = createBackgroundModel();
   const { signal = new AbortController().signal } = options;
   // Replies go first when the model is busy.
-  await takeTurn(true, signal);
+  await takeTurn({ priority: "background" }, signal);
   const abortSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs ?? 60_000)]);
   const result = await generateText({
     model,

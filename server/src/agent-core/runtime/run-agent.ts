@@ -109,7 +109,7 @@ export async function* runAgent({
           canCompact = false;
           history = await compact();
         }
-        await takeTurn(input.isBackground ?? false, runSignal);
+        await takeTurn({ priority: input.role === "caller" ? "call" : input.isBackground ? "background" : "reply", userId: input.userId }, runSignal);
         const events = streamStep({
           ...input,
           mustAnswer: isStuck(progress.steps),
