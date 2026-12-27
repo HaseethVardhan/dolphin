@@ -1,7 +1,7 @@
-import { type RefObject, useEffect, useEffectEvent, useRef } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 import { useUniwind } from 'uniwind';
 
-import { floatLineOf, type Pointer, ROUND, Sea, STILL_AT, STILL_BESIDE_FLOAT_AT } from '@/components/landing/sea';
+import { floatLineOf, type Pointer, Sea, STILL_AT, STILL_BESIDE_FLOAT_AT } from '@/components/landing/sea';
 
 /** A longer gap means that the page was hidden, and the sea goes on from where it was. */
 const LONGEST_STEP = 0.05;
@@ -16,17 +16,13 @@ interface TaskSeaProps {
   wordsRef: RefObject<HTMLElement | null>;
   /** Something that lies in the water. The sea hides its lower end, and moves what is in it. */
   floatRef?: RefObject<HTMLElement | null>;
-  /** Dolphin starts its leaps again. */
-  onRound?: () => void;
 }
 
 /** The sea of tasks behind the first words of the page. It fills the element around it. */
-export function TaskSea({ wordsRef, floatRef, onRound }: TaskSeaProps) {
+export function TaskSea({ wordsRef, floatRef }: TaskSeaProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const timeRef = useRef(0);
   const { theme } = useUniwind();
-
-  const startRound = useEffectEvent(() => onRound?.());
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -65,10 +61,8 @@ export function TaskSea({ wordsRef, floatRef, onRound }: TaskSeaProps) {
     }
     function move(now: number) {
       request = requestAnimationFrame(move);
-      const round = Math.floor(timeRef.current / ROUND);
       // The first frame can be from just before the start.
       timeRef.current += Math.max(0, Math.min((now - last) / 1000, LONGEST_STEP));
-      if (Math.floor(timeRef.current / ROUND) > round) startRound();
       last = now;
       pointer.strength += ((isPointed ? 1 : 0) - pointer.strength) * 0.06;
       show();

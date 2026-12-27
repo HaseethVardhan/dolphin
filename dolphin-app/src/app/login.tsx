@@ -10,6 +10,7 @@ import { Button, TextLink } from '@/components/ui/button';
 import { Divider } from '@/components/ui/divider';
 import { Field } from '@/components/ui/field';
 import { Text } from '@/components/ui/text';
+import { AgreementNote } from '@/components/welcome/agreement-note';
 import type { AuthActionResult } from '@/lib/auth-errors';
 import {
   type FieldErrors,
@@ -256,6 +257,7 @@ export default function LoginScreen() {
         disabled={isDisabled}
         onPress={handleSubmit}
       />
+      {mode === 'signUp' ? <AgreementNote /> : null}
     </AuthScreen>
   );
 }

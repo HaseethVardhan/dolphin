@@ -74,7 +74,7 @@ export function EmptyState({ userId, isRoomy, top, dock, onPick }: EmptyStatePro
       contentContainerStyle={{ paddingTop: top + 16 }}
       keyboardShouldPersistTaps="handled">
       <Appear>
-        <Text accessibilityRole="header" variant={titleVariant}>
+        <Text level={1} variant={titleVariant}>
           {title}
         </Text>
         <Text variant={titleVariant} tone="muted">

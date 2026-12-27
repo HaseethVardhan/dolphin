@@ -77,7 +77,7 @@ const LEAPS = [
 /** Beside something that floats there is one, in the open water, and it is over before the work comes out. */
 const LEAPS_BESIDE_FLOAT = [{ from: 1.5, to: 2.75, height: 0.8, start: 0.12, end: 0.88 }];
 /** After this many seconds Dolphin starts its leaps again. */
-export const ROUND = 12.5;
+const ROUND = 12.5;
 /** The sky moves less often than the sea, as slow things do, and costs less that way. */
 const SKY_EVERY = 1 / 20;
 /** In the middle of the highest leap. Shown to everyone who wants less motion. */

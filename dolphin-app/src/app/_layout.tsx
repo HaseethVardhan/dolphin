@@ -18,6 +18,7 @@ import { KeyboardProvider } from '@/components/keyboard/keyboard';
 import { Waiting } from '@/components/ui/waiting';
 import { useAppFonts } from '@/lib/fonts';
 import { applyTheme } from '@/lib/preferences';
+import { isPublicPage } from '@/lib/public-pages';
 import { keepWantedScreen, takeWantedScreen } from '@/lib/wanted-screen';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 
@@ -40,7 +41,7 @@ function AuthGate() {
   const isIn = isSignedIn && !needsNewPassword;
   const router = useRouter();
   const pathname = usePathname();
-  const isLandingPage = pathname === '/' && Platform.OS === 'web';
+  const isPublic = isPublicPage(pathname);
 
   const lookWhoIsHere = useEffectEvent(() => {
     if (!isLoading && !isSignedIn) keepWantedScreen();
@@ -57,8 +58,8 @@ function AuthGate() {
     if (isIn) goWhereTheyWanted();
   }, [isIn]);
 
-  // The landing page is for everyone, so it never waits for the session.
-  if (isLoading && !isLandingPage) {
+  // These are for everyone, so they never wait for the session.
+  if (isLoading && !isPublic) {
     return (
       <View className="flex-1 items-center justify-center bg-background">
         <Waiting label="Loading" />

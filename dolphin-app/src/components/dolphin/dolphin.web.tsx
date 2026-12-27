@@ -13,6 +13,7 @@ const LONGEST_STEP_MS = 50;
 export function Dolphin({ width, dot, mood, tricks }: DolphinProps) {
   const { columns, rows } = gridOf(dot);
   const still = useMemo(() => drawDolphin(REST, [], dot), [dot]);
+  const svgRef = useRef<SVGSVGElement>(null);
   const pathsRef = useRef<(SVGPathElement | null)[]>([]);
   const swimmerRef = useRef(createSwimmer());
   const moodRef = useRef(mood);
@@ -33,8 +34,9 @@ export function Dolphin({ width, dot, mood, tricks }: DolphinProps) {
       dots.forEach((dots, index) => pathsRef.current[index]?.setAttribute('d', dots));
     if (isStill) return show(still);
 
-    let last = performance.now();
-    let request = requestAnimationFrame(function move(now) {
+    let last = 0;
+    let request = 0;
+    function move(now: number) {
       request = requestAnimationFrame(move);
       // A little early is fine: waiting for the next frame would make the pace uneven.
       if (now - last < FRAME_MS - 4) return;
@@ -42,12 +44,24 @@ export function Dolphin({ width, dot, mood, tricks }: DolphinProps) {
       const seconds = Math.min(now - last, LONGEST_STEP_MS) / 1000;
       last = now;
       show(drawDolphin(swim(swimmer, seconds, moodRef.current), swimmer.drops, dot));
+    }
+    // Not while nobody can see it, such as behind another screen.
+    const sight = new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(request);
+      if (!entry.isIntersecting) return;
+      last = performance.now();
+      request = requestAnimationFrame(move);
     });
-    return () => cancelAnimationFrame(request);
+    if (svgRef.current) sight.observe(svgRef.current);
+    return () => {
+      sight.disconnect();
+      cancelAnimationFrame(request);
+    };
   }, [dot, isStill, still]);
 
   return (
     <svg
+      ref={svgRef}
       aria-hidden="true"
       className="text-foreground"
       fill="none"

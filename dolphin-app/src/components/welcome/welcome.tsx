@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Appear } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
+import { AgreementNote } from '@/components/welcome/agreement-note';
 import { StepDashes } from '@/components/welcome/step-dashes';
 import { askForAccess, IS_ASKED_AT_WELCOME } from '@/lib/notifications/device';
 import { setPreference } from '@/lib/preferences';
@@ -42,7 +43,7 @@ const WORDS: Record<Step, { title: string; detail: string }> = {
 };
 
 /** The first minute: who Dolphin is, and the few things that are nicer to settle before the first task. */
-export function Welcome({ user }: { user: User }) {
+export function Welcome({ user, onAgree }: { user: User; onAgree: () => void }) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const pathname = usePathname();
@@ -182,9 +183,13 @@ export function Welcome({ user }: { user: User }) {
                 title={step === 'hello' ? 'Get started' : 'Continue'}
                 variant="primary"
                 size="field"
-                onPress={() => goTo(index + 1)}
+                onPress={() => {
+                  if (step === 'hello') onAgree();
+                  goTo(index + 1);
+                }}
               />
             )}
+            {step === 'hello' ? <AgreementNote className="pt-2 text-center web:text-balance" /> : null}
             {step === 'name' || step === 'alerts' ? (
               <Button
                 title={step === 'name' ? 'Skip' : 'Not now'}

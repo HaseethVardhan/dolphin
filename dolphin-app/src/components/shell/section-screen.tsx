@@ -29,7 +29,7 @@ export function SectionScreen({ title, intro, children }: SectionScreenProps) {
         }}
         keyboardShouldPersistTaps="handled">
         <View className="gap-1">
-          <Text accessibilityRole="header" variant="display">
+          <Text level={1} variant="display">
             {title}
           </Text>
           <Text tone="soft">{intro}</Text>

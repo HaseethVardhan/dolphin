@@ -48,12 +48,13 @@ export function FinishedWork() {
       className="mx-auto grid w-full max-w-6xl grid-cols-1 scroll-mt-16 gap-x-20 px-5 pb-24 pt-20 sm:pt-28 lg:pt-44 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:pb-32">
       <div className="lg:order-last">
         <SectionHeading lines={['This is what', 'comes back.']}>
-          Four tasks across your apps and languages. Ask once, and the work comes back finished.
+          Four real tasks, given to Dolphin on 26 December 2026. The replies are its own, cut shorter to
+          fit.
         </SectionHeading>
         <div
           ref={tabsRef}
           role="tablist"
-          aria-label="Example tasks"
+          aria-label="Finished tasks"
           aria-orientation="vertical"
           onKeyDown={handleKeyDown}
           className="mt-10 border-t border-border lg:mt-14">
@@ -81,14 +82,13 @@ export function FinishedWork() {
           ))}
         </div>
         <p className="mt-4 text-[14px]/[22px] text-soft-foreground">
-          Just a few examples — plus Marathi, Tamil, Gujarati, Kannada, Malayalam, Punjabi and Odia
-          across{' '}
+          Ask in any of{' '}
           <a
             href="#words"
             className="underline decoration-border-strong underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
             ten Indian languages and English
           </a>
-          .
+          , or mix them.
         </p>
       </div>
       <div ref={stageRef} className="relative isolate mt-20 sm:mt-28 lg:mt-1.5">
