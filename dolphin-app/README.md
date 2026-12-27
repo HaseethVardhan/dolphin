@@ -20,7 +20,7 @@ Application screens and navigation are in `src/app`.
 | `/tasks` | Reminders and scheduled tasks | Same |
 | `/memory` | What Dolphin remembers, to read and delete | Same |
 | `/connections` | Gmail, Calendar, Drive, Docs, Sheets, GitHub and LinkedIn, to connect and disconnect, and what is always approved | Same |
-| `/settings` | Account, notifications, voice, light or dark, shortcuts, whether Dolphin moves, and deleting everything | Same |
+| `/settings` | Account, notifications, what is used of the day, voice, light or dark, shortcuts, whether Dolphin moves, and deleting everything | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the

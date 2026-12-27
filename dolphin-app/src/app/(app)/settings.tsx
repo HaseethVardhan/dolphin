@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Text } from '@/components/ui/text';
 import { Toggle } from '@/components/ui/toggle';
+import { UsageCard } from '@/components/usage-card';
 import type { Message } from '@/lib/message';
 import { type Preferences, setPreference, usePreference } from '@/lib/preferences';
 import { useAuth } from '@/providers/auth-provider';
@@ -38,6 +39,7 @@ export default function SettingsScreen() {
     <SectionScreen title="Settings" intro="Your account, and how Dolphin sounds and looks on this device.">
       <Account />
       {user ? <NotificationsCard userId={user.id} /> : null}
+      {user ? <UsageCard userId={user.id} /> : null}
       <Card>
         <View>
           <Text variant="title">Voice on calls</Text>
