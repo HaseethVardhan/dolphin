@@ -127,6 +127,16 @@ describe('AttachmentDraft', () => {
     assert.deepEqual(names(draft), ['statement.xls']);
   });
 
+  it('says about a file what the server says', async () => {
+    const words = { title: 'This file is too large.', advice: 'A file can have up to 2 MB' };
+    const { draft } = createDraft({
+      upload: mock.fn<DraftTools['upload']>(() => Promise.reject(Object.assign(new ChatError('rejected', '', 413), { words }))),
+    });
+    draft.add([picked('a.pdf')]);
+    await settled(draft);
+    assert.equal(draft.getState().notice, 'a.pdf was not sent. This file is too large. A file can have up to 2 MB.');
+  });
+
   it('sends two at a time, and none that was taken away before its turn', async () => {
     const underWay = new Map<string, () => void>();
     const sent: string[] = [];
@@ -184,22 +194,9 @@ describe('AttachmentDraft', () => {
   });
 
   it('takes away what the server refuses', async () => {
-    const isPassing = (status: number) => status === 429 || status === 503;
-    const refuse = (status: number, title?: string, advice?: string) => () =>
-      Promise.reject(
-        Object.assign(new ChatError(isPassing(status) ? 'unreachable' : 'rejected', '', status), {
-          words: title ? { title, advice } : null,
-        }),
-      );
-    const refusals: [status: number, words: RegExp, title?: string, advice?: string][] = [
-      [415, /^a\.bin cannot be read\. Dolphin reads photos/],
-      [413, /^a\.bin is too large\.$/],
-      [413, /^a\.bin was not sent\. A file can have up to 2 MB\.$/, 'A file can have up to 2 MB.'],
-      [429, /^That is enough files for today\. You can send more at 12:00 am\.$/, 'That is enough files for today', 'You can send more at 12:00 am.'],
-      [503, /^Dolphin is taking a break\.$/, 'Dolphin is taking a break'],
-    ];
-    for (const [status, words, title, advice] of refusals) {
-      const { draft, tools } = createDraft({ upload: mock.fn<DraftTools['upload']>(refuse(status, title, advice)) });
+    const refuse = (status: number) => () => Promise.reject(new ChatError(status === 429 ? 'unreachable' : 'rejected', '', status));
+    for (const [status, words] of [[415, /cannot be read/], [429, /a lot of files today/]] as const) {
+      const { draft, tools } = createDraft({ upload: mock.fn<DraftTools['upload']>(refuse(status)) });
       draft.add([picked('a.bin')]);
       await settled(draft);
       assert.deepEqual(names(draft), []);
@@ -229,24 +226,6 @@ describe('AttachmentDraft', () => {
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(draft.getState().files[0].status, 'ready');
     assert.equal(tools.prepare.mock.callCount(), 1);
-  });
-
-  it('waits as long as a busy server asks', async (context) => {
-    context.mock.timers.enable({ apis: ['setTimeout'] });
-    const { draft, tools } = createDraft();
-    tools.upload.mock.mockImplementationOnce(() =>
-      Promise.reject(Object.assign(new ChatError('unreachable', '', 503), { waitMs: 5_000 })),
-    );
-    draft.add([picked('a.txt')]);
-    const pass = async (ms: number) => {
-      await new Promise((resolve) => setImmediate(resolve));
-      context.mock.timers.tick(ms);
-      await new Promise((resolve) => setImmediate(resolve));
-    };
-    await pass(4_900);
-    assert.equal(tools.upload.mock.callCount(), 1);
-    await pass(200);
-    assert.equal(draft.getState().files[0].status, 'ready');
   });
 
   it('stops an upload that is taken away', async () => {

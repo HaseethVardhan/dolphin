@@ -1,12 +1,12 @@
 import {
-  adviceFor,
+  adviceAbout,
   adviceForOldOffice,
   guessKind,
   isOldOffice,
   MOST_BYTES,
   MOST_FILES,
 } from '@/lib/attachments/file-kind';
-import { type ChatError, toChatError } from '@/lib/chat/errors';
+import { ChatError, toChatError } from '@/lib/chat/errors';
 import { wait } from '@/lib/chat/follow';
 import type { Attachment, FileKind } from '@/lib/chat/types';
 import type { Message } from '@/lib/message';
@@ -79,7 +79,7 @@ export class AttachmentDraft {
   private state: DraftState = { files: [], notice: null };
   private readonly entries = new Map<string, Entry>();
   /** Those whose turn it is not yet, in their order. */
-  private waiting: string[] = [];
+  private readonly waiting: (() => void)[] = [];
   private underWay = 0;
   private readonly listeners = new Set<() => void>();
   private readonly tools: DraftTools;
@@ -124,8 +124,7 @@ export class AttachmentDraft {
     }
     // One of several problems is enough to know what to do.
     this.set({ files: [...this.state.files, ...files], notice: problems[0] ?? null });
-    this.waiting.push(...files.map(({ id }) => id));
-    this.sendNext();
+    for (const { id } of files) void this.send(id);
   };
 
   /** Says why something did not get as far as being a file here. Null when it no longer matters. */
@@ -136,8 +135,7 @@ export class AttachmentDraft {
   retry = (id: string): void => {
     if (this.state.files.find((file) => file.id === id)?.status !== 'failed') return;
     this.update(id, { status: 'uploading' });
-    this.waiting.push(id);
-    this.sendNext();
+    void this.send(id);
   };
 
   remove = (id: string): void => {
@@ -162,20 +160,8 @@ export class AttachmentDraft {
     }));
   };
 
-  private sendNext(): void {
-    while (this.underWay < AT_ONCE) {
-      const id = this.waiting.shift();
-      if (id === undefined) return;
-      this.underWay += 1;
-      void this.send(id).finally(() => {
-        this.underWay -= 1;
-        this.sendNext();
-      });
-    }
-  }
-
-  /** Goes on where it stopped, so a photo is made smaller only once. Does nothing for one that was taken away. */
-  private async send(id: string): Promise<void> {
+  /** Goes on where it stopped, so a photo is made smaller only once. */
+  private async bring(id: string): Promise<void> {
     const entry = this.entries.get(id);
     const kind = this.state.files.find((file) => file.id === id)?.kind;
     if (!entry || !kind) return;
@@ -210,10 +196,10 @@ export class AttachmentDraft {
       } catch (error) {
         if (signal.aborted) return;
         const chatError = toChatError(error);
-        const refusal = refusalOf(chatError, picked);
+        const refusal = refusalOf(chatError, picked.name);
         if (refusal) return this.drop(id, refusal);
         if (chatError.kind === 'unreachable' && attempt < TRIES) {
-          await wait(Math.max(FIRST_WAIT_MS * 2 ** (attempt - 1), askedToWaitMs(chatError)), signal);
+          await wait(FIRST_WAIT_MS * 2 ** (attempt - 1), signal);
           if (signal.aborted) return;
           continue;
         }
@@ -222,6 +208,18 @@ export class AttachmentDraft {
       const { kind, size } = uploaded;
       if (!signal.aborted) this.update(id, { kind, size, status: 'ready' });
       return;
+    }
+  }
+
+  /** Brings a file to the server once it is its turn. */
+  private async send(id: string): Promise<void> {
+    while (this.underWay >= AT_ONCE) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    this.underWay += 1;
+    try {
+      await this.bring(id);
+    } finally {
+      this.underWay -= 1;
+      this.waiting.shift()?.();
     }
   }
 
@@ -255,21 +253,15 @@ function problemOf({ name, type, size }: PickedFile, kind: FileKind | null): str
   return null;
 }
 
-/** What the server does not take, however often it is asked. */
-function refusalOf(error: ChatError, { name, type }: PickedFile): string | null {
+/** What the server will never take, however often it is asked. */
+function refusalOf(error: ChatError, name: string): string | null {
+  const { status } = error;
   const words = wordsOf(error);
-  switch (error.status) {
-    case 415:
-      return words ? `${shortName(name)} was not sent. ${words}` : cannotRead(name, type);
-    case 413:
-      return words ? `${shortName(name)} was not sent. ${words}` : `${shortName(name)} is too large.`;
-    // The day is used up, or Dolphin rests. Without words the server is only busy, and worth another try.
-    case 429:
-    case 503:
-      return words;
-    default:
-      return null;
-  }
+  if (words && (status === 413 || status === 415)) return `${shortName(name)} was not sent. ${words}`;
+  if (status === 415) return cannotRead(name);
+  if (status === 413) return `${shortName(name)} is too large.`;
+  if (status === 429) return 'You have sent a lot of files today. Try again tomorrow.';
+  return null;
 }
 
 /** What the server has written for the user, in one line. */
@@ -279,12 +271,8 @@ function wordsOf(error: ChatError & { words?: Message | null }): string | null {
   return [title, advice].flatMap((part) => (part ? [/[.!?]$/.test(part) ? part : `${part}.`] : [])).join(' ');
 }
 
-function askedToWaitMs({ waitMs = 0 }: ChatError & { waitMs?: number }): number {
-  return waitMs;
-}
-
-function cannotRead(name: string, type: string): string {
-  return `${shortName(name)} cannot be read. ${adviceFor(name, type)}`;
+function cannotRead(name: string, type = ''): string {
+  return `${shortName(name)} cannot be read. ${adviceAbout(name, type)}`;
 }
 
 /** Keeps the end, which says what kind of file it is. */

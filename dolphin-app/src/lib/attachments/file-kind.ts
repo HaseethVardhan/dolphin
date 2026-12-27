@@ -38,7 +38,7 @@ export function guessKind(name: string, type: string): FileKind | null {
 }
 
 /** What to do about a file that cannot be read. */
-export function adviceFor(name: string, type: string): string {
+export function adviceAbout(name: string, type: string): string {
   if (/^(?:video|audio)\//.test(type) || SOUND_OR_VIDEO.test(name)) return 'Dolphin cannot listen to or watch files yet.';
   if (FROM_APPLE.test(name)) return 'Export it as a PDF, then try again.';
   return WHAT_CAN_BE_READ;
