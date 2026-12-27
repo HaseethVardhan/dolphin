@@ -149,7 +149,7 @@ describe("GitHub tools in chat", () => {
 
     await say("List my GitHub repos");
     assert.doesNotMatch(asked[0], /"github_list_repositories"/);
-    assert.match(asked[0], /connect GitHub under Connections/);
+    assert.match(asked[0], /Not connected: [^.]*GitHub/);
 
     await connect();
     await say("List my GitHub repos");

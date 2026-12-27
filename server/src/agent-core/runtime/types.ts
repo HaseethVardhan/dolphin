@@ -1,5 +1,6 @@
 import type { LanguageModelUsage, ModelMessage } from "ai";
 
+import type { Budget } from "../providers/costs.ts";
 import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { CallLine } from "../tools/call.ts";
 import type { DocsAccess } from "../tools/docs-access.ts";
@@ -78,21 +79,26 @@ export interface AgentInput {
   compact?: () => Promise<ModelMessage[]>;
   /** Nobody is looking at this one, so it lets the replies go first when the model is busy. */
   isBackground?: boolean;
-  /** From then on the web tools tell the model to finish. */
+  /** From then on it has to answer with what it has. Without it, that is a few minutes after the start. */
   wrapUpAt?: Date;
+  /** What is left of the day of the user. When it is used up, the reply has to answer with what it has. */
+  budget?: Budget;
   signal?: AbortSignal;
   limits?: Partial<AgentLimits>;
 }
 
-/** None of these limit how long a reply may be or how long it may take. Only a model that is stuck is stopped. */
 export interface AgentLimits {
   /** Tries for one step before the run fails. */
   attempts: number;
   /** The first wait between tries. Each later wait is twice as long. */
   retryDelayMs: number;
+  /** How long at least it is tried again when the provider gets too much. That passes by itself within a minute. */
+  busyMs: number;
   /** Silence from the model, before or during its answer, that counts as a lost connection. */
   modelSilenceMs: number;
   toolMs: number;
+  /** After this a reply may use no more tools, and has to answer. */
+  finishAfterMs: number;
 }
 
 /**
@@ -123,7 +129,13 @@ export type AgentEvent =
   /** It is not carried out, because the user has to agree first. */
   | { type: "tool-held"; callId: string }
   /** A step is finished. Its messages replace the unfinished text and tool calls. */
-  | { type: "step"; messages: ModelMessage[]; usage: LanguageModelUsage }
+  | {
+      type: "step";
+      messages: ModelMessage[];
+      usage: LanguageModelUsage;
+      /** How much was sent, by the count that decides whether it is too much: with the instructions and the tools. */
+      sentTokens?: number;
+    }
   | { type: "retrying"; attempt: number; delayMs: number; failure: Failure }
   | { type: "finished" }
   /** Some calls of the last step have no result: the user has to agree to them. */

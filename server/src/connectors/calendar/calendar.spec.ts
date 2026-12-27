@@ -132,7 +132,7 @@ describe("Google Calendar tools in the chat", () => {
   it("offers no calendar tools until connected, then offers all 19 custom tools", async () => {
     await say("What is on my calendar today?");
     assert.doesNotMatch(asked[0], /"list_events"/);
-    assert.match(asked[0], /connect Google Calendar under Connections/);
+    assert.match(asked[0], /Not connected: [^.]*Google Calendar/);
 
     await connect();
     await say("What is on my calendar today?");

@@ -6,7 +6,7 @@ export type { SpeakingStyle } from "./runtime/instructions.ts";
 export { advance } from "./runtime/progress.ts";
 export { runAgent } from "./runtime/run-agent.ts";
 export { CHANGING_ON_A_CALL, isHidden, LOOKING_ON_A_CALL, NAMES_ON_A_CALL, subjectOf, visibleTextOf } from "./tools/index.ts";
-export { withoutUnknownLinks } from "./tools/read-web-pages.ts";
+export { withoutUnknownLinks } from "./tools/known-addresses.ts";
 export { type CallLine, WAITING_FOR_APPROVAL } from "./tools/call.ts";
 export {
   carryOut,

@@ -35,7 +35,7 @@ for await (const event of runAgent({ history, progress, signal })) {
 }
 ```
 
-The model runs until it is done, with no limit on output or time. Only one that goes in circles is stopped. Every run ends with one `finished`, `waiting`, `cancelled` or `failed` event. Aborting `signal` or leaving the loop stops the model request.
+The model runs until it is done, within limits that no useful reply reaches (see the table). At a limit it loses its tools and is told to answer with what it has, so the user always gets an answer. Every run ends with one `finished`, `waiting`, `cancelled` or `failed` event. Aborting `signal` or leaving the loop stops the model request.
 
 A run can go on from where another one ended. Pass every event to `advance(progress, event)`, keep what it returns, and give it to the next run as `progress`. A cut-off text loses its last word first (`rewind`), because nobody can tell a whole word from half of one.
 
@@ -43,21 +43,28 @@ What the runtime does about trouble:
 
 | Trouble | What happens |
 | --- | --- |
-| The provider is overloaded, limits us, or drops the connection | Up to 5 tries for each step, waiting longer each time or as long as the provider asks. Finished steps and text are kept. |
+| The provider is overloaded or drops the connection | Up to 5 tries for each step, waiting longer each time or as long as the provider asks. Finished steps and text are kept. |
+| The provider gets too many requests | It is tried again for at least a minute, and all others wait too (`noteBusy`). On a call it fails after 3 tries, and Dolphin says so. |
 | The model is silent for 90 seconds | Counts as a dropped connection. |
-| The model asks for the same thing three times in a row, or uses tools in 60 steps | It has to answer with what it has. |
-| The model writes a tool call into its text | It is taken out. |
+| The model asks for the same thing three times in a row, or uses tools in 40 steps (a helper: 15) | It has to answer with what it has. |
+| A reply has worked for 5 minutes, or the money of the user's day is used up (`budget`) | The same. |
+| The model asks for more than 8 things in one step | It gets 8, and is told to ask for the others in the next step. |
+| The model writes a tool call into its text | It is taken out, but not out of code. |
 | All of a tool call ends up in the name of the tool, which Sarvam does without thinking | `repair.ts` takes it apart, and it is carried out. |
-| The provider cuts a long answer short | The model is asked to go on. |
+| An answer has more than 4,096 tokens, with its thinking | The model is asked to go on, 3 times at most. One that only says the same again is stopped, and that is shown once. |
+| A tool call is longer than that | The model is told, and does it in smaller parts. |
 | The chat and what the tools found are too much for the model | The caller's `compact` gives a shorter chat, once. Without it, or when that is not enough, earlier results are shortened first, then the oldest messages left out, then the latest results shortened. The summary and the question always stay. |
 | The provider says it was too much all the same | The same, and then it is sent again with half, up to three times. Tokens are only estimated. |
-| A tool fails or takes over 60 seconds | The model is told, and can try something else. |
-| The setup is wrong or the provider refuses | The run fails at once. |
+| A tool fails or takes over 60 seconds | The model is told, and can try something else. Nobody waits for the tool any more (`guard.ts`). |
+| The reply is paused or the server stops while a tool changes something | The step is kept, and says that it is not known whether it was done. So the next run does not do it again by itself. |
+| The setup is wrong or the provider refuses | The run fails at once. Without credit or with a wrong key, the log says `NOBODY GETS AN ANSWER`, every 10 minutes. |
 
 - `runtime/` runs the model and streams events.
 - `providers/` turns the `LLM_*` settings into a model, and talks to Exa.
 - A run can also end with `waiting`: the last step has a call that the user has to approve (`needsApproval`). Add a result with `withOutputs` before you go on.
 - **Everybody shares the limit of the provider**, `LLM_REQUESTS_PER_MINUTE`. `providers/pace.ts` lets requests through in this order: calls, replies, what nobody looks at, and among those first the user who has asked least. Replies leave a tenth of the minute for calls, and the background leaves 30%. Who has waited 30 seconds (the background: 45) goes before those who have just come. A reply waits 2 minutes at most, the background 5, a call 4 seconds, and then hears that the model is busy. Whoever else asks the model does it with `takeTurn({ priority, userId }, signal)` too.
+- **What it costs** goes to `charge` in `providers/costs.ts`: after each answer of the model, and also for one that was stopped, and after each answer of Exa.
+- **With more than 50 tools of apps, Dolphin sees only the usual ones** (`USUAL_APP_TOOLS`), and finds the others with `findAppTool`. All 199 took 65,000 tokens, half of what the model can read, in every request. Now it is about 15,000. What it has found or used stays there for the rest of the chat. One that it calls by its name without having seen it works too. `MOST_APP_TOOLS` in `tools/find-app-tool.ts` is the switch, and `npm run eval:tools` checks it.
 - `tools/` holds one file per tool. Register each one in `tools/index.ts`, with what the app may say a call is about: only that, the tool's name and whether it worked leave the server. A tool can run twice if its step is interrupted, so one that changes something must allow for that.
 
 ### Web search
@@ -69,9 +76,9 @@ Dolphin searches and reads the web with [Exa](https://exa.ai/docs/llms.txt). Set
 | `searchWeb` | Finds 10 pages, with the parts of each that answer the question | $0.007 a search |
 | `readWebPages` | Reads up to 5 pages or PDFs, live when the answer is a value that changes | $0.001 a page |
 
-- A helper can use the web 8 times, and a reply 3 times: what takes more is longer work. The model reads up to about 17,000 characters each time, and its window has room for 128,000 tokens.
+- A helper can use the web 8 times, and a reply 3 times: what takes more is longer work. All of it counts towards the day of the user. The model reads up to about 17,000 characters each time, and its window has room for 128,000 tokens.
 - Results favour India, because we do not know where the user is (`COUNTRY` in `search-web.ts`).
-- `readWebPages` only opens addresses that the user, a tool or an earlier reply gave. Otherwise a web page could tell the model to put the user's words into an address, and so send them to a stranger.
+- `readWebPages` only opens addresses that the user, the web tools or an earlier reply gave (`known-addresses.ts`). Otherwise a web page could tell the model to put the user's words into an address, and so send them to a stranger. So what the model has written itself never counts, also when a tool or an app gives it back, and once it has read something, links that nobody gave are taken out of its replies. Of the addresses that only a mail, a file or an app has, one can be opened in a reply: which of many are opened could tell a stranger something too.
 - Overload and lost connections are tried 3 times. A search may take 15 seconds and a page 25.
 - Exa gets the search, the addresses and a hash of the user's ID, but not the chat. The logs show what each request took and cost, and why one failed, but not what was searched for.
 - In later replies the model sees only the first 2,000 characters of each result, so that old pages do not push the chat out.
@@ -233,7 +240,7 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 | --- | --- |
 | Under 75% | Nothing. The chat only grows at its end, so the provider reads nearly all of it from its cache. |
 | 75% | The summary is written behind the replies. It takes 20 to 60 seconds, and nobody waits for it. |
-| 90%, before or in the middle of a reply, or the provider says it is too much | The reply waits for the summary, at most 90 seconds, and goes on with it. This happens when a lot is added at once, or in a chat from before there were summaries. |
+| 90%, or less when the tools take more than usual, before or in the middle of a reply, or the provider says it is too much | The reply waits for the summary, at most 90 seconds, and goes on with it. This happens when a lot is added at once, or in a chat from before there were summaries. |
 
 - `LLM_CONTEXT_WINDOW` says how much the model can read. All limits are shares of it (`runtime/context-window.ts`, `chat/summary.ts`), so another model needs only that setting.
 - Sarvam refuses a request by a count of its own, a token for every 4 bytes, before it counts the real ones. For Hindi that is about twice too high, so a chat in Hindi is full at about 50,000 real tokens. `estimateTokens` counts the same way, and the real count of the last reply is looked at too.

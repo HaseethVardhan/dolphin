@@ -13,6 +13,9 @@ describe("withoutLastWord", () => {
     ["a lone mark", "- Apple\n-", "- Apple\n"],
     ["the word but not a dash in a sentence", "cats - do", "cats - "],
     ["the only word", "Hel", ""],
+    ["a link with its words, however long its address is", "See [Flipkart](https://www.flipkart.com/apple-iphone-15-blue-128-gb/p/itmbf14e", "See "],
+    ["a list item that is only a link", "- [One](https://one.in)\n- [Two](https://tw", "- [One](https://one.in)\n"],
+    ["half of a long address", "It is at https://www.flipkart.com/apple-iphone-15-blue-128-gb/p/itmbf14e", "It is at "],
     ["nothing from a language without spaces", "川".repeat(60), "川".repeat(60)],
   ] as const) {
     it(`drops ${what}`, () => assert.equal(withoutLastWord(text), rest));

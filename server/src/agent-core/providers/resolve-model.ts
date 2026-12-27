@@ -8,7 +8,7 @@ const modelEnvSchema = z.object({
   LLM_MODEL: z.string().trim().min(1),
 });
 
-export function resolveModel(): LanguageModel {
+export function resolveModel(): Exclude<LanguageModel, string> {
   const parsed = modelEnvSchema.safeParse(process.env);
   if (!parsed.success) {
     const names = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");

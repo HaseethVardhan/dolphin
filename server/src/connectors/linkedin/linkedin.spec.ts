@@ -149,7 +149,7 @@ describe("LinkedIn tools in chat", () => {
 
     await say("Post to LinkedIn");
     assert.doesNotMatch(asked[0], /"linkedin_create_post"/);
-    assert.match(asked[0], /connect LinkedIn under Connections/);
+    assert.match(asked[0], /Not connected: [^.]*LinkedIn/);
 
     await connect();
     await say("Post to LinkedIn");

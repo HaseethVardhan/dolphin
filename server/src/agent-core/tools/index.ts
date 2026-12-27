@@ -15,6 +15,7 @@ import {
 } from "./linkedin.ts";
 import { mapsRouteSubjectOf, mapsSubjectOf, mapsTools } from "./maps.ts";
 import { sheetsSubjectOf, sheetsTools } from "./sheets.ts";
+import { findAppTool } from "./find-app-tool.ts";
 import { forget, forgetSubjectOf } from "./forget.ts";
 import { getCurrentTime, placeOf } from "./get-current-time.ts";
 import { readWebPages, sitesOf } from "./read-web-pages.ts";
@@ -39,6 +40,7 @@ export const agentTools = {
   search_memory: searchMemory,
   forget,
   update_reminder: updateReminder,
+  findAppTool,
   ...mailTools,
   ...calendarTools,
   ...driveTools,
@@ -112,6 +114,15 @@ export const CHANGING_ON_A_CALL: ToolName[] = [
   "linkedin_create_post",
 ];
 export const APP_TOOLS_ON_A_CALL = [...LOOKING_ON_A_CALL, ...CHANGING_ON_A_CALL];
+/** What people ask for most in the chat. When there are too many tools, these are there at once, and the others are found by a search. */
+export const USUAL_APP_TOOLS: ToolName[] = [
+  ...APP_TOOLS_ON_A_CALL,
+  ...MAIL_TOOLS,
+  "docs_update_document_markdown",
+  "sheets_create_spreadsheet",
+  "sheets_update_values",
+  "github_create_pull_request",
+];
 /** The names of tools that Dolphin may write on a call when it means to use one. `remember` and `forget` are also just words. */
 export const NAMES_ON_A_CALL = [...READING_TOOLS, ...WORK_TOOLS, ...MEMORY_TOOLS, ...LINE_TOOLS, ...APP_TOOLS_ON_A_CALL].filter(
   (name) => /[A-Z_]/.test(name),
@@ -344,6 +355,13 @@ export function subjectOf(tool: string, input: unknown): string | null {
   return SUBJECTS[tool as ToolName]?.(input as Record<string, unknown>) ?? null;
 }
 
+const LOOKING = /^(?:drive_|docs_|sheets_|github_|linkedin_)?(?:search|read|list|find(?!_replace)|get|check|lookup|aggregate|batch_get|download|export|who_am_i)_?/;
+
+/** Whether a tool only looks something up, so that it does no harm to use it again. */
+export function isLooking(tool: string): boolean {
+  return READING_TOOLS.includes(tool as ToolName) || tool === "findAppTool" || tool.startsWith("maps_") || LOOKING.test(tool);
+}
+
 export function isHidden(tool: string): boolean {
   return !Object.hasOwn(SUBJECTS, tool);
 }
@@ -351,13 +369,13 @@ export function isHidden(tool: string): boolean {
 /**
  * The text of a message that the user gets to see. What the model writes before it uses a tool is a draft
  * of the answer that comes after it, so showing both would say the same thing twice. Before a hidden tool,
- * such as `startWork`, it is all that the model has to say.
+ * such as `startWork`, it is all that the model has to say. After a search for a tool it always goes on.
  */
 export function visibleTextOf(message: ModelMessage): string {
   const { role, content } = message;
   const isDraft =
     role === "assistant" &&
     typeof content !== "string" &&
-    content.some((part) => part.type === "tool-call" && !isHidden(part.toolName));
+    content.some((part) => part.type === "tool-call" && (!isHidden(part.toolName) || part.toolName === "findAppTool"));
   return isDraft ? "" : textOf(message);
 }

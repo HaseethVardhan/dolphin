@@ -10,8 +10,11 @@ import { replyWithError, replyWithText, type Respond, sendChunk, sendData } from
 import type { AssistantMessage, ChatMessage } from "./chat-message.ts";
 
 const TEST = { timeout: 15_000 };
-/** A small one, so that a test fills it soon: nearly full from 15,000 tokens, and full from 18,000. */
-const WINDOW = 20_000;
+/**
+ * A small one, so that a test fills it soon. The instructions and tools take 3,900 tokens of it, so a chat makes it nearly full
+ * from 14,800 tokens, and full from 19,500.
+ */
+const WINDOW = 25_000;
 /** About 500 tokens. 15 turns are nearly full, and 25 are more than fit. */
 const LONG = "word ".repeat(400);
 

@@ -4,6 +4,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Logger } from "@nestjs/common";
 import { z } from "zod";
 
+import { charge, RUPEES_FOR_A_DOLLAR } from "./costs.ts";
+
 const logger = new Logger("Exa");
 
 const exaEnvSchema = z.object({
@@ -110,6 +112,7 @@ async function ask(
     const outcome = await send(`${EXA_BASE_URL}/${endpoint}`, post, timeoutMs, signal);
     if ("answer" in outcome) {
       const { requestId, costDollars, warnings } = outcome.answer;
+      charge(userId, { cost: (costDollars?.total ?? 0) * RUPEES_FOR_A_DOLLAR * 1_000_000, web: 1 });
       logger.log(
         `${endpoint} took ${Date.now() - startedAt} ms and cost $${costDollars?.total ?? 0} (request ${requestId})`,
       );
