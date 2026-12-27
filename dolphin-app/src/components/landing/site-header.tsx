@@ -6,7 +6,7 @@ import { useStart } from '@/components/landing/use-start';
 import { Icon } from '@/components/ui/icon';
 
 export const SECTIONS = [
-  { href: '#work', label: 'Finished work' },
+  { href: '#work', label: 'Examples' },
   { href: '#how', label: 'How it works' },
   { href: '#words', label: 'Languages' },
   { href: '#with', label: 'What it can use' },
