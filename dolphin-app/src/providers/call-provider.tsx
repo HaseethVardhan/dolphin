@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { CallNews } from '@/components/call/call-news';
 import { apiBaseUrl } from '@/lib/api';
 import { openCallAudio } from '@/lib/call/audio';
 import { stopSample } from '@/lib/call/sample';
@@ -109,7 +110,12 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     }),
     [card, hasAgreed, isAsking, isTuning, session, start],
   );
-  return <CallContext.Provider value={value}>{children}</CallContext.Provider>;
+  return (
+    <CallContext.Provider value={value}>
+      {children}
+      <CallNews session={session} />
+    </CallContext.Provider>
+  );
 }
 
 function useIsOn(session: CallSession): boolean {

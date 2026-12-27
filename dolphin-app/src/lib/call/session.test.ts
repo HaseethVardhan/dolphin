@@ -500,6 +500,7 @@ describe('CallSession', () => {
     const blocked = setUp({ audioError: new AudioError('blocked') });
     await blocked.session.start();
     assert.equal(title(blocked), 'Dolphin cannot hear you');
+    assert.equal(blocked.session.getState()?.problem?.next, 'settings');
     assert.equal(blocked.lines.length, 0);
 
     const signedOut = setUp({ token: null });
@@ -509,7 +510,11 @@ describe('CallSession', () => {
     const refused = setUp();
     await refused.session.start();
     refused.lines[0].drop(4000, 'limit');
-    assert.equal(title(refused), 'That was all the talking for today');
+    assert.deepEqual(refused.session.getState()?.problem, {
+      title: 'That was all the talking for today',
+      advice: 'You can call again after midnight. The chat is always open.',
+      next: 'nothing',
+    });
     await pass(5_000);
     assert.equal(refused.phase(), 'ended');
   });

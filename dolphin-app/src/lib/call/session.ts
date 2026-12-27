@@ -13,8 +13,8 @@ export type CallPhase =
   | 'ended';
 
 export interface CallProblem extends Message {
-  /** Only the settings of the phone can help. */
-  isInSettings?: boolean;
+  /** Without it the user can call again right away. */
+  next?: 'settings' | 'nothing';
 }
 
 export interface CallState {
@@ -88,7 +88,7 @@ const AUDIO_PROBLEMS: Record<AudioError['kind'], CallProblem> = {
   blocked: {
     title: 'Dolphin cannot hear you',
     advice: 'Allow the microphone for Dolphin in the settings of your phone, then call again.',
-    isInSettings: true,
+    next: 'settings',
   },
   refused: {
     title: 'Your browser blocks the microphone',
@@ -97,9 +97,10 @@ const AUDIO_PROBLEMS: Record<AudioError['kind'], CallProblem> = {
   unsupported: {
     title: 'Calls do not work in this browser',
     advice: 'Open Dolphin in Chrome or Safari, and call from there.',
+    next: 'nothing',
   },
   missing: { title: 'No microphone was found', advice: 'Connect one, then call again.' },
-  outdated: { title: 'This app is too old for calls', advice: 'Update Dolphin, then call again.' },
+  outdated: { title: 'This app is too old for calls', advice: 'Update Dolphin, then call again.', next: 'nothing' },
   failed: {
     title: 'The microphone did not start',
     advice: 'Close other apps that may be using it, then call again.',
@@ -117,10 +118,11 @@ const TAKEN: Message = {
   title: 'Something else needed the microphone',
   advice: 'Call again when it is free. Dolphin remembers what you said.',
 };
-const PROBLEMS: Record<string, Message> = {
+const PROBLEMS: Record<string, CallProblem> = {
   limit: {
     title: 'That was all the talking for today',
     advice: 'You can call again after midnight. The chat is always open.',
+    next: 'nothing',
   },
   tooLong: { title: 'That was a whole hour', advice: 'A call ends then. You can call again right away.' },
   paused: { title: 'Dolphin is taking a break', advice: 'It will be back soon. The chat keeps your messages.' },
@@ -133,7 +135,7 @@ const PROBLEMS: Record<string, Message> = {
     advice: 'Try again in a moment, or write in the chat.',
   },
   trouble: { title: 'The call broke off', advice: 'Try again in a moment, or write in the chat.' },
-  signedOut: { title: 'You are signed out', advice: 'Sign in again to call Dolphin.' },
+  signedOut: { title: 'You are signed out', advice: 'Sign in again to call Dolphin.', next: 'nothing' },
 };
 
 /** What went to the server on one line, and what it says of that. */
