@@ -99,13 +99,15 @@ A message can have up to 10 photos and files. Dolphin reads photos, PDFs, Word, 
 
 - **On the web** they can be dropped anywhere in the window, on every screen (`shell/drop-zone.web.tsx`), pasted into
   the message box, or picked with the plus button. **In the apps** the plus button offers Photos, Camera and Files.
-- `src/lib/attachments/draft.ts` is what waits in the message box, without any React. Each file goes to the server as
-  soon as it is picked. A message that is sent before its files have arrived waits for them, and then goes by itself.
+- `src/lib/attachments/draft.ts` is what waits in the message box, without any React. Files go to the server as
+  soon as they are picked, two at a time. A message that is sent before its files have arrived waits for them, and then goes by itself.
 - `prepare.ts` makes every photo a JPEG of at most 2048 pixels on the device, which also takes out where it was taken.
   `pick.ts` opens the pickers. Both have their own version for the web.
-- `file-kind.ts` refuses what can never be read before anything is uploaded. The server looks at the file itself and
-  has the last word. Both know the same limits.
-- `pictures.ts` says where a picture in the chat is shown from: the device that sent it already has it.
+- `file-kind.ts` refuses what can never be read before anything is uploaded, and says what to do instead. An old Word
+  file and one with a password look the same inside, so its first bytes are looked at too. The server looks at the file
+  itself and has the last word, also on how many there can be in a day.
+- `pictures.ts` says where a picture in the chat is shown from: the device that sent it already has it. One that the
+  user has deleted to make room says so in its place.
 - The pickers work in Expo Go. **The apps need a new build for them**, because their permissions are in `app.json`.
 
 ## The first minute

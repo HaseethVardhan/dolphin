@@ -27,6 +27,7 @@ function createDraft(change: Partial<MockTools> = {}) {
       uri: `blob:${name}`,
       width: 4,
       height: 3,
+      start: null,
     })),
     upload: mock.fn<DraftTools['upload']>(async (id, { name, body, width, height }) => ({
       id,
@@ -59,7 +60,9 @@ describe('guessKind', () => {
     assert.equal(guessKind('a.docx', 'application/zip'), 'document');
     assert.equal(guessKind('notes', ''), 'text');
     assert.equal(guessKind('index.ts', 'video/mp2t'), null);
-    for (const name of ['a.mp4', 'a.zip', 'a.doc', 'a.xls']) assert.equal(guessKind(name, ''), null);
+    for (const name of ['a.mp4', 'a.zip', 'a.pages']) assert.equal(guessKind(name, ''), null);
+    // Banks send tables of text under this name.
+    assert.equal(guessKind('statement.xls', 'application/vnd.ms-excel'), 'spreadsheet');
   });
 
   it('describes a file', () => {
@@ -98,6 +101,63 @@ describe('AttachmentDraft', () => {
     assert.equal(tools.upload.mock.callCount(), 1);
   });
 
+  it('says what to do with a file that cannot be read', async () => {
+    const start = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]);
+    const { draft, tools } = createDraft({
+      prepare: mock.fn<DraftTools['prepare']>(async ({ name }) => ({
+        body: new Blob(['0123456789']),
+        name,
+        uri: '',
+        width: null,
+        height: null,
+        start: name === 'statement.xls' ? new TextEncoder().encode('Date') : start,
+      })),
+    });
+    const noticeAfter = async (name: string, type = '') => {
+      draft.add([picked(name, { type })]);
+      await settled(draft);
+      return draft.getState().notice;
+    };
+    assert.equal(await noticeAfter('form.doc'), 'form.doc is in an old format. Save it as .docx, .xlsx, .pptx or PDF, then try again.');
+    assert.equal(await noticeAfter('offer.docx'), 'offer.docx has a password. Save a copy without one, then try again.');
+    assert.equal(await noticeAfter('plan.pages'), 'plan.pages cannot be read. Export it as a PDF, then try again.');
+    assert.match((await noticeAfter('memo', 'audio/mp4')) ?? '', /cannot listen to or watch/);
+    assert.equal(tools.upload.mock.callCount(), 0);
+    assert.equal(await noticeAfter('statement.xls'), null);
+    assert.deepEqual(names(draft), ['statement.xls']);
+  });
+
+  it('sends two at a time, and none that was taken away before its turn', async () => {
+    const underWay = new Map<string, () => void>();
+    const sent: string[] = [];
+    const { draft } = createDraft({
+      upload: mock.fn<DraftTools['upload']>((id, { name, body, width, height }) => {
+        sent.push(name);
+        return new Promise((resolve) => {
+          underWay.set(name, () => {
+            underWay.delete(name);
+            resolve({ id, name, kind: 'text', size: body.size, width, height });
+          });
+        });
+      }),
+    });
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 5));
+    draft.add(['a', 'b', 'c', 'd', 'e'].map((name) => picked(`${name}.txt`)));
+    await turn();
+    assert.deepEqual(sent, ['a.txt', 'b.txt']);
+    draft.remove('id-3');
+    underWay.get('a.txt')?.();
+    await turn();
+    assert.deepEqual([...underWay.keys()], ['b.txt', 'd.txt']);
+    underWay.get('b.txt')?.();
+    underWay.get('d.txt')?.();
+    await turn();
+    underWay.get('e.txt')?.();
+    await settled(draft);
+    assert.deepEqual(sent, ['a.txt', 'b.txt', 'd.txt', 'e.txt']);
+    assert.ok(draft.getState().files.every(({ status }) => status === 'ready'));
+  });
+
   it('takes ten files and no more', () => {
     const { draft } = createDraft();
     draft.add(Array.from({ length: 12 }, (_, index) => picked(`${index}.txt`)));
@@ -124,9 +184,22 @@ describe('AttachmentDraft', () => {
   });
 
   it('takes away what the server refuses', async () => {
-    const refuse = (status: number) => () => Promise.reject(new ChatError(status === 429 ? 'unreachable' : 'rejected', '', status));
-    for (const [status, words] of [[415, /cannot be read/], [429, /a lot of files today/]] as const) {
-      const { draft, tools } = createDraft({ upload: mock.fn<DraftTools['upload']>(refuse(status)) });
+    const isPassing = (status: number) => status === 429 || status === 503;
+    const refuse = (status: number, title?: string, advice?: string) => () =>
+      Promise.reject(
+        Object.assign(new ChatError(isPassing(status) ? 'unreachable' : 'rejected', '', status), {
+          words: title ? { title, advice } : null,
+        }),
+      );
+    const refusals: [status: number, words: RegExp, title?: string, advice?: string][] = [
+      [415, /^a\.bin cannot be read\. Dolphin reads photos/],
+      [413, /^a\.bin is too large\.$/],
+      [413, /^a\.bin was not sent\. A file can have up to 2 MB\.$/, 'A file can have up to 2 MB.'],
+      [429, /^That is enough files for today\. You can send more at 12:00 am\.$/, 'That is enough files for today', 'You can send more at 12:00 am.'],
+      [503, /^Dolphin is taking a break\.$/, 'Dolphin is taking a break'],
+    ];
+    for (const [status, words, title, advice] of refusals) {
+      const { draft, tools } = createDraft({ upload: mock.fn<DraftTools['upload']>(refuse(status, title, advice)) });
       draft.add([picked('a.bin')]);
       await settled(draft);
       assert.deepEqual(names(draft), []);
@@ -156,6 +229,24 @@ describe('AttachmentDraft', () => {
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(draft.getState().files[0].status, 'ready');
     assert.equal(tools.prepare.mock.callCount(), 1);
+  });
+
+  it('waits as long as a busy server asks', async (context) => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const { draft, tools } = createDraft();
+    tools.upload.mock.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new ChatError('unreachable', '', 503), { waitMs: 5_000 })),
+    );
+    draft.add([picked('a.txt')]);
+    const pass = async (ms: number) => {
+      await new Promise((resolve) => setImmediate(resolve));
+      context.mock.timers.tick(ms);
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    await pass(4_900);
+    assert.equal(tools.upload.mock.callCount(), 1);
+    await pass(200);
+    assert.equal(draft.getState().files[0].status, 'ready');
   });
 
   it('stops an upload that is taken away', async () => {
