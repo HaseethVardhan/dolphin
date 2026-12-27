@@ -1,14 +1,17 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { AppTile, Tile } from '@/components/connections/app-tile';
-import { Button } from '@/components/ui/button';
+import { Button, TextLink } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import type { IconName } from '@/components/ui/icon-paths';
 import { Reveal } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
 import { Toggle } from '@/components/ui/toggle';
+import { useNotifications } from '@/hooks/use-notifications';
 import type { Connector, ConnectorAction, ConnectorId } from '@/lib/connectors/api';
+import { focusWhenShown } from '@/lib/focus';
 
 const DOES: Record<ConnectorId, string> = {
   gmail: 'Read, write and tidy mail',
@@ -71,15 +74,7 @@ export function ConnectorRow({
         {status === 'reconnect' || (isConnected && isOpen) ? (
           <View className="ml-[62px] gap-3 border-t border-border py-3 pr-3.5">
             {isConnected && id === 'gmail' ? (
-              <View className="flex-row items-center gap-4">
-                <View className="flex-1">
-                  <Text variant="label">New mail alerts</Text>
-                  <Text variant="note" tone="muted">
-                    A notification when important mail comes in
-                  </Text>
-                </View>
-                <Toggle label="New mail alerts" isOn={newMailAlerts} onChange={onChangeAlerts} />
-              </View>
+              <MailAlerts isOn={newMailAlerts} onChange={onChangeAlerts} />
             ) : null}
             {isConnected && actions.length > 0 ? (
               <AlwaysApproved actions={actions} onChange={onChangeAlways} />
@@ -113,11 +108,44 @@ function Detail({ connector: { id, status, account } }: Pick<ConnectorRowProps, 
               : 'Google has signed Dolphin out',
           'warning',
         ] as const)
-      : ([status === 'unavailable' ? 'Not set up on this server' : DOES[id], 'muted'] as const);
+      : ([status === 'unavailable' ? 'Not available right now' : DOES[id], 'muted'] as const);
   return (
     <Text variant="note" tone={tone} numberOfLines={2}>
       {text}
     </Text>
+  );
+}
+
+/** They come as notifications, which each device has turned on or off for itself. */
+function MailAlerts({ isOn, onChange }: { isOn: boolean; onChange: (isOn: boolean) => void }) {
+  const router = useRouter();
+  const { access, isOn: isNotified } = useNotifications();
+  // Until it is known, nothing is wrong.
+  const isUnheard = isOn && access !== null && !isNotified;
+
+  return (
+    <View className="flex-row items-center gap-4">
+      <View className="flex-1">
+        <Text variant="label">New mail alerts</Text>
+        {isUnheard ? (
+          <View className="flex-row flex-wrap items-center gap-x-2">
+            <Text variant="note" tone="warning">
+              {access === 'unsupported'
+                ? 'This device cannot show notifications.'
+                : 'Notifications are off on this device. Turn them on in Settings.'}
+            </Text>
+            {access === 'unsupported' ? null : (
+              <TextLink title="Settings" onPress={() => router.navigate('/settings')} />
+            )}
+          </View>
+        ) : (
+          <Text variant="note" tone="muted">
+            A notification when important mail comes in
+          </Text>
+        )}
+      </View>
+      <Toggle label="New mail alerts" isOn={isOn} onChange={onChange} />
+    </View>
   );
 }
 
@@ -155,7 +183,8 @@ function AlwaysApproved({
 
 /** Asks once more, because connecting it again takes a while. */
 function Disconnect({ onDisconnect }: { onDisconnect: () => Promise<void> }) {
-  const [step, setStep] = useState<'idle' | 'sure' | 'busy'>('idle');
+  const [step, setStep] = useState<'idle' | 'sure' | 'busy' | 'kept'>('idle');
+  const isAsking = step === 'sure' || step === 'busy';
 
   async function confirm() {
     setStep('busy');
@@ -165,17 +194,18 @@ function Disconnect({ onDisconnect }: { onDisconnect: () => Promise<void> }) {
 
   return (
     <View className="flex-row flex-wrap items-center gap-2">
-      <Text variant="note" tone="muted" className="min-w-[84px] flex-1">
-        {step === 'idle' ? 'Stop using this account' : 'Are you sure?'}
+      <Text accessibilityLiveRegion="polite" variant="note" tone="muted" className="min-w-[84px] flex-1">
+        {isAsking ? 'Are you sure?' : 'Stop using this account'}
       </Text>
-      <View className="flex-row gap-2">
+      <View className="flex-row flex-wrap gap-2">
         <Button
-          title="Disconnect"
+          ref={step === 'kept' ? focusWhenShown : undefined}
+          title={isAsking ? 'Yes, disconnect' : 'Disconnect'}
           busyTitle={step === 'busy' ? 'Disconnecting…' : undefined}
-          onPress={() => (step === 'idle' ? setStep('sure') : void confirm())}
+          onPress={() => (isAsking ? void confirm() : setStep('sure'))}
         />
         {/* It comes to where the other button was, so a double click keeps it. */}
-        {step === 'sure' ? <Button title="Keep" variant="ghost" onPress={() => setStep('idle')} /> : null}
+        {step === 'sure' ? <Button title="Keep" variant="ghost" onPress={() => setStep('kept')} /> : null}
       </View>
     </View>
   );

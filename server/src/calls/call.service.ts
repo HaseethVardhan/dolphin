@@ -15,7 +15,6 @@ import {
   advance,
   isHidden,
   openCalls,
-  type Plugins,
   type ReplyProgress,
   runAgent,
   type SpeakingStyle,
@@ -31,6 +30,7 @@ import { type MessageRow, progressOf } from "../chat/chat-message.ts";
 import { ChatService } from "../chat/chat.service.ts";
 import { ChatStore } from "../chat/chat.store.ts";
 import { saveEnd } from "../chat/run-lease.ts";
+import type { OpenPlugins } from "../connectors/known-people.ts";
 import { PluginService } from "../connectors/plugin.service.ts";
 import { Buckets } from "../gate/buckets.ts";
 import { JobService } from "../jobs/job.service.ts";
@@ -372,7 +372,6 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
         ...[...before.rows, ...typed].filter(({ role }) => role === "user").map(({ text }) => text),
         ...said.filter(isWordsOfUser).map(({ content }) => String(content)),
       ],
-      lastReply: transcriptOf(said).split("\n").filter((line) => line.startsWith("Dolphin: ")).at(-1),
       approvedRecipients: [...before.rows, ...typed]
         .flatMap(approvalsOf)
         .flatMap(({ status, recipients }) => (status === "approved" ? recipients : [])),
@@ -456,7 +455,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   private async putOnScreen(
     call: LiveCall,
     step: ModelMessage[],
-    { plugins, timeZone, isWithdrawn }: { plugins: Plugins; timeZone: string; isWithdrawn: () => boolean },
+    { plugins, timeZone, isWithdrawn }: { plugins: OpenPlugins; timeZone: string; isWithdrawn: () => boolean },
   ): Promise<{ messages: ModelMessage[]; asked: Extract<Thought, { type: "asked" }> | null }> {
     const calls = openCalls(step);
     let results: ("asked" | "agreed" | ToolOutput)[];

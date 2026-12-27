@@ -4,11 +4,11 @@ import type { MapsAccess } from "../../agent-core/tools/maps-access.ts";
 import { PrismaService } from "../../prisma.service.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
 import { ConnectorError } from "../connector-error.ts";
-import { createWorkspaceRunner, type WorkspaceReplyInfo } from "../workspace-runner.ts";
+import { accountOf, type ReplyInfo } from "../reply-info.ts";
+import { createWorkspaceRunner } from "../workspace-runner.ts";
 import {
   DEFAULT_PLACE_DETAILS_FIELD_MASK,
   DEFAULT_PLACE_SEARCH_FIELD_MASK,
-  type MapsAccount,
   MapsClient,
 } from "./maps-client.ts";
 
@@ -74,8 +74,8 @@ export class MapsService {
     return row?.status === "active" ? row : undefined;
   }
 
-  open(row: ConnectionRow, info: WorkspaceReplyInfo): MapsAccess {
-    const account: MapsAccount = { userId: row.userId, accountId: row.vendorConnectionId };
+  open(row: ConnectionRow, info: ReplyInfo): MapsAccess {
+    const account = accountOf(row, info);
     const { read } = createWorkspaceRunner({
       connectorId: "google_maps",
       serviceName: "Google Maps",

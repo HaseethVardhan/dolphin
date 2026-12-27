@@ -33,6 +33,18 @@ const NOT_ASKED_YET: ShownConnector[] = [
   { id: 'linkedin', name: 'LinkedIn', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
 ];
 
+/** What to ask Dolphin about once it is connected. */
+const ABOUT: Record<ShownConnector['id'], string> = {
+  gmail: 'your mail',
+  google_calendar: 'your calendar',
+  google_drive: 'your files',
+  google_docs: 'your documents',
+  google_sheets: 'your spreadsheets',
+  google_maps: 'places and directions',
+  github: 'your repositories',
+  linkedin: 'your page and your posts',
+};
+
 const PENDING_CONNECTOR_KEY = 'dolphin.pending_connector';
 
 function savePendingConnector(id: ShownConnector['id']) {
@@ -75,6 +87,7 @@ export default function ConnectionsScreen() {
     isReturning ? readPendingConnector() : null,
   );
   const [error, setError] = useState<{ message: Message; canReload: boolean } | null>(null);
+  const [connected, setConnected] = useState<Pick<ShownConnector, 'id' | 'name'> | null>(null);
 
   // What was asked for before the last change is out of date when it comes.
   const latestRef = useRef(0);
@@ -97,7 +110,10 @@ export default function ConnectionsScreen() {
     useCallback(() => {
       if (isReturning) return;
       void load();
-      return () => setError(null);
+      return () => {
+        setError(null);
+        setConnected(null);
+      };
     }, [isReturning, load]),
   );
 
@@ -105,7 +121,10 @@ export default function ConnectionsScreen() {
   useEffect(() => {
     if (!userId || !isReturning) return;
     completeConnector(userId, { attempt, session_uri, status })
-      .then(() => setError(null))
+      .then((next) => {
+        setError(null);
+        setConnected(next);
+      })
       .catch((cause) => setError(notConnected(cause)))
       // Without it in the address, the screen loads what there is now.
       .then(() => {
@@ -135,6 +154,7 @@ export default function ConnectionsScreen() {
   async function connect({ id, name }: ShownConnector) {
     if (!userId) return;
     setError(null);
+    setConnected(null);
     setConnectingId(id);
     try {
       const isWeb = Platform.OS === 'web';
@@ -147,8 +167,9 @@ export default function ConnectionsScreen() {
       }
       const result = await WebBrowser.openAuthSessionAsync(url, returnUrl);
       if (result.type === 'success') {
-        const connected = await completeConnector(userId, paramsIn(result.url));
-        if (connected) replace(connected);
+        const next = await completeConnector(userId, paramsIn(result.url));
+        if (next) replace(next);
+        setConnected(next);
       }
     } catch (cause) {
       setError(notConnected(cause, name));
@@ -159,6 +180,7 @@ export default function ConnectionsScreen() {
   async function disconnect({ id, name }: ShownConnector) {
     if (!userId) return;
     setError(null);
+    setConnected(null);
     try {
       const { isRevoked } = await disconnectConnector(userId, id);
       if (!isRevoked) {
@@ -219,6 +241,13 @@ export default function ConnectionsScreen() {
           action={error.canReload ? <Button title="Try again" onPress={() => void load()} /> : undefined}
         />
       ) : null}
+      {connected ? (
+        <Alert
+          tone="success"
+          message={{ title: `${connected.name} is connected`, advice: `Ask about ${ABOUT[connected.id]} in the chat.` }}
+          action={<Button title="Go to chat" onPress={() => router.navigate('/chat')} />}
+        />
+      ) : null}
       <View className="gap-3">
         <View className="overflow-hidden rounded-2xl border border-border bg-card">
           {connectors.map((connector, index) => (
@@ -236,8 +265,8 @@ export default function ConnectionsScreen() {
           ))}
         </View>
         <Text variant="note" tone="soft" className="px-1">
-          Google will show the name Composio, the service that keeps your sign-in safe. Dolphin asks you
-          before it sends or changes anything, unless you always approve it.
+          You may see the name Composio, the service that keeps your sign-in safe. Dolphin asks you before it
+          sends or changes anything, unless you always approve it.
         </Text>
       </View>
     </SectionScreen>

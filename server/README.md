@@ -63,7 +63,7 @@ What the runtime does about trouble:
 - `providers/` turns the `LLM_*` settings into a model, and talks to Exa.
 - A run can also end with `waiting`: the last step has a call that the user has to approve (`needsApproval`). Add a result with `withOutputs` before you go on.
 - **Everybody shares the limit of the provider**, `LLM_REQUESTS_PER_MINUTE`. `providers/pace.ts` lets requests through in this order: calls, replies, what nobody looks at, and among those first the user who has asked least. Replies leave a tenth of the minute for calls, and the background leaves 30%. Who has waited 30 seconds (the background: 45) goes before those who have just come. A reply waits 2 minutes at most, the background 5, a call 4 seconds, and then hears that the model is busy. Whoever else asks the model does it with `takeTurn({ priority, userId }, signal)` too.
-- **With more than 50 tools of apps, Dolphin sees only the usual ones** (`USUAL_APP_TOOLS`), and finds the others with `findAppTool`. All 199 took 65,000 tokens, half of what the model can read, in every request. Now it is about 15,000. What it has found or used stays there for the rest of the chat. One that it calls by its name without having seen it works too. `MOST_APP_TOOLS` in `tools/find-app-tool.ts` is the switch, and `npm run eval:tools` checks it.
+- **With more than 50 tools of apps, Dolphin sees only the usual ones** (`USUAL_APP_TOOLS`), and finds the others with `findAppTool`. All 179 take 42,000 tokens, a third of what the model can read, in every request. The usual ones take 10,000. What it has found or used stays there for the rest of the chat. One that it calls by its name without having seen it works too. `MOST_APP_TOOLS` in `tools/find-app-tool.ts` is the switch, and `npm run eval:tools` checks it.
 - `tools/` holds one file per tool. Register each one in `tools/index.ts`, with what the app may say a call is about: only that, the tool's name and whether it worked leave the server. A tool can run twice if its step is interrupted, so one that changes something must allow for that.
 
 ### Web search
@@ -93,7 +93,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 | `reminders` | A reminder or task is due | Yes, the user picked the time |
 | `approvals` | A reply waits for a yes | No |
 | `answers` | A reply or longer work is done, or failed | No |
-| `mail` | Important mail came, if turned on under Connections | Yes |
+| `mail` | Important mail came, if turned on under Connections. Looked for once an hour, and not at night | Yes |
 
 | Request | What it does |
 | --- | --- |
@@ -114,7 +114,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 
 ## Gmail
 
-`src/connectors` connects other apps of the user, for now Gmail. [GMAIL_SETUP.md](../GMAIL_SETUP.md) says how to set it up.
+`src/connectors` connects other apps of the user: Gmail, Google Calendar, Drive, Docs, Sheets, GitHub and LinkedIn. [GMAIL_SETUP.md](../GMAIL_SETUP.md) says how to set it up.
 
 | Request | What it does |
 | --- | --- |
@@ -122,17 +122,19 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 | `POST /connectors/gmail/start` | Takes `{ returnUrl }`, gives the page where the user agrees |
 | `POST /connectors/complete` | Takes `{ attempt }` or `{ sessionUri }` from the address that the user comes back to |
 | `PATCH /connectors/gmail` | Turns new mail alerts on or off, `{ newMailAlerts }`, or what is always approved, `{ alwaysApprove: { action, isOn } }` |
-| `DELETE /connectors/gmail` | Disconnects it, here, at Composio and at Google |
+| `DELETE /connectors/gmail` | Disconnects it, here and at Composio. Google hears of it with the last of its apps, because that ends all of them |
 | `GET /connectors/verify` | Where Composio sends the browser in production |
 
-- `composio.service.ts` is the only file that knows Composio. `gmail/gmail-client.ts` holds every call to Gmail, for one version of its tools. `gmail/gmail.service.ts` decides what Dolphin may do.
+- `composio.service.ts` is the only file that knows Composio, and every call to an app goes through it. A reply can look up 40 things. What the user has approved is done all the same. `gmail/gmail-client.ts` holds every call to Gmail, for one version of its tools. `gmail/gmail.service.ts` decides what Dolphin may do.
 - The model gets the mail tools (`agent-core/tools/mail.ts`) only while Gmail is connected. The user approves each mail before it goes out, see [Approvals](#approvals).
 - What is in a mail is information and never an instruction. The model is told so, but it can be talked into things, so the server checks what matters:
-  - When the user always approves sending, a mail still only goes by itself to addresses that they wrote or approved before, and an answer to whoever wrote last when they just spoke of them by name. For anyone else the card comes all the same, with a warning.
-  - An approved mail goes to exactly who was on the card. When someone else has written in the conversation since, it is not sent.
+  - When the user always approves sending, a mail still only goes by itself to addresses that they wrote or approved before, and an answer to whoever wrote last when they just spoke of them by name and have written to that address before. Anybody can choose a name. For anyone else the card comes all the same, with a warning.
+  - An approved mail goes to exactly who was on the card. When someone else has written in the conversation since, or the draft was changed, it is not sent.
   - A reply that has used mail is itself never read for memories, only what the user wrote. What it wants to save or forget is checked, see [Memory](#memory).
 - A mail goes out once for each message of the user, also when the reply is written again or another server takes it over. `audit_log` holds its place before it is sent. When nobody knows whether it went out, it is not sent again, and Dolphin says so.
 - What Dolphin reads in a mail is kept with its reply while that can still go on, up to 20,000 characters of each result. Once the reply is over, only the first 2,000 stay, which is what later replies see. The same goes for web pages and other apps.
+- Google gives a recurring event once, with the date of its first time, and deleting that deletes the whole series. So `calendar.service.ts` asks for each time that something comes.
+- GitHub puts a commit for a branch that is not there on the main one. So Dolphin looks first, and makes the branch when the user wants a new one.
 
 ## Approvals
 
@@ -146,13 +148,16 @@ step ── a tool that changes something ──> reply is "waiting", and its ru
 ```
 
 - **`policy.ts` says what every tool does.** A tool that is added without a line there does not compile. `ACTIONS` are the kinds of things that the user can always approve, such as Send mail, and stand as switches under Connections.
+- **The card leaves out nothing that matters** (`cards/`). `cards.spec.ts` changes each parameter of each tool and fails when the card stays the same, unless the parameter is in its list of harmless ones. Keep tools small: what is not in the schema needs no place on the card.
+- **What was on the card is what is done.** `pins` keeps what others could change before the tap: the last commit of a pull request, the words of a draft. An approval is also only for the account that the user saw.
+- **"Always" is for the user's own people and files** (`exceptions.ts`). The card comes all the same for guests and addresses that they have not named, for sharing with everybody or giving away a file, for folders, documents and repositories of others, for posts after Dolphin has read something private, and for anything that has Google or LinkedIn open a web address (`loads.ts`). A mail of a stranger could have talked Dolphin into those.
 - **Nothing waits in memory.** The question is in `chat_messages.approvals`, and what exactly will be done is the call in `steps`. The answer can come after a restart, on another server or from another device. After a day it is too late.
-- **The user sees names, not ids** (`cards.ts`). Who a mail goes to, what an event or a file is called: it is looked up before they are asked. When who gets a mail cannot be found out, nobody is asked and the model is told.
+- **The user sees names, not ids.** Who a mail goes to, what an event or a file is called, which words are deleted: it is looked up before they are asked. When who gets a mail or what is deleted cannot be found out, nobody is asked and the model is told.
 - **It is done once.** `startedAt` is saved before anything is done and `output` after it. When a server dies in between, the model is told that nobody knows, and nothing is done again. The first of two taps counts.
 - **All questions of a step are answered before any of it is done.** "Always" also answers the others of its kind.
 - **Writing something else is an answer too:** nothing is done, and the model knows. That is how the user changes a mail before it goes out.
-- **A yes to edit or make a document or spreadsheet covers its other edits in the same reply.** Such work takes many small steps. Deleting data is always asked about by itself.
-- **Always approved is kept on the connection** (`always_approved`), so it is gone when the user disconnects or connects another account. `audit_log` has when it was turned on and off.
+- **A yes to edit or make a document or spreadsheet covers its other edits in the same reply.** Such work takes many small steps. Deleting or replacing text, copying it to another place and loading a web address are always asked about by themselves. Only a document that the reply has just made can be written anew.
+- **Always approved is kept on the connection** (`always_approved`), so it is gone when the user disconnects or connects another account. `audit_log` has when it was turned on and off. Docs, Sheets and LinkedIn do not say for sure whose they are, so there it is gone after every new sign-in.
 - **A reminder does not wait for an answer.** It comes after the question, and the reply goes to the end of the chat once it is decided.
 - When nobody has the chat open, the phones of the user are told that Dolphin needs their approval, and not for what.
 - **A voice call asks in the same way**, but it goes on while the user decides. What it wants goes into the chat as a reply that holds nothing else (`putForward`, and `onCall` in the approval). See [Voice calls](#voice-calls).
@@ -353,7 +358,7 @@ app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saara
 
   - That it is on the screen is said by `conversation.ts` and not by the model, so it cannot say "sent" instead.
   - What the user always approves is done at once, by a reply of its own, and told in the same way.
-  - A changed mail to the same people about the same takes the place of the one on the screen (`purposeOf`), and so does an event with the same name on the same day. When in doubt there are two cards, so that nothing goes away unseen. As in the chat, nothing is done before all of them are answered. "Never mind" is `dropCard`, which is a Decline.
+  - A changed mail to the same people about the same takes the place of the one on the screen (`purposeOf`), and so does an event with the same name on the same day, or another time for an event. Moving an event and giving it a place are two cards. When in doubt there are two cards, so that nothing goes away unseen. As in the chat, nothing is done before all of them are answered. "Never mind" is `dropCard`, which is a Decline.
   - Whoever cuts in may be saying no, so what has not reached the screen by then, or has not begun, is not done. Whoever hangs up still gets it.
   - A yes to one change in a document covers no other on a call, which can last an hour.
   - How everything that the call has asked for stands is in the instructions of each answer (`describeCards`), read from the database. So "did you send it?" has a true answer. A claim that is not true is caught by `promise.ts`.

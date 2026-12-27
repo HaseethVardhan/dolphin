@@ -34,6 +34,8 @@ export interface MailReply {
 
 export interface MailForward {
   messageId: string;
+  /** The conversation that it is in. Not there in those that were asked about before it was needed. */
+  threadId?: string;
   to: string[];
   note?: string;
 }
@@ -45,7 +47,15 @@ export interface MailDraft extends NewMail {
   draftId?: string;
 }
 
-/** Who a mail goes to and what is in it, looked up before it is sent. */
+/** What a mail is to the user. */
+export interface MailHead {
+  from: string;
+  subject: string;
+  date: string;
+  files: string[];
+}
+
+/** What a call does, looked up before it is done: who a mail goes to and what is in it, or which mails are changed. */
 export interface MailPreview {
   to: string[];
   cc: string[];
@@ -54,6 +64,10 @@ export interface MailPreview {
   text: string | null;
   /** Those of them that the user has not named, in words or by agreeing to a mail to them. */
   strangers: string[];
+  /** The mail that is forwarded, or those that are changed. Null for one that could not be looked up. */
+  mails?: (MailHead | null)[];
+  /** Changes when the draft does. */
+  version?: string;
 }
 
 /** The mail of the user, for one reply. What the tools give the model is what these return. */
@@ -67,8 +81,7 @@ export type MailAccess = {
   forward: (input: MailForward) => Promise<unknown>;
   draft: (input: MailDraft) => Promise<unknown>;
   sendDraft: (input: { draftId: string }) => Promise<unknown>;
-  /** Null for a call that sends nothing. */
-  preview: (tool: string, input: unknown) => Promise<MailPreview | null>;
+  preview: (tool: string, input: unknown) => Promise<MailPreview>;
   organize: (input: { change: MailChange; threadIds: string[]; label?: string }) => Promise<unknown>;
 };
 

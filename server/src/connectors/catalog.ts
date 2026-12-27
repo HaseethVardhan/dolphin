@@ -14,6 +14,17 @@ export const CONNECTORS = {
 
 export type ConnectorId = keyof typeof CONNECTORS;
 
+export function isGoogle(id: string): boolean {
+  return id !== "github" && id !== "linkedin";
+}
+
+const WITH_ADDRESS: ConnectorId[] = ["gmail", "google_calendar", "google_drive"];
+
+/** Whether the name of an account tells it from every other. Docs and Sheets do not say whose they are, and people share names. */
+export function isUnique(id: ConnectorId, account: string): boolean {
+  return WITH_ADDRESS.includes(id) ? account.includes("@") : id === "github";
+}
+
 const ALL_CONNECTOR_IDS = Object.keys(CONNECTORS) as ConnectorId[];
 export const CONNECTOR_IDS = ALL_CONNECTOR_IDS.filter(
   (id) => GOOGLE_MAPS_ENABLED || id !== "google_maps",

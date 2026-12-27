@@ -3,9 +3,9 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { LinkedinAccess } from "../../agent-core/tools/linkedin-access.ts";
 import { PrismaService } from "../../prisma.service.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
-import { ConnectorError } from "../connector-error.ts";
-import { aboutKey, createWorkspaceRunner, idsOf, type WorkspaceReplyInfo } from "../workspace-runner.ts";
-import { type LinkedinAccount, LinkedinClient, type LinkedinTool } from "./linkedin-client.ts";
+import { accountOf, type ReplyInfo } from "../reply-info.ts";
+import { createWorkspaceRunner, idsOf } from "../workspace-runner.ts";
+import { LinkedinClient, type LinkedinTool } from "./linkedin-client.ts";
 
 /** What Dolphin may do in the LinkedIn account of a user. Whether the user has to agree first is decided before it gets here. */
 @Injectable()
@@ -18,8 +18,8 @@ export class LinkedinService {
     @Inject(LinkedinClient) private readonly linkedin: LinkedinClient,
   ) {}
 
-  open(row: ConnectionRow, info: WorkspaceReplyInfo): LinkedinAccess {
-    const account: LinkedinAccount = { userId: row.userId, accountId: row.vendorConnectionId };
+  open(row: ConnectionRow, info: ReplyInfo): LinkedinAccess {
+    const account = accountOf(row, info);
     const { read, write, createOnce } = createWorkspaceRunner({
       connectorId: "linkedin",
       serviceName: "LinkedIn",
@@ -35,7 +35,7 @@ export class LinkedinService {
     const w = (action: string, tool: LinkedinTool, input: Record<string, unknown>, targetKeys: string[]) =>
       write(action, idsOf(input, ...targetKeys), () => this.linkedin.call(account, tool, input, true));
     const c = (action: string, tool: LinkedinTool, input: Record<string, unknown>, ...keys: string[]) =>
-      createOnce(action, aboutKey(input, ...keys), () => this.linkedin.call(account, tool, input, true));
+      createOnce(action, input, keys, () => this.linkedin.call(account, tool, input, true));
 
     return {
       account: row.externalAccount,
@@ -51,9 +51,6 @@ export class LinkedinService {
           "author",
           "commentary",
           "visibility",
-          "lifecycleState",
-          "container",
-          "images",
           "reshareContext",
         ),
       createArticleShare: (input) =>
@@ -64,23 +61,10 @@ export class LinkedinService {
           "author",
           "specificContent",
           "visibility",
-          "lifecycleState",
         ),
       createVideoPost: (input) =>
         c("create_video_post", "LINKEDIN_CREATE_VIDEO_POST", input, "video_urn", "commentary", "title", "visibility"),
-      uploadImage: (input) => w("upload_image", "LINKEDIN_UPLOAD_IMAGE", input, []),
-      uploadVideo: (input) => {
-        requireExactlyOneSource(input, "video_url", "Provide either `file` or `video_url`, not both (and not neither).");
-        return w("upload_video", "LINKEDIN_UPLOAD_VIDEO", input, ["video_url"]);
-      },
-      uploadDocument: (input) => {
-        requireExactlyOneSource(
-          input,
-          "document_url",
-          "Provide either `file` or `document_url`, not both (and not neither).",
-        );
-        return w("upload_document", "LINKEDIN_UPLOAD_DOCUMENT", input, ["document_url"]);
-      },
+      uploadVideo: (input) => w("upload_video", "LINKEDIN_UPLOAD_VIDEO", input, ["video_url"]),
       createComment: (input) =>
         c(
           "create_comment",
@@ -101,10 +85,4 @@ export class LinkedinService {
       getOrgPageStats: (input) => r("LINKEDIN_GET_ORG_PAGE_STATS", input),
     };
   }
-}
-
-function requireExactlyOneSource(input: Record<string, unknown>, urlKey: string, message: string): void {
-  const hasFile = input.file !== undefined && input.file !== null;
-  const hasUrl = typeof input[urlKey] === "string" && input[urlKey].trim().length > 0;
-  if (hasFile === hasUrl) throw new ConnectorError("invalid", message);
 }

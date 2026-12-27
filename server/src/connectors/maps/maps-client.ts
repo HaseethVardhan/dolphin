@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 
-import { ComposioService } from "../composio.service.ts";
+import { type Account, ComposioService } from "../composio.service.ts";
 
 /**
  * Composio changes what its tools take and give, so we name the version that this file was written for. Before
@@ -58,19 +58,13 @@ export const DEFAULT_PLACE_DETAILS_FIELD_MASK =
 
 export type MapsTool = keyof typeof GOOGLE_MAPS_TOOLS;
 
-/** Whose Google Maps it is, with the id that Composio gave the account. */
-export interface MapsAccount {
-  userId: string;
-  accountId: string;
-}
-
 /** Google Maps as Composio offers it. Access tracking and audit behavior live in `MapsService`. */
 @Injectable()
 export class MapsClient {
   constructor(@Inject(ComposioService) private readonly composio: ComposioService) {}
 
   /** Verifies that the connected Google Maps token works. Composio has no profile endpoint for Maps. */
-  async verify(account: MapsAccount): Promise<void> {
+  async verify(account: Account): Promise<void> {
     await this.call(account, "GOOGLE_MAPS_TEXT_SEARCH", {
       textQuery: "Google",
       maxResultCount: 1,
@@ -78,7 +72,7 @@ export class MapsClient {
     });
   }
 
-  call<T extends MapsTool>(account: MapsAccount, tool: T, input: Record<string, unknown>): Promise<unknown> {
+  call<T extends MapsTool>(account: Account, tool: T, input: Record<string, unknown>): Promise<unknown> {
     const allowed = new Set<string>(GOOGLE_MAPS_TOOLS[tool]);
     const cleaned = Object.fromEntries(
       Object.entries(input).filter(([key, value]) => value !== undefined && allowed.has(key)),
@@ -87,7 +81,7 @@ export class MapsClient {
   }
 
   /** Fetches a place photo through Composio for the authenticated chat preview card only. */
-  fetchPhoto(account: MapsAccount, photoReference: string, maxWidth = 480): Promise<unknown> {
+  fetchPhoto(account: Account, photoReference: string, maxWidth = 480): Promise<unknown> {
     return this.composio.run({
       ...account,
       tool: GOOGLE_MAPS_PHOTO_TOOL,

@@ -13,9 +13,6 @@ export interface CalendarAttendeeInput {
   email: string;
   optional?: boolean;
   displayName?: string;
-  comment?: string;
-  additionalGuests?: number;
-  resource?: boolean;
 }
 
 export interface CalendarReminderOverride {
@@ -96,10 +93,8 @@ export interface CreateEventInput {
   reminders?: CalendarRemindersInput;
   visibility?: CalendarVisibility;
   transparency?: CalendarTransparency;
-  eventType?: CalendarEventType;
   sendUpdates?: CalendarSendUpdates;
   createMeetingRoom?: boolean;
-  excludeOrganizer?: boolean;
   guestsCanModify?: boolean;
   guestsCanInviteOthers?: boolean;
   guestsCanSeeOtherGuests?: boolean;
@@ -109,29 +104,6 @@ export interface QuickAddEventInput {
   text: string;
   calendarId?: string;
   sendUpdates?: CalendarSendUpdates;
-}
-
-export interface UpdateEventInput {
-  eventId: string;
-  calendarId?: string;
-  startDatetime: string;
-  endDatetime?: string;
-  summary?: string;
-  description?: string;
-  location?: string;
-  timezone?: string;
-  eventDurationHour?: number;
-  eventDurationMinutes?: number;
-  attendees?: (string | CalendarAttendeeInput)[];
-  recurrence?: string[];
-  visibility?: CalendarVisibility;
-  transparency?: CalendarTransparency;
-  eventType?: CalendarEventType;
-  sendUpdates?: CalendarSendUpdates;
-  createMeetingRoom?: boolean;
-  guestsCanModify?: boolean;
-  guestsCanInviteOthers?: boolean;
-  guestsCanSeeOtherGuests?: boolean;
 }
 
 export interface PatchEventInput {
@@ -249,7 +221,6 @@ export type CalendarAccess = {
   getEvent: (input: GetEventInput) => Promise<unknown>;
   createEvent: (input: CreateEventInput) => Promise<unknown>;
   quickAddEvent: (input: QuickAddEventInput) => Promise<unknown>;
-  updateEvent: (input: UpdateEventInput) => Promise<unknown>;
   patchEvent: (input: PatchEventInput) => Promise<unknown>;
   deleteEvent: (input: DeleteEventInput) => Promise<unknown>;
   listEventInstances: (input: ListEventInstancesInput) => Promise<unknown>;

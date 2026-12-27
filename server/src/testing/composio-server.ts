@@ -73,8 +73,12 @@ export async function startComposio(address = "asha@gmail.com") {
     switch (tool) {
       case "GMAIL_GET_PROFILE":
         return { emailAddress: state.address, historyId: "1", messagesTotal: mails.length, threadsTotal: 1 };
-      case "GMAIL_FETCH_EMAILS":
+      case "GMAIL_FETCH_EMAILS": {
+        const [, sentTo] = /^in:sent to:"(.*)"$/.exec(String(input.query)) ?? [];
+        const sent = mails.filter(({ sender, to }) => sentTo && sender.includes(state.address) && to.includes(sentTo));
+        if (sentTo) return { messages: sent, nextPageToken: "" };
         return { messages: mails.slice(0, Number(input.max_results)), nextPageToken: "", resultSizeEstimate: mails.length };
+      }
       case "GMAIL_FETCH_MESSAGE_BY_THREAD_ID":
         return { messages: inThread, threadId: input.thread_id };
       case "GMAIL_LIST_LABELS":
@@ -244,6 +248,8 @@ export async function startComposio(address = "asha@gmail.com") {
             s3url: `${state.url}/download/${encodeURIComponent(state.downloadName)}`,
           },
         };
+      case "GOOGLEDOCS_GET_DOCUMENT_BY_ID":
+        return { documentId: input.id, body: { content: [{ startIndex: 1, paragraph: { elements: [{ startIndex: 1, endIndex: 7, textRun: { content: "Hello\n" } }] } }] } };
       case "GOOGLEDOCS_GET_DOCUMENT_PLAINTEXT":
         return { text: "Hello from Doc" };
       case "GOOGLESHEETS_SEARCH_SPREADSHEETS":

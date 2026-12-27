@@ -11,8 +11,9 @@ import {
   requireFilesLeft,
 } from "../drive-file-limit.ts";
 import { parseResponse } from "../workspace-helpers.ts";
-import { aboutKey, createWorkspaceRunner, idsOf, type WorkspaceReplyInfo } from "../workspace-runner.ts";
-import { type DriveAccount, DriveClient } from "./drive-client.ts";
+import { accountOf, type ReplyInfo } from "../reply-info.ts";
+import { createWorkspaceRunner, idsOf } from "../workspace-runner.ts";
+import { DriveClient } from "./drive-client.ts";
 
 const downloadResponseSchema = z
   .object({
@@ -43,9 +44,9 @@ export class DriveService {
     @Inject(AttachmentService) private readonly attachments: AttachmentService,
   ) {}
 
-  open(row: ConnectionRow, info: WorkspaceReplyInfo): DriveAccess {
-    const account: DriveAccount = { userId: row.userId, accountId: row.vendorConnectionId };
-    const { use, read, write, createOnce } = createWorkspaceRunner({
+  open(row: ConnectionRow, info: ReplyInfo): DriveAccess {
+    const account = accountOf(row, info);
+    const { use, read, write, createOnce, addOnce } = createWorkspaceRunner({
       connectorId: "google_drive",
       serviceName: "Google Drive",
       prisma: this.prisma,
@@ -84,32 +85,28 @@ export class DriveService {
           });
         }),
       createFile: (input) =>
-        createOnce("create_file", aboutKey(input, "name", "mimeType", "parents"), () =>
+        createOnce("create_file", input, ["name", "mimeType", "parents"], () =>
           this.drive.call(account, "GOOGLEDRIVE_CREATE_FILE", input, true),
         ),
       createFileFromText: (input) =>
-        createOnce("create_file_from_text", aboutKey(input, "file_name", "parent_id"), () =>
+        createOnce("create_file_from_text", input, ["file_name", "parent_id"], () =>
           this.drive.call(account, "GOOGLEDRIVE_CREATE_FILE_FROM_TEXT", input, true),
         ),
       createFolder: (input) =>
-        createOnce("create_folder", aboutKey(input, "name", "parent_id"), () =>
+        createOnce("create_folder", input, ["name", "parent_id"], () =>
           this.drive.call(account, "GOOGLEDRIVE_CREATE_FOLDER", input, true),
         ),
-      uploadFile: (input) =>
-        createOnce("upload_file", aboutKey(input, "file_to_upload", "folder_to_upload_to"), () =>
-          this.drive.call(account, "GOOGLEDRIVE_UPLOAD_FILE", input, true),
-        ),
       copyFileAdvanced: (input) =>
-        createOnce("copy_file", aboutKey(input, "fileId", "name", "parents"), () =>
-          this.drive.call(account, "GOOGLEDRIVE_COPY_FILE_ADVANCED", input, true),
+        createOnce("copy_file", input, ["fileId", "name", "parents"], () =>
+          this.drive.call(account, "GOOGLEDRIVE_COPY_FILE_ADVANCED", { supportsAllDrives: true, ...input }, true),
         ),
       createShortcut: (input) =>
-        createOnce("create_shortcut", aboutKey(input, "target_id", "name"), () =>
-          this.drive.call(account, "GOOGLEDRIVE_CREATE_SHORTCUT_TO_FILE", input, true),
+        createOnce("create_shortcut", input, ["target_id", "name"], () =>
+          this.drive.call(account, "GOOGLEDRIVE_CREATE_SHORTCUT_TO_FILE", { supportsAllDrives: true, ...input }, true),
         ),
       moveFile: (input) =>
         write("move_file", idsOf(input, "file_id", "add_parents"), () =>
-          this.drive.call(account, "GOOGLEDRIVE_MOVE_FILE", input, true),
+          this.drive.call(account, "GOOGLEDRIVE_MOVE_FILE", { supports_all_drives: true, ...input }, true),
         ),
       updateFileMetadata: (input) =>
         write("update_file_metadata", idsOf(input, "fileId"), () =>
@@ -121,20 +118,21 @@ export class DriveService {
         ),
       untrashFile: (input) =>
         write("untrash_file", idsOf(input, "file_id"), () =>
-          this.drive.call(account, "GOOGLEDRIVE_UNTRASH_FILE", input, true),
+          this.drive.call(account, "GOOGLEDRIVE_UNTRASH_FILE", { supportsAllDrives: true, ...input }, true),
         ),
-      listPermissions: (input) => read(() => this.drive.call(account, "GOOGLEDRIVE_LIST_PERMISSIONS", input)),
+      listPermissions: (input) => read(() => this.drive.call(account, "GOOGLEDRIVE_LIST_PERMISSIONS", { supportsAllDrives: true, ...input })),
       createPermission: (input) =>
-        write("create_permission", idsOf(input, "file_id"), () =>
-          this.drive.call(account, "GOOGLEDRIVE_CREATE_PERMISSION", input, true),
+        // They get a mail about it each time.
+        addOnce("create_permission", input, idsOf(input, "file_id"), () =>
+          this.drive.call(account, "GOOGLEDRIVE_CREATE_PERMISSION", { supports_all_drives: true, ...input }, true),
         ),
       updatePermission: (input) =>
         write("update_permission", idsOf(input, "fileId", "permissionId"), () =>
-          this.drive.call(account, "GOOGLEDRIVE_UPDATE_PERMISSION", input, true),
+          this.drive.call(account, "GOOGLEDRIVE_UPDATE_PERMISSION", { supportsAllDrives: true, ...input }, true),
         ),
       deletePermission: (input) =>
         write("delete_permission", idsOf(input, "file_id", "permission_id"), () =>
-          this.drive.call(account, "GOOGLEDRIVE_DELETE_PERMISSION", input, true),
+          this.drive.call(account, "GOOGLEDRIVE_DELETE_PERMISSION", { supportsAllDrives: true, ...input }, true),
         ),
     };
   }

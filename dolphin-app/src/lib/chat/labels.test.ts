@@ -25,18 +25,29 @@ describe('toAgentStep', () => {
     assert.equal(label('maps_nearby_search', 'failed', 'cafe'), 'Could not find nearby places');
   });
 
-  it('labels GitHub tools', () => {
-    assert.equal(label('github_find_repositories', 'running', 'dolphin'), 'Searching GitHub for “dolphin”');
-    assert.equal(label('github_create_issue', 'done', 'Fix bug'), 'Created issue “Fix bug”');
-    assert.equal(label('github_merge_pull_request', 'done', 'octo/app'), 'Merged PR in octo/app');
-    assert.equal(label('github_download_job_logs', 'failed', 'octo/app'), 'Could not read workflow job logs');
+  it('says in plain words what is done in the connected apps', () => {
+    const cases: [string, AgentStep['status'], string | null, string][] = [
+      ['github_find_repositories', 'running', 'dolphin', 'Searching GitHub for “dolphin”'],
+      ['github_create_issue', 'done', 'Fix bug', 'Created the issue “Fix bug”'],
+      ['github_get_issue', 'done', null, 'Read a GitHub issue'],
+      ['github_merge_pull_request', 'done', 'octo/app', 'Merged the pull request in octo/app'],
+      ['github_download_job_logs', 'failed', null, 'Could not read the log of a job'],
+      ['linkedin_create_post', 'running', 'Hello', 'Publishing the LinkedIn post “Hello”'],
+      ['linkedin_create_article_share', 'done', 'Launch', 'Shared “Launch” on LinkedIn'],
+      ['linkedin_delete_comment', 'failed', null, 'Could not delete the LinkedIn comment'],
+      ['sheets_upsert_rows', 'running', null, 'Updating rows'],
+      ['docs_create_document_markdown', 'done', 'Plan', 'Created “Plan”'],
+      ['drive_trash_file', 'declined', null, 'Did not move the file to the trash'],
+      ['delete_event', 'running', null, 'Deleting the event'],
+      ['update_reminder', 'done', 'marking done', 'Marked a reminder as done'],
+    ];
+    for (const [tool, status, subject, words] of cases) assert.equal(label(tool, status, subject), words);
   });
 
-  it('labels LinkedIn tools', () => {
-    assert.equal(label('linkedin_create_post', 'running', 'Hello'), 'Publishing LinkedIn post “Hello”');
-    assert.equal(label('linkedin_create_article_share', 'done', 'Launch'), 'Shared “Launch” on LinkedIn');
-    assert.equal(label('linkedin_get_network_size', 'done', '987654'), 'Checked follower count for 987654');
-    assert.equal(label('linkedin_delete_comment', 'failed', null), 'Could not delete LinkedIn comment');
+  it('still knows the tools that are only in old messages', () => {
+    for (const tool of ['update_event', 'drive_upload_file', 'linkedin_upload_image', 'sheets_list_drive_changes']) {
+      assert.notEqual(label(tool, 'done', null), 'Used a tool');
+    }
   });
 });
 
@@ -57,4 +68,12 @@ it('says what came of something that was asked, and what the user said', () => {
   assert.deepEqual(said({ status: 'declined', outcome: null }), ['Mail to priya@example.com was not sent', 'Declined']);
   assert.deepEqual(said({ status: 'expired', outcome: null, tool: 'delete_event', subject: null }), ['Did not delete the event', 'Expired']);
   assert.equal(label('send_mail', 'waiting', 'x'), 'Waiting for your approval');
+});
+
+it('sends the user to look when nobody knows whether it was done, or only a part was', () => {
+  const event = { tool: 'create_event', subject: 'Dentist', app: { name: 'Google Calendar' }, status: 'approved', isAlways: false, scope: null };
+  const what = (change: Partial<Approval>) => approvalLabelsOf({ ...event, ...change } as Approval).what;
+  assert.equal(what({ outcome: 'failed' }), 'Could not create “Dentist”');
+  assert.equal(what({ outcome: 'failed', remark: 'unknown' }), 'Not confirmed. Look in Google Calendar');
+  assert.equal(what({ outcome: 'done', remark: 'partly' }), 'Only partly done. Look in Google Calendar');
 });

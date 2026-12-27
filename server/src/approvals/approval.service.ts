@@ -9,7 +9,6 @@ import {
   NOBODY_KNOWS,
   type OpenCall,
   openCalls,
-  type Plugins,
   type ReplyProgress,
   subjectOf,
   type ToolCall,
@@ -17,8 +16,9 @@ import {
   withOutputs,
 } from "../agent-core/index.ts";
 import { type RunKey, saveEnd } from "../chat/run-lease.ts";
-import { type ConnectionRow, ConnectionService } from "../connectors/connection.service.ts";
+import { ConnectionService } from "../connectors/connection.service.ts";
 import { ConnectorError } from "../connectors/connector-error.ts";
+import type { OpenPlugins } from "../connectors/known-people.ts";
 import { targetIdOf } from "../connectors/workspace-helpers.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
 import {
@@ -27,12 +27,16 @@ import {
   approvalFor,
   askedBefore,
   CARRY_OUT_MS,
+  isForAccount,
   isPending,
   keyOf,
   purposeOf,
 } from "./approval.ts";
 import { ApprovalStore, type Wanted } from "./approval.store.ts";
 import { cardOf, targetOf } from "./cards.ts";
+import { asInput, guestsIn } from "./cards/values.ts";
+import { isException } from "./exceptions.ts";
+import { loadedBy } from "./loads.ts";
 import { type Action, actionOf } from "./policy.ts";
 
 const LOOK_AGAIN_MS = 1_000;
@@ -46,7 +50,10 @@ export interface AskingRun extends RunKey {
 }
 
 /** What was agreed to and done so far decides what has to be asked. */
-type Asking = Pick<AskingRun, "userId" | "progress" | "approvals">;
+type Asking = Pick<AskingRun, "userId" | "approvals"> & {
+  /** Null on a call, where nobody hands it on. */
+  progress: ReplyProgress | null;
+};
 
 /**
  * Stands between Dolphin and the apps of the user. Reading is free. Whatever changes something is asked about
@@ -67,14 +74,14 @@ export class ApprovalService {
   ) {}
 
   /** Whether the user has to agree to a call first. When that cannot be found out, they do. */
-  async isNeeded(run: Asking, call: ToolCall, plugins: Plugins): Promise<boolean> {
+  async isNeeded(run: Asking, call: ToolCall, plugins: OpenPlugins): Promise<boolean> {
     const action = actionOf(call.tool, call.input);
     if (!action) return false;
     try {
       // Asked each time, because the user can take it back while a reply goes on.
       const connection = await this.connections.find(run.userId, action.app);
-      if (!connection?.alwaysApproved.includes(action.id)) return !isCovered(run, call, action);
-      return await this.isException(call, action, plugins);
+      if (isCovered(run, call, action)) return false;
+      return !connection?.alwaysApproved.includes(action.id) || (await isException(call, action, plugins, run.progress));
     } catch (error) {
       this.logger.warn(`Could not tell whether ${call.tool} is allowed, so the user is asked: ${String(error)}`);
       return true;
@@ -85,7 +92,7 @@ export class ApprovalService {
    * Asks the user about the calls that the last step left open. False when there is nothing to ask after all, and
    * the reply can go on: it wanted the same as before, or something that cannot be done.
    */
-  async ask(run: AskingRun, plugins: Plugins, timeZone?: string): Promise<boolean> {
+  async ask(run: AskingRun, plugins: OpenPlugins, timeZone?: string): Promise<boolean> {
     const asked: Approval[] = [];
     const outputs: { call: ToolCall; output: ToolOutput }[] = [];
     // One after the other, so that they are asked in the order that Dolphin wants them.
@@ -107,9 +114,9 @@ export class ApprovalService {
    * for each call whether it is asked about, agreed to for good, or why it cannot be done. `before` is all that the call
    * has asked for so far. What is on its way already, in the same words, is not put there again.
    */
-  async prepare({ userId, before }: { userId: string; before: Approval[] }, onCallId: string, calls: ToolCall[], plugins: Plugins, timeZone?: string) {
+  async prepare({ userId, before }: { userId: string; before: Approval[] }, onCallId: string, calls: ToolCall[], plugins: OpenPlugins, timeZone?: string) {
     // A call can last an hour, so a yes to one change in a document covers no other.
-    const run: Asking = { userId, approvals: [], progress: { steps: [], text: "" } };
+    const run: Asking = { userId, approvals: [], progress: null };
     const wanted: Wanted[] = [];
     const results: ("asked" | "agreed" | ToolOutput)[] = [];
     for (const call of calls) {
@@ -125,7 +132,7 @@ export class ApprovalService {
         results.push(question);
         continue;
       }
-      const onCall = { id: onCallId, purpose: purposeOf(call, question.recipients) };
+      const onCall = { id: onCallId, purpose: purposeOf(call, question.app === "gmail" ? question.recipients : []) };
       const isAsked = await this.isNeeded(run, call, plugins);
       const isAlways = !isAsked && question.isException;
       const agreed = { status: "approved" as const, isAlways, isException: false, decidedAt: question.askedAt };
@@ -139,7 +146,7 @@ export class ApprovalService {
    * Does what the user has agreed to, and notes what came of the rest. False when the run should not go on: the
    * reply was paused, or another run has it. `open` opens the apps for one thing that was agreed to, and `onChange` is called after each.
    */
-  async settle(run: AskingRun, open: (approval: Approval) => Plugins, onChange: () => void): Promise<boolean> {
+  async settle(run: AskingRun, open: (approval: Approval) => OpenPlugins, onChange: () => void): Promise<boolean> {
     for (const call of openCalls(run.progress.steps)) {
       const approval = approvalFor(run.approvals, call);
       if (approval?.status !== "approved" || approval.output) continue;
@@ -172,14 +179,7 @@ export class ApprovalService {
     });
   }
 
-  /** A mail to somebody whom the user has not named: a mail that Dolphin read may have talked it into that. */
-  private async isException({ tool, input }: ToolCall, { app }: Action, { mail }: Plugins): Promise<boolean> {
-    if (app !== "gmail" || !mail) return false;
-    const preview = await mail.preview(tool, input);
-    return (preview?.strangers.length ?? 0) > 0;
-  }
-
-  private async questionFor(run: Pick<Asking, "userId">, call: OpenCall, plugins: Plugins, timeZone?: string): Promise<Approval | ToolOutput> {
+  private async questionFor(run: Pick<Asking, "userId">, call: OpenCall, plugins: OpenPlugins, timeZone?: string): Promise<Approval | ToolOutput> {
     const { tool, input, callId, step } = call;
     const action = actionOf(tool, input);
     const connection = action && (await this.connections.find(run.userId, action.app));
@@ -187,7 +187,7 @@ export class ApprovalService {
     try {
       // Without knowing who gets a mail, there is nothing that the user could agree to.
       const mail = action.app === "gmail" && plugins.mail ? await plugins.mail.preview(tool, input) : null;
-      const card = await cardOf(call, action, { plugins, timeZone, mail });
+      const { card, pins } = await cardOf(call, action, { plugins, timeZone, mail });
       return {
         id: randomUUID(),
         callId,
@@ -199,9 +199,11 @@ export class ApprovalService {
         action: action.id,
         connectionId: connection.id,
         account: connection.externalAccount,
+        vendorConnectionId: connection.vendorConnectionId,
         card,
         target: targetOf(input),
-        recipients: mail ? [...mail.to, ...mail.cc, ...mail.bcc] : [],
+        recipients: mail ? [...mail.to, ...mail.cc, ...mail.bcc] : guestsIn(asInput(input)),
+        ...(pins && { pins }),
         isException: connection.alwaysApproved.includes(action.id),
         status: "pending",
         isAlways: false,
@@ -223,7 +225,7 @@ export class ApprovalService {
     run: AskingRun,
     approval: Approval,
     call: ToolCall,
-    open: (approval: Approval) => Plugins,
+    open: (approval: Approval) => OpenPlugins,
   ): Promise<ToolOutput | null> {
     const { userId, id: replyId } = run;
     if (!(await this.store.start(userId, run, approval.id))) return null;
@@ -245,9 +247,9 @@ export class ApprovalService {
   }
 
   /** The user agreed to it for the account that they saw. */
-  private async refusalOf(userId: string, { app, account }: Approval): Promise<ToolOutput | null> {
-    const connection: ConnectionRow | undefined = await this.connections.find(userId, app);
-    if (connection?.status === "active" && connection.externalAccount === account) return null;
+  private async refusalOf(userId: string, approval: Approval): Promise<ToolOutput | null> {
+    const connection = await this.connections.find(userId, approval.app);
+    if (connection?.status === "active" && isForAccount(approval, connection)) return null;
     return { type: "error-text", value: "The app was disconnected or connected to another account since the user agreed, so nothing was done." };
   }
 
@@ -278,15 +280,20 @@ function answerFromBefore(before: Approval | undefined): ToolOutput | null {
 }
 
 /**
- * Editing a document takes many small steps, and the user agreed to edit this one, or to make it. That holds until
- * the reply is over. Deleting data is asked about by itself.
+ * Editing a document takes many small steps, and the user agreed to edit this one, or to make it. That holds until the
+ * reply is over. Taking something away is asked about by itself, but for the text of a document that this reply has
+ * written. So is an address that is opened, unless it stood on a card that they agreed to.
  */
 function isCovered({ approvals, progress }: Asking, { input }: ToolCall, { app, id }: Action): boolean {
-  if ((app !== "google_docs" && app !== "google_sheets") || id !== "edit") return false;
+  if (app !== "google_docs" && app !== "google_sheets") return false;
   const target = targetOf(input);
   if (!target) return false;
-  const isAgreed = approvals.some((other) => other.status === "approved" && other.app === app && other.action === "edit" && other.target === target);
-  return isAgreed || madeIn(progress).has(target);
+  const agreed = approvals.filter(({ status }) => status === "approved");
+  const isOwn = progress !== null && madeIn(progress).has(target);
+  const isAgreed = id === "edit" && (isOwn || agreed.some((other) => other.app === app && other.action === "edit" && other.target === target));
+  if (!isAgreed && !(isOwn && app === "google_docs" && id === "delete")) return false;
+  const seen = agreed.map(({ card }) => [card.text, ...card.details.map(({ value }) => value)].join("\n")).join("\n");
+  return loadedBy(input).every((address) => seen.includes(address));
 }
 
 /** The documents and spreadsheets that this reply has made. */

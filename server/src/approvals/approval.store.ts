@@ -9,7 +9,7 @@ import { leaseEnd, type RunKey, toStored } from "../chat/run-lease.ts";
 import { allowAlways } from "../connectors/connection.service.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { changeForUser } from "../prisma/user-lock.ts";
-import { type Approval, approvalsOf, type Decision, decided, isOfCall, isPending, superseded } from "./approval.ts";
+import { type Approval, approvalsOf, type Decision, decided, isForAccount, isOfCall, isPending, superseded } from "./approval.ts";
 
 /** Nobody gets as many messages in an hour, and that is the longest a call can be. */
 const MOST_SINCE_A_CALL = 300;
@@ -44,8 +44,9 @@ export class ApprovalStore {
       if (!isPending(asked)) return before.some(isPending) ? reply : await closeWaiting(tx, reply);
 
       if (decision === "always") {
-        const connection = { id: asked.connectionId, userId, connectorId: asked.app };
-        await allowAlways(tx, connection, asked.action, true);
+        const connection = await tx.orm.public.ConnectorConnection.first({ id: asked.connectionId, userId });
+        // They said it of the account that they saw, and another one may have taken its place.
+        if (connection && isForAccount(asked, connection)) await allowAlways(tx, { userId, connectorId: asked.app }, asked.action, true);
       }
       const approvals = toStored(decided(before, id, decision));
       if (approvalsOf({ approvals }).some(isPending)) {

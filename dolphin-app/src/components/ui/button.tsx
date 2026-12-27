@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentRef, ReactNode, Ref } from 'react';
 import { Pressable } from 'react-native';
 
 import { Icon } from '@/components/ui/icon';
@@ -10,6 +10,13 @@ import { Text } from '@/components/ui/text';
 const VARIANTS = {
   primary: {
     surface: 'bg-primary web:hover:bg-primary-hover',
+    tone: 'onPrimary',
+    icon: 'text-primary-foreground',
+    dot: 'bg-primary-foreground',
+  },
+  /** Takes something away for good. */
+  destructive: {
+    surface: 'bg-destructive web:hover:opacity-90',
     tone: 'onPrimary',
     icon: 'text-primary-foreground',
     dot: 'bg-primary-foreground',
@@ -47,6 +54,7 @@ interface ButtonProps {
   /** The shortcut that does the same, see `shortcutLabel`. */
   keys?: string | null;
   disabled?: boolean;
+  ref?: Ref<ComponentRef<typeof Pressable>>;
 }
 
 /** Shows our loading mark and stops responding while `busyTitle` is set. */
@@ -60,12 +68,14 @@ export function Button({
   busyTitle,
   keys,
   disabled = false,
+  ref,
 }: ButtonProps) {
   const isBusy = busyTitle !== undefined;
   const look = disabled && !isBusy ? DISABLED : VARIANTS[variant];
 
   return (
     <Press
+      ref={ref}
       accessibilityRole="button"
       accessibilityState={{ busy: isBusy, disabled: disabled || isBusy }}
       disabled={disabled || isBusy}
@@ -86,7 +96,7 @@ export function Button({
       ) : (
         leading
       )}
-      <Text variant="label" tone={look.tone}>
+      <Text variant="label" tone={look.tone} numberOfLines={1} className="shrink">
         {busyTitle ?? title}
       </Text>
       {keys && !isBusy ? (

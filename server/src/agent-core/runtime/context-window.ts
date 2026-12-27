@@ -18,7 +18,7 @@ export function contextWindow(): number {
 
 /**
  * How many tokens of the chat and of tool results fit in one request. `overhead` is what the instructions and the tools
- * take: 4,000 tokens without any app, and 18,000 with all of them.
+ * take: 4,000 tokens without any app, and 16,000 with all of them.
  */
 export function contextRoom(overhead: number): number {
   const window = contextWindow();

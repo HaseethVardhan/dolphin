@@ -30,6 +30,8 @@ export interface Approval {
   isAlways: boolean;
   /** How it went, once it is approved. */
   outcome: 'running' | 'done' | 'failed' | null;
+  /** `unknown`: the app did not answer, so nobody knows whether it was done. `partly`: some of it did not work. */
+  remark?: 'unknown' | 'partly';
   /** How much of the reply's text was there before it. */
   at: number;
   /** Only while it is pending. */
@@ -46,7 +48,10 @@ export interface ApprovalCard {
   text: string | null;
   hint: string | null;
   isWarning: boolean;
+  /** It takes something away, or cannot be taken back. */
   isRisky: boolean;
+  /** What the button says then, such as "Delete". */
+  yes?: string | null;
 }
 
 export type Decision = 'approve' | 'always' | 'decline';

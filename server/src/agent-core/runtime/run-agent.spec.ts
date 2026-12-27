@@ -27,6 +27,7 @@ import {
   type WorkDesk,
   withoutUnknownLinks,
 } from "../index.ts";
+import { CALENDAR_TOOLS, MAIL_TOOLS, READING_TOOLS } from "../tools/index.ts";
 import { classifyFailure } from "./failure.ts";
 
 interface ModelRequest {
@@ -418,7 +419,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
       replies = [replyWithText(["Hi."])];
       await collect(runAgent({ history: question, mail: app, calendar: app }));
 
-      assert.equal(names(0).length, 3 + 8 + 19);
+      assert.equal(names(0).length, READING_TOOLS.length + MAIL_TOOLS.length + CALENDAR_TOOLS.length);
       assert.ok(!names(0).includes("findAppTool"));
       assert.doesNotMatch(String(requests[0]?.body.messages[0]?.content), /findAppTool/);
     });
@@ -449,8 +450,8 @@ describe("runAgent", { timeout: 10_000 }, () => {
     });
 
     it("leaves room for the tools when a chat is long, and says how much was sent", async () => {
-      // About 110,000 tokens, which fit when there are no apps.
-      const long = Array.from({ length: 198 }, (_, index) => ({ role: index % 2 ? ("assistant" as const) : ("user" as const), content: `${index} ${"शब्द ".repeat(170)}` }));
+      // About 113,700 tokens, which fit when there are no apps.
+      const long = Array.from({ length: 198 }, (_, index) => ({ role: index % 2 ? ("assistant" as const) : ("user" as const), content: `${index} ${"शब्द ".repeat(174)}` }));
       const compact = mock.fn(async () => question);
       replies = [replyWithText(["Yes."])];
       await collect(runAgent({ history: [...long, ...question], compact }));
