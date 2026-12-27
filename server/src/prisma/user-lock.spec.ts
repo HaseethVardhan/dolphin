@@ -20,7 +20,7 @@ describe("the lock of a user", { timeout: 60_000 }, () => {
   before(async () => {
     database = await startTestDatabase();
     const { db } = await import("./db.ts");
-    const transaction: typeof db.transaction = async (...args: Parameters<typeof db.transaction>) => {
+    const transaction = async (...args: Parameters<typeof db.transaction>) => {
       open += 1;
       most = Math.max(most, open);
       return db.transaction(...args).finally(() => (open -= 1));
