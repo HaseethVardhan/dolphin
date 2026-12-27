@@ -8,7 +8,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { INestApplication } from "@nestjs/common";
 
 import { DOCS_TOOLS, DRIVE_TOOLS, SHEETS_TOOLS } from "../agent-core/tools/index.ts";
-import { MOST_BYTES, MOST_FILES_A_DAY } from "../files/attachment.service.ts";
 import { startChatApp } from "../testing/chat-app.ts";
 import { startComposio } from "../testing/composio-server.ts";
 import { replyWithText, replyWithToolCalls, type Respond } from "../testing/model-server.ts";
@@ -24,12 +23,16 @@ let userId: string;
 let token: string;
 let responses: Respond[];
 let asked: string[];
+let MOST_BYTES: number;
+let MOST_FILES_A_DAY: number;
 
 before(async () => {
   chat = await startChatApp((body, response) => {
     asked.push(body);
     (responses.shift() ?? replyWithText(["Done."]))(response);
   });
+  // It opens the database when it is loaded, so it has to wait until that is the one of the test.
+  ({ MOST_BYTES, MOST_FILES_A_DAY } = await import("../files/attachment.service.ts"));
   composio = await startComposio(ADDRESS);
   ({ app, url } = await chat.startServer());
 });
