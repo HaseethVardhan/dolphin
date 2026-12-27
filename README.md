@@ -1,3 +1,5 @@
+<img src="dolphin-app/public/icon.svg" width="72" height="72" alt="The Dolphin logo">
+
 # Dolphin
 
 **Hand over the task. Get back the work.**
