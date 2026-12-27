@@ -18,8 +18,8 @@ import {
   VOICE_RATE,
 } from '@/lib/call/audio-types';
 
-/** Before Android 12 there is no way to ask for a call's sound, and with it for echo cancellation. */
-const HEARS_ITSELF = Platform.OS === 'android' && Number(Platform.Version) < 31;
+/** Media playback does not reliably run echo cancellation on Android, so gate the mic while Dolphin speaks. */
+const HEARS_ITSELF = Platform.OS === 'android';
 
 export async function openDeviceAudio({ onSound, onTaken }: AudioHandlers): Promise<CallAudio> {
   if ((await AudioManager.requestRecordingPermissions()) !== 'Granted') throw new AudioError('blocked');
@@ -31,7 +31,6 @@ export async function openDeviceAudio({ onSound, onTaken }: AudioHandlers): Prom
       options: ['defaultToSpeaker', 'allowBluetoothHFP'],
       notifyOthersOnDeactivation: true,
     },
-    ...(!HEARS_ITSELF && { android: { mode: 'inCommunication' as const } }),
   });
   const cleanUp: (() => unknown)[] = [];
   let isClosed = false;
@@ -50,7 +49,7 @@ export async function openDeviceAudio({ onSound, onTaken }: AudioHandlers): Prom
 
     const voice = new AudioContext({
       sampleRate: VOICE_RATE,
-      ...(!HEARS_ITSELF && { androidOutputProfile: 'voiceCommunication' as const }),
+      ...(Platform.OS === 'android' && { androidOutputProfile: 'media' as const }),
     });
     cleanUp.push(() => voice.close());
     const queue = voice.createBufferQueueSource();
