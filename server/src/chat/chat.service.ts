@@ -21,6 +21,7 @@ import { toWriterInput } from "../jobs/reports.ts";
 import { MemoryService } from "../memory/memory.service.ts";
 import { saidIn } from "../memory/memory.store.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
+import { watch } from "../pulse/pulse.ts";
 import {
   type AssistantMessage,
   type ChatMessage,
@@ -69,6 +70,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   ) {}
 
   onApplicationBootstrap(): void {
+    watch("replies", () => this.runs.size);
     void this.recover();
     this.recoveryTimer = setInterval(() => void this.recover(), LOOK_FOR_ABANDONED_EVERY_MS);
     this.recoveryTimer.unref();

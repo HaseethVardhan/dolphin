@@ -23,6 +23,32 @@ npm test
 The chat tests need Postgres. They start one of their own, or use the empty database in
 `TEST_DATABASE_URL`.
 
+## Start and health
+
+- The server does not start without `SUPABASE_URL` and the `LLM_` settings, with a database somewhere else to which the line is not encrypted, or with a user of Postgres who does not own the tables: with row level security that one would see an empty chat for everybody. What Dolphin will do without, such as web search, is in the log (`settings.ts`).
+- `GET /health` gives 200 when the database answers and 503 when it does not. It keeps its answer for 5 seconds, so anyone may ask.
+- Each minute the log has one line with numbers and nothing else (`src/pulse`):
+
+  ```
+  replies=3 lines=1 calls=1 model=34 refused=0 mistakes=0 connections=4 idle=2 waiting=0 memoryMb=310 heapMb=180 filesMb=12 longestStopMs=41
+  ```
+
+  `model` is how often the model was asked in that minute, and `refused` how many requests the gate sent away. `waiting` above 0 means that the database has more to do than it can. `longestStopMs` is how long something kept everybody else waiting.
+- A promise that nobody waits for goes into the log and ends nothing. After an exception that nobody catches the server hands over its replies and ends, and the next one goes on with them.
+
+## Who gets in
+
+`src/gate/gate.ts` looks at each request before anything of it is read. A stranger could otherwise fill the memory of the server with requests that are only half there. `create-app.ts` puts it in front of everything else.
+
+- It asks `SupabaseAuthGuard` who it is, which also keeps out anonymous users, sign-ins for another app, and whoever is blocked (`user_profiles.blocked_at`) or deleted. Calls ask the same guard. The guards at the controllers stay, for whoever starts a module without the gate.
+- **The keys for signing in are kept while Supabase does not answer.** They are renewed every 10 minutes, and nobody waits for it.
+- **Each user may ask fast, but not without end** (`paces`). Pausing, stopping, saying no and deleting are counted apart from everything else, so they always work. These are not the limits of the day, see `src/usage`.
+- **Users are never counted by their address.** Mobile networks in India put thousands of people behind one.
+- A request that comes too fast gets 429, `Retry-After` and no `code`: the app waits and tries again. Files get 503, because the app that people have takes 429 for the end of the day.
+- `UNLIMITED_USER_IDS` are let through as they come, as for the limits of the day.
+
+What goes wrong is told in one way (`gate/error.filter.ts`). A mistake of ours gets a short id, which is in the answer and in the log. **Nothing that a user wrote is logged:** Postgres repeats values in its messages, so of its errors only the kind, the table and the rule are.
+
 ## Agent runtime
 
 `src/agent-core` is the one agent that chat, voice and background jobs will share. Set the `LLM_*` variables from `.env.example`, then call `runAgent()` from any service:

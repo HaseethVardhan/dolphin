@@ -28,7 +28,8 @@ export async function takeTurn(isBackground: boolean, signal: AbortSignal): Prom
   asked.push(Date.now());
 }
 
-function inLastMinute(): number {
+/** How often this server has asked the model in the last minute. */
+export function inLastMinute(): number {
   asked = asked.filter((at) => at > Date.now() - MINUTE_MS);
   return asked.length;
 }

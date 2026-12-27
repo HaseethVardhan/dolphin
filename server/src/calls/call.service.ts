@@ -37,6 +37,7 @@ import { JobService } from "../jobs/job.service.ts";
 import { lastTextOf } from "../jobs/reports.ts";
 import { MemoryService } from "../memory/memory.service.ts";
 import type { MemoryItem } from "../memory/memory.types.ts";
+import { watch } from "../pulse/pulse.ts";
 import { uuidOf } from "../uuid-of.ts";
 import { answersTo, describeCards, nameOf } from "./call-cards.ts";
 import { EARLIER_MESSAGES, toCallContext, toChatNote } from "./call-context.ts";
@@ -146,6 +147,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   ) {}
 
   onApplicationBootstrap(): void {
+    watch("calls", () => this.calls.size);
     this.memory.beforeDeletion((userId) => this.drop(userId));
     void this.recover();
     this.timer = setInterval(() => void this.recover(), LOOK_FOR_ABANDONED_EVERY_MS);

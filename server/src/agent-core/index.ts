@@ -1,3 +1,4 @@
+export { inLastMinute } from "./providers/pace.ts";
 export { sarvamKey } from "./providers/sarvam-key.ts";
 export { AgentError, classifyFailure } from "./runtime/failure.ts";
 export { contextWindow, isNearlyFull } from "./runtime/context-window.ts";

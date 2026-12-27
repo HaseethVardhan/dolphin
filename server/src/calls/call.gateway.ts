@@ -14,6 +14,7 @@ import { type RawData, WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
 
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
+import { watch } from "../pulse/pulse.ts";
 import { type Caller, CallService } from "./call.service.ts";
 import { voiceOf, voiceSchema } from "./voices.ts";
 
@@ -53,6 +54,7 @@ export class CallGateway implements OnApplicationBootstrap, BeforeApplicationShu
   onApplicationBootstrap(): void {
     this.server = this.host.httpAdapter.getHttpServer() as Server;
     this.server.on("upgrade", this.onUpgrade);
+    watch("lines", () => this.lines.clients.size);
   }
 
   beforeApplicationShutdown(): void {
