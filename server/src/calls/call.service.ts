@@ -34,6 +34,8 @@ const LOOK_FOR_ABANDONED_EVERY_MS = 10_000;
 const COMES_BACK_WITHIN_MS = 20_000;
 const LONGEST_CALL_S = 60 * 60;
 const LAST_WARNING_S = 60;
+/** To save the end of a call. Until the app hears that it is over, the microphone stays on. */
+const TELLS_WITHIN_MS = 3_000;
 const LONGEST_NEWS = 2_500;
 const DAY_MS = 24 * 60 * 60_000;
 const CHAT_TRIES = 40;
@@ -48,12 +50,14 @@ const HEARD_AHEAD_MS = 10_000;
 /** Listening, thinking and speaking cost about 2 rupees a minute. */
 const minutesSchema = z.coerce.number().int().positive().catch(30);
 
-export type CallEnd = EndReason | "hungUp" | "limit" | "elsewhere";
+export type CallEnd = EndReason | "hungUp" | "limit" | "tooLong" | "elsewhere";
 export type Refusal = "limit" | "over" | "unavailable";
 
 /** The app of the user, once it is on the line. */
 export interface Caller extends Phone {
-  onEnd: (reason: CallEnd, seconds: number) => void;
+  /** Without `isSaved` the line stays open until `onSaved`, because the chat does not have the call yet. */
+  onEnd: (reason: CallEnd, seconds: number, isSaved: boolean) => void;
+  onSaved: () => void;
   /** Dolphin has put something into the chat. */
   onChatChange: () => void;
 }
@@ -64,6 +68,8 @@ interface LiveCall extends CallKey {
   /** Longer work that is done after this, and reminders that come after it, have not been brought up yet. */
   readonly newsSince: Date;
   readonly mostSeconds: number;
+  /** Whether that is an hour, or what was left of the day. */
+  readonly endsAs: "tooLong" | "limit";
   /** From before this server had it. */
   readonly secondsBefore: number;
   caller: Caller | null;
@@ -79,6 +85,10 @@ interface LiveCall extends CallKey {
   readonly calledAt: Date;
   timer: NodeJS.Timeout | undefined;
   release: () => void;
+  /** Once it is, it only goes away when the user deletes it. */
+  isInChat: boolean;
+  /** The user has deleted everything. */
+  isDeleted: boolean;
 }
 
 /** Holds the calls that go on here, and writes them into the chat. */
@@ -87,6 +97,10 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   private readonly logger = new Logger(CallService.name);
   /** One for each user. */
   private readonly calls = new Map<string, LiveCall>();
+  /** The newest connection of each user that is still being put through. */
+  private readonly connecting = new Map<string, Promise<Refusal | null>>();
+  /** Calls that are over for the user, and wait for their place in the chat. */
+  private readonly ending = new Set<LiveCall>();
   private readonly summaries = new Set<Promise<void>>();
   /** Calls without a word are not in the chat, but they cost as much. */
   private readonly wordless = new Map<string, { at: number; seconds: number }[]>();
@@ -101,6 +115,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   ) {}
 
   onApplicationBootstrap(): void {
+    this.memory.beforeDeletion((userId) => this.drop(userId));
     void this.recover();
     this.timer = setInterval(() => void this.recover(), LOOK_FOR_ABANDONED_EVERY_MS);
     this.timer.unref();
@@ -121,6 +136,18 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
 
   /** Puts the app through to its call, which can be one that it lost. Null when it can talk. */
   async connect(userId: string, id: string, voice: Voice, caller: Caller): Promise<Refusal | null> {
+    // One after the other: an app that lost its connection can be back before the first one is through.
+    const before = this.connecting.get(userId)?.catch(() => {});
+    const connecting = Promise.resolve(before).then(() => this.putThrough(userId, id, voice, caller));
+    this.connecting.set(userId, connecting);
+    try {
+      return await connecting;
+    } finally {
+      if (this.connecting.get(userId) === connecting) this.connecting.delete(userId);
+    }
+  }
+
+  private async putThrough(userId: string, id: string, voice: Voice, caller: Caller): Promise<Refusal | null> {
     const current = this.calls.get(userId);
     if (current?.id === id) {
       // The old connection may not have noticed yet that it is gone.
@@ -141,12 +168,12 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     if (!row && (await this.store.exists(userId, id))) return "over";
     const secondsBefore = row?.callSeconds ?? 0;
     const daily = minutesSchema.parse(process.env.CALL_MINUTES_PER_DAY) * 60;
-    const mostSeconds = Math.min(LONGEST_CALL_S, daily - (used - secondsBefore));
+    const left = daily - (used - secondsBefore);
+    const mostSeconds = Math.min(LONGEST_CALL_S, left);
     if (mostSeconds <= secondsBefore) return "limit";
-    // Another connection of the same user was faster.
-    if (this.calls.has(userId)) return "unavailable";
 
-    const call = this.open(key, caller, { row, voice, secondsBefore, mostSeconds });
+    const endsAs = left > LONGEST_CALL_S ? "tooLong" : "limit";
+    const call = this.open(key, caller, { row, voice, secondsBefore, mostSeconds, endsAs });
     this.calls.set(userId, call);
     call.conversation.start();
     this.logger.log(`Call ${id} ${row ? "goes on" : "starts"}`);
@@ -179,6 +206,18 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     if (call) void this.end(call, "hungUp");
   }
 
+  /** Before everything of the user is deleted. Nothing of their call may be written down after that. */
+  private async drop(userId: string): Promise<void> {
+    await this.connecting.get(userId)?.catch(() => null);
+    const call = this.calls.get(userId);
+    for (const one of [...(call ? [call] : []), ...this.ending]) {
+      if (one.userId === userId) one.isDeleted = true;
+    }
+    if (!call) return;
+    this.forget(call);
+    call.caller?.onEnd("hungUp", this.secondsOf(call), true);
+  }
+
   /** The connection is gone, but the user may be back in a moment. */
   lose(userId: string, caller: Caller): void {
     const call = this.callOf(userId, caller);
@@ -198,7 +237,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   private open(
     key: CallKey,
     caller: Caller,
-    { row, voice, secondsBefore, mostSeconds }: { row: MessageRow | null; voice: Voice; secondsBefore: number; mostSeconds: number },
+    { row, voice, ...limits }: { row: MessageRow | null; voice: Voice } & Pick<LiveCall, "secondsBefore" | "mostSeconds" | "endsAs">,
   ): LiveCall {
     let release = () => {};
     // The host sleeps when it sees no traffic, and it does not see that someone is thinking.
@@ -229,8 +268,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
       ...key,
       conversation,
       caller,
-      secondsBefore,
-      mostSeconds,
+      ...limits,
       startedAt: new Date(),
       // Nobody was there to bring it up while the call had no server.
       newsSince: new Date(Date.now() - (row ? COMES_BACK_WITHIN_MS + TICK_MS : 0)),
@@ -244,6 +282,8 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
       calledAt: row?.createdAt ?? new Date(),
       timer: setInterval(() => void this.tick(call), TICK_MS),
       release,
+      isInChat: row !== null,
+      isDeleted: false,
     };
     return call;
   }
@@ -304,7 +344,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     // The same message has the same id, so a step that is tried again does not send it twice.
     const id = uuidOf(`${call.id} ${text}`);
     for (let attempt = 1; attempt <= CHAT_TRIES; attempt += 1) {
-      if (await this.store.addMessage(call.userId, id, text)) {
+      if (await this.store.addMessage(call.userId, id, text, () => !call.isDeleted)) {
         call.known.add(id);
         call.caller?.onChatChange();
         return;
@@ -341,7 +381,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
       return this.end(call, "hungUp");
     }
     const left = call.mostSeconds - this.secondsOf(call);
-    if (left <= 0) return this.end(call, "limit");
+    if (left <= 0) return this.end(call, call.endsAs);
     if (left <= LAST_WARNING_S && !call.isWarned) {
       call.isWarned = true;
       call.conversation.tell({ line: "almostOver" });
@@ -350,7 +390,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
       if ((await this.save(call)) === "lost") {
         this.logger.warn(`Call ${call.id} goes on elsewhere`);
         this.forget(call);
-        call.caller?.onEnd("elsewhere", this.secondsOf(call));
+        call.caller?.onEnd("elsewhere", this.secondsOf(call), true);
         return;
       }
       await this.bringNews(call);
@@ -395,7 +435,10 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
   /** A call in which the user said nothing leaves no trace. */
   private async save(call: LiveCall): Promise<Saved> {
     if (!hasWords(call)) return "saved";
-    return this.store.save(call, { said: call.conversation.said, seconds: this.secondsOf(call) });
+    const progress = { said: call.conversation.said, seconds: this.secondsOf(call) };
+    const saved = await this.store.save(call, progress, () => !call.isInChat && !call.isDeleted);
+    if (saved === "saved") call.isInChat = true;
+    return saved;
   }
 
   private forget(call: LiveCall): void {
@@ -410,6 +453,18 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     const seconds = this.secondsOf(call);
     this.forget(call);
     this.logger.log(`Call ${call.id} ends after ${Math.round(seconds)} s: ${reason}`);
+    let isSaved = false;
+    this.ending.add(call);
+    const saving = this.saveEndOf(call, seconds).finally(() => {
+      isSaved = true;
+      this.ending.delete(call);
+    });
+    await Promise.race([saving, delay(TELLS_WITHIN_MS, undefined, { ref: false })]);
+    call.caller?.onEnd(reason, seconds, isSaved);
+    if (!isSaved) void saving.then(() => call.caller?.onSaved());
+  }
+
+  private async saveEndOf(call: LiveCall, seconds: number): Promise<void> {
     let row: MessageRow | null = null;
     await saveEnd(
       async () => {
@@ -420,7 +475,6 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
       () => this.shutdown.signal.aborted,
       (error) => this.warn(call, error),
     );
-    call.caller?.onEnd(reason, seconds);
     if (row) this.summarize(row);
   }
 
