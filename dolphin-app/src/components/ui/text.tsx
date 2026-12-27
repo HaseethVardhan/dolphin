@@ -1,4 +1,5 @@
-import { Text as NativeText, type TextProps as NativeTextProps } from 'react-native';
+import type { Ref } from 'react';
+import { Text as NativeText, type TextInstance, type TextProps as NativeTextProps } from 'react-native';
 
 import { cn } from '@/components/ui/styles';
 
@@ -34,6 +35,7 @@ const TONES = {
 interface TextProps extends NativeTextProps {
   variant?: keyof typeof VARIANTS;
   tone?: keyof typeof TONES;
+  ref?: Ref<TextInstance>;
 }
 
 export function Text({ variant = 'body', tone = 'default', className, ...props }: TextProps) {

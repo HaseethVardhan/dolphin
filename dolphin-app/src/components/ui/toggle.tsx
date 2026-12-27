@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 
 import { EASE_OUT } from '@/components/ui/motion';
+import { pressOnSpace } from '@/components/ui/press-on-space';
 import { cn, FOCUS_RING, HOVER } from '@/components/ui/styles';
 
 interface ToggleProps {
@@ -24,6 +25,7 @@ export function Toggle({ label, isOn, onChange, disabled = false }: ToggleProps)
       disabled={disabled}
       hitSlop={10}
       onPress={() => onChange(!isOn)}
+      {...(!disabled && pressOnSpace(() => onChange(!isOn)))}
       className={cn('rounded-full disabled:opacity-40', FOCUS_RING)}>
       {({ pressed }) => {
         const width = pressed ? 24 : 20;

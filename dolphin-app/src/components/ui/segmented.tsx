@@ -1,6 +1,7 @@
 import { Pressable, View } from 'react-native';
 
 import { LiquidPill } from '@/components/ui/motion';
+import { pressOnSpace } from '@/components/ui/press-on-space';
 import { cn, FOCUS_RING } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 
@@ -37,6 +38,7 @@ export function Segmented<Value extends string>({
             aria-checked={option.value === value}
             hitSlop={{ top: 6, bottom: 6 }}
             onPress={() => onChange(option.value)}
+            {...pressOnSpace(() => onChange(option.value))}
             className={cn('h-8 flex-1 items-center justify-center rounded-full', FOCUS_RING)}>
             <Text variant="label" tone={option.value === value ? 'default' : 'soft'}>
               {option.label}
