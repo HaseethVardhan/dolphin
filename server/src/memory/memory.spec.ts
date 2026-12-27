@@ -1137,6 +1137,40 @@ describe("memory system", { timeout: 60_000 }, () => {
     assert.deepEqual(Object.keys(left.data).sort(), ["category", "key", "value"]);
   });
 
+  it("keeps a fact that is still true beside a new one with the same label", async () => {
+    const userId = randomUUID();
+    const learn = async (say: string, fact: object) => {
+      const { replyId } = await exchange(userId, say);
+      await delay(5);
+      await answerJobs(() => ({ semantic: [fact] }));
+      await jobs.runExtract({ userId, replyId });
+      return (await store.listActive(userId)).map(({ content }) => content).sort();
+    };
+    await learn("I want to learn the guitar", { action: "add", key: "goal", content: "Wants to learn the guitar" });
+    const both = ["Wants to learn the guitar", "Wants to lose 5 kg"];
+    assert.deepEqual(await learn("I want to lose 5 kg", { action: "add", key: "Goal", content: "Wants to lose 5 kg" }), both);
+    // A job that is tried again does not save it a third time.
+    assert.deepEqual(await learn("I want to lose 5 kg", { action: "add", key: "goal", content: "Wants to learn the guitar" }), both);
+    assert.deepEqual(await learn("Make it 8 kg", { action: "replace", key: "goal_2", content: "Wants to lose 8 kg" }), [both[0], "Wants to lose 8 kg"]);
+  });
+
+  it("saves no more than there is room for, and says what to do", async () => {
+    const userId = randomUUID();
+    const rows = (count: number, type: "semantic" | "prospective") =>
+      Array.from({ length: count }, (_, at) => ({ id: randomUUID(), userId, type, content: `${type} ${at}`, data: { key: `k${at}` }, sourceMessageIds: [], needsIndexing: false }));
+    await db.orm.public.Memory.createAndCount(rows(1_000, "semantic"));
+    const fact = { type: "semantic" as const, key: "pet", content: "Has a cat" };
+    assert.match((await store.saveMemory(userId, fact)).warning ?? "", /1000 facts, which is the most. Ask the user/);
+    // What takes the place of another one still fits.
+    assert.equal((await store.saveMemory(userId, { ...fact, key: "k7" })).warning, undefined);
+
+    const reminders = rows(200, "prospective");
+    await db.orm.public.Memory.createAndCount(reminders);
+    await db.orm.public.Reminder.createAndCount(reminders.map(({ id }) => ({ memoryId: id, userId, kind: "remind" as const, triggerType: "time" as const, dueAt: new Date("2030-01-01T10:00:00Z") })));
+    const { warning } = await store.saveMemory(userId, { type: "prospective", content: "Call mom", dueAt: "2030-01-02T10:00:00Z" });
+    assert.match(warning ?? "", /200 open reminders, which is the most/);
+  });
+
   it("does not let an old message change what a newer one said", async () => {
     const userId = randomUUID();
     const old = await exchange(userId, "I live in Pune.");

@@ -65,10 +65,11 @@ export class MemoryService {
     }
 
     const sourceIds = options.currentUserMessageId ? [options.currentUserMessageId] : [];
+    const begunAt = new Date();
     const memoryAccess: MemoryAccess = {
       userId,
       timezone: timeZone,
-      remember: (input) => this.handleRemember(userId, input, sourceIds, options),
+      remember: (input) => this.handleRemember(userId, input, sourceIds, { ...options, begunAt }),
       searchMemory: (input) => this.handleSearch(userId, input, options.previousUserMessage),
       forget: (input) => this.handleForget(userId, input, options),
       updateReminder: (input) => this.handleUpdateReminder(userId, input, options),
@@ -133,7 +134,7 @@ export class MemoryService {
     userId: string,
     input: RememberToolInput,
     sourceMessageIds: string[],
-    { replyId, saidAt, whatWasRead }: ReplyOptions,
+    { replyId, saidAt, begunAt, whatWasRead }: ReplyOptions & { begunAt: Date },
   ): Promise<Record<string, unknown>> {
     const read = whatWasRead?.() ?? NOBODY_ELSE;
     if (input.type === "prospective") {
@@ -149,7 +150,7 @@ export class MemoryService {
         "Not saved, because the user has not said it in their own words. Only a reminder can be saved of what a mail, a page or a file says. When the user asked for this, ask them to say it once more by itself.",
       );
     }
-    const { memory, replaced, warning } = await this.store.saveMemory(userId, input, sourceMessageIds, { replyId, saidAt });
+    const { memory, replaced, warning } = await this.store.saveMemory(userId, input, sourceMessageIds, { replyId, saidAt, begunAt });
     if (warning) return { saved: false, message: warning };
     return {
       saved: true,

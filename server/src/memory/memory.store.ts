@@ -48,6 +48,7 @@ const SHORT_ANSWER = 30;
 /** "In a minute" can be over by the time Dolphin has saved it. What is older than this was never meant to be due. */
 const LATEST_DUE_MS = 5 * 60_000;
 const HAS_PASSED = "That time has already passed. Look up what time it is now, and ask the user when they mean if it is not clear.";
+const IS_DELETED = "The user has just deleted everything, so nothing is saved.";
 const NO_RULE = "The repeatRule cannot be read, or it comes more often than once an hour, which is the most. Use an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.";
 /** How many reminders are looked at together. */
 const REMINDER_BATCH = 100;
@@ -58,6 +59,8 @@ interface Origin {
   replyId?: string;
   /** When the user said it. What they said later is newer, whichever is saved first. */
   saidAt?: Date;
+  /** When the work on it began. If the user has deleted everything since then, it is not saved. */
+  begunAt?: Date;
 }
 
 interface SavedMemory {
@@ -217,6 +220,12 @@ function notSaved({ type, content }: RememberInput, warning: string): SavedMemor
     updatedAt: now,
   };
   return { memory, warning };
+}
+
+/** Deleting waits for the same lock, so it is either over by now, or takes this away with the rest. */
+async function isDeletedSince(tx: Transaction, userId: string, begunAt: Date | undefined): Promise<boolean> {
+  const deletion = begunAt && (await tx.orm.public.AccountDeletion.first({ userId }));
+  return Boolean(deletion && deletion.createdAt >= begunAt);
 }
 
 async function timezoneOf(tx: Pick<Transaction, "orm">, userId: string): Promise<string> {
@@ -516,11 +525,12 @@ export class MemoryStore {
     const importance = input.importance ?? (input.type === "procedural" ? 4 : 3);
 
     if (input.type === "prospective") {
-      return this.saveReminderMemory(userId, input, sourceMessageIds, { importance, expiresAt, timezone, replyId: origin.replyId });
+      return this.saveReminderMemory(userId, input, sourceMessageIds, { ...origin, importance, expiresAt, timezone });
     }
 
     if (input.type === "procedural") {
       const result = await this.withUserLock(userId, async (tx) => {
+        if (await isDeletedSince(tx, userId, origin.begunAt)) return notSaved(input, IS_DELETED);
         const rules = await tx.orm.public.Memory.where({
           userId,
           type: "procedural",
@@ -565,6 +575,7 @@ export class MemoryStore {
     const autoPinned = key ? PINNED_SEMANTIC_KEYS.has(key) : false;
 
     const result = await this.withUserLock(userId, async (tx) => {
+      if (await isDeletedSince(tx, userId, origin.begunAt)) return { ...notSaved(input, IS_DELETED), isNew: false };
       let replaced: SavedMemory["replaced"] = null;
       let existingPinned = false;
 
@@ -597,6 +608,11 @@ export class MemoryStore {
           await tx.orm.public.Memory.where({ id: match.id })
             .updateAndCount({ status: "replaced", needsIndexing: true });
         }
+      }
+
+      if (!replaced && candidates.filter((row) => isUnexpired(row, now)).length >= MEMORY_LIMITS.facts) {
+        const warning = `There are already ${MEMORY_LIMITS.facts} facts, which is the most. Ask the user what can go, forget it, and then save this.`;
+        return { ...notSaved(input, warning), isNew: false };
       }
 
       const pinnedCount =
@@ -637,8 +653,9 @@ export class MemoryStore {
       return { memory: toMemoryItem(created), replaced, isNew: true };
     });
 
-    if (result.isNew) await this.index(userId, result.memory.id);
-    return { memory: result.memory, replaced: result.replaced };
+    const { isNew, ...saved } = result;
+    if (isNew) await this.index(userId, saved.memory.id);
+    return saved;
   }
 
   /** Replaces an existing procedural rule by ID with a new conflicting rule. */
@@ -648,8 +665,10 @@ export class MemoryStore {
     content: string,
     trigger: string,
     sourceMessageIds: string[] = [],
+    { begunAt }: Origin = {},
   ): Promise<MemoryItem | null> {
     return this.withUserLock(userId, async (tx) => {
+      if (await isDeletedSince(tx, userId, begunAt)) return null;
       const old = await tx.orm.public.Memory.first({
         id: oldId,
         userId,
@@ -705,7 +724,7 @@ export class MemoryStore {
     userId: string,
     input: RememberInput,
     sourceMessageIds: string[],
-    { importance, expiresAt, timezone, replyId }: { importance: number; expiresAt: Date | null; timezone: string; replyId?: string },
+    { importance, expiresAt, timezone, replyId, begunAt }: Origin & { importance: number; expiresAt: Date | null; timezone: string },
   ): Promise<SavedMemory> {
     const kind: ReminderKind = input.kind ?? "remind";
     const triggerType: ReminderTriggerType = input.triggerType ?? (input.dueAt ? "time" : "topic");
@@ -752,10 +771,12 @@ export class MemoryStore {
       needsIndexing: !isTimed,
     };
 
-    const { memory, reminder } = await this.withUserLock(userId, async (tx) => {
-      const open = await tx.orm.public.Reminder.where({ userId, triggerType })
+    const saved = await this.withUserLock(userId, async (tx) => {
+      if (await isDeletedSince(tx, userId, begunAt)) return { warning: IS_DELETED };
+      const allOpen = await tx.orm.public.Reminder.where({ userId })
         .where((r) => or(r.status.eq("pending"), r.status.eq("waiting_approval")))
         .all();
+      const open = allOpen.filter((reminder) => reminder.triggerType === triggerType);
       const rows = await tx.orm.public.Memory.where({ userId, status: "active" })
         .where((m) => m.id.in(open.map(({ memoryId }) => memoryId)))
         .all();
@@ -784,6 +805,9 @@ export class MemoryStore {
         const moved = await tx.orm.public.Reminder.where({ memoryId: earlier.id }).updateFirst(schedule);
         if (updated && moved) return { memory: updated, reminder: moved };
       }
+      if (allOpen.length >= MEMORY_LIMITS.openReminders) {
+        return { warning: `There are already ${MEMORY_LIMITS.openReminders} open reminders, which is the most. Ask the user which ones can go, cancel them, and then save this one.` };
+      }
 
       const id = randomUUID();
       const createdMemory = await tx.orm.public.Memory.create({ id, userId, type: "prospective", pinned: false, status: "active", ...values });
@@ -791,6 +815,8 @@ export class MemoryStore {
       return { memory: createdMemory, reminder: createdReminder };
     });
 
+    if (saved.warning !== undefined) return notSaved(input, saved.warning);
+    const { memory, reminder } = saved;
     if (memory.needsIndexing) await this.index(userId, memory.id);
     return { memory: toMemoryItem(memory, reminder) };
   }

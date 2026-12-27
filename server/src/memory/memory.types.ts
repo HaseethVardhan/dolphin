@@ -24,6 +24,9 @@ export const MEMORY_LIMITS = {
   pinnedSemantic: 20,
   /** Max active procedural rules always loaded in system prompt. */
   procedural: 30,
+  /** The model decides what is saved, and a mistake of it must end somewhere. */
+  facts: 1_000,
+  openReminders: 200,
   /** Memories of one kind that are read for that, because some may have expired. */
   loadedRows: 200,
   /** Prospective reminders/tasks due within this window are always loaded. */

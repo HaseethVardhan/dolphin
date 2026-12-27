@@ -23,7 +23,14 @@ import type { Models } from "../prisma/contract.d.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
 import { runBackgroundJson, runBackgroundText } from "./memory-llm.ts";
 import { type DueReminder, type ForgottenRow, MemoryStore, saidIn } from "./memory.store.ts";
-import { estimateTextTokens, MEMORY_LIMITS, type MemoryItem, SEMANTIC_CATEGORIES } from "./memory.types.ts";
+import {
+  estimateTextTokens,
+  MEMORY_LIMITS,
+  type MemoryItem,
+  normalizeMemoryKey,
+  PINNED_SEMANTIC_KEYS,
+  SEMANTIC_CATEGORIES,
+} from "./memory.types.ts";
 import { holdsSecret } from "./secrets.ts";
 
 const EXTRACT_QUEUE = "dolphin-memory-extract";
@@ -376,6 +383,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   /** Post-reply job: extract semantic facts & procedural corrections from the latest exchange, or from a call. */
   async runExtract({ userId, replyId }: ExtractPayload): Promise<void> {
     if (!process.env.LLM_API_KEY) return;
+    const begunAt = new Date();
     const exchange = await this.store.getExchange(userId, replyId);
     if (!exchange) return;
     const { userMessages, assistantMessage, isAnswerRead } = exchange;
@@ -408,6 +416,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       "4. Use fixed short English `key` labels (e.g. diet, name, city, job, allergies, friend_rohan) so updates match across languages.",
       "5. If a fact replaces an existing key with a new value, output action='replace' with the SAME key.",
       "   When the user adds to one that is still true, such as another allergy, `content` and `value` have the old and the new.",
+      "   Another fact of the same kind beside it, such as a second goal, is new: action='add' with a key of its own, such as goal_fitness.",
       "6. If already saved identically (including by a tool call during this reply), output action='skip' or omit it.",
       "7. NEVER create reminders or tasks here (reminders are only saved by the `remember` tool). What the user asks to be reminded of is not a fact either.",
       "8. NEVER save passwords, OTPs, PINs, CVVs, or card numbers.",
@@ -448,17 +457,20 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       const now = await this.store.getExchange(userId, replyId);
       if (now?.userMessages.length !== userMessages.length) return;
       const sourceMessageIds = [...userMessages, ...(assistantMessage ? [assistantMessage] : [])].map(({ id }) => id);
-      const origin = { saidAt: userMessages.at(-1)?.createdAt };
+      const origin = { saidAt: userMessages.at(-1)?.createdAt, begunAt };
+      const known = new Map(existing.semantic.map(({ data, content }) => [normalizeMemoryKey(String(data.key ?? "")), content]));
 
       for (const item of facts) {
         if (item.action === "skip") continue;
-        await this.store.saveMemory(
+        const key = item.action === "add" ? ownKey(item.key, item.content, known) : item.key;
+        known.set(normalizeMemoryKey(key), item.content);
+        const { warning } = await this.store.saveMemory(
           userId,
           {
             type: "semantic",
             content: item.content,
             category: item.category,
-            key: item.key,
+            key,
             value: item.value,
             importance: item.importance,
             pinned: item.pinned,
@@ -467,6 +479,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
           sourceMessageIds,
           origin,
         );
+        if (warning) this.logger.warn(`A fact of ${userId} was not saved: ${warning}`);
       }
 
       for (const rule of rules) {
@@ -474,7 +487,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
         if (holdsSecret(rule.content)) continue;
         const replaced =
           rule.action === "replace" && rule.replaceId
-            ? await this.store.replaceProcedural(userId, rule.replaceId, rule.content, rule.trigger, sourceMessageIds)
+            ? await this.store.replaceProcedural(userId, rule.replaceId, rule.content, rule.trigger, sourceMessageIds, origin)
             : null;
         // Also when the model names a rule that is not there.
         if (!replaced) {
@@ -487,8 +500,9 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
               importance: rule.importance,
             },
             sourceMessageIds,
+            origin,
           );
-          if (warning) this.logger.warn(`A rule of ${userId} was not saved: they have the most there can be`);
+          if (warning) this.logger.warn(`A rule of ${userId} was not saved: ${warning.split("\n", 1)}`);
         }
       }
     } catch (error) {
@@ -800,6 +814,19 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       return withoutSummary;
     }
   }
+}
+
+/**
+ * A new fact must not push out one that is still true, only because the model gives both the same label. Of what is
+ * pinned there is only one, such as a name or a city, and there the new one counts.
+ */
+function ownKey(key: string, content: string, known: Map<string, string>): string {
+  const label = normalizeMemoryKey(key);
+  const isTaken = (other: string) => known.has(other) && known.get(other) !== content;
+  if (PINNED_SEMANTIC_KEYS.has(label) || !isTaken(label)) return key;
+  let number = 2;
+  while (isTaken(`${label}_${number}`)) number += 1;
+  return `${label}_${number}`;
 }
 
 /** Above what it is about, in a notification. */
