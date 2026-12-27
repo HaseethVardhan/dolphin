@@ -21,7 +21,7 @@ import { cn, FOCUS_RING, HOVER } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 import { MOST_FILES } from '@/lib/attachments/file-kind';
 import { FILE_SOURCES, type FileSource, PickError } from '@/lib/attachments/pick';
-import { keepDraft, readDraft } from '@/lib/chat/kept';
+import { draftOf } from '@/lib/chat/kept';
 import type { Attachment, ReplyStatus, UserMessage } from '@/lib/chat/types';
 import { forgetFirstTask, readFirstTask } from '@/lib/first-task';
 import { HAS_KEYBOARD } from '@/lib/touch';
@@ -81,7 +81,8 @@ export const Composer = memo(function Composer({
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const isMotionReduced = useReducedMotion();
   // A visitor can type their first task before they have an account, and a page can be gone before it is sent.
-  const [text, setText] = useState(() => [readFirstTask(), readDraft(userId)].filter(Boolean).join('\n\n'));
+  const [kept] = useState(() => draftOf(userId));
+  const [text, setText] = useState(() => [readFirstTask(), kept.text].filter(Boolean).join('\n\n'));
   const [isFocused, setIsFocused] = useState(false);
   const [height, setHeight] = useState(LINE_HEIGHT);
   const draft = useDraft();
@@ -99,16 +100,16 @@ export const Composer = memo(function Composer({
   useEffect(forgetFirstTask, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => keepDraft(userId, text), KEEP_AFTER_MS);
+    const timer = setTimeout(() => kept.keep(text), KEEP_AFTER_MS);
     // Nobody may ask us again before the page or the app is gone.
     const leaving = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') keepDraft(userId, text);
+      if (state !== 'active') kept.keep(text);
     });
     return () => {
       clearTimeout(timer);
       leaving.remove();
     };
-  }, [userId, text]);
+  }, [kept, text]);
 
   useImperativeHandle(ref, () => ({
     putBack: ({ text: before, attachments = [] }) => {
@@ -121,7 +122,7 @@ export const Composer = memo(function Composer({
   function deliver() {
     onSend(trimmedText, draft.take());
     setText('');
-    keepDraft(userId, '');
+    kept.keep('');
     setIsPicking(false);
   }
 

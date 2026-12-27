@@ -8,7 +8,7 @@ import {
   type Unsent,
   updateReply,
 } from '@/lib/chat/changes';
-import { adviceFor, SIGNED_OUT, toChatError } from '@/lib/chat/errors';
+import { adviceFor, ChatError, SIGNED_OUT, toChatError } from '@/lib/chat/errors';
 import { followReply, wait } from '@/lib/chat/follow';
 import type {
   AssistantMessage,
@@ -65,8 +65,8 @@ const FIRST_WAIT_MS = 500;
 const INSIST_FOR_MS = 30_000;
 /** By then it is no longer only slow. */
 const LOST_AFTER_MS = 8_000;
-/** After that a message may no longer be what the user wants to say. */
-const SEND_AGAIN_WITHIN_MS = 10 * 60_000;
+/** After that it may no longer be what the user wants, and they decide. */
+const STANDS_FOR_MS = 10 * 60_000;
 const OPEN_AGAIN_MS = 5_000;
 const LONGEST_WAIT_MS = 5 * 60_000;
 /** The answer to longer work can come at any moment, but nobody waits for it by the second. */
@@ -308,7 +308,7 @@ export class ChatSession {
 
   /** What got lost on its way goes out by itself once the server is there again, so nobody finds it later. */
   private sendWhatWaits(): void {
-    const isFresh = ({ createdAt }: UserMessage) => Date.now() - Date.parse(createdAt) < SEND_AGAIN_WITHIN_MS;
+    const isFresh = ({ createdAt }: UserMessage) => Date.now() - Date.parse(createdAt) < STANDS_FOR_MS;
     for (const change of [...this.changes]) {
       if (change.type !== 'unsent' || change.isAgain) continue;
       const { message } = change;
@@ -331,6 +331,7 @@ export class ChatSession {
     this.unfollow();
     this.changes = [...this.changes, change];
     this.set({ notice: null });
+    const madeAt = Date.now();
 
     this.enqueue(async () => {
       // What this is about may have gone, when the change before it failed.
@@ -338,7 +339,7 @@ export class ChatSession {
         return this.settle(change);
       }
       try {
-        const answer = await this.insist(request);
+        const answer = await this.insist(request, madeAt);
         this.confirmed = confirmChange(this.confirmed, change, answer);
         if (change.type === 'send') this.keeper?.forget(change.message.id);
         this.settle(change);
@@ -366,10 +367,11 @@ export class ChatSession {
    * Asks for something that the user did, until there is an answer or it has taken too long. While the app is closed it
    * waits, and then asks again: the system may have cut the connection, and nobody was there to see that it failed.
    */
-  private async insist<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  private async insist<T>(request: (signal: AbortSignal) => Promise<T>, madeAt: number): Promise<T> {
     let startedAt = Date.now();
     let pauseMs = FIRST_WAIT_MS;
     while (true) {
+      if (Date.now() - madeAt > STANDS_FOR_MS) throw new ChatError('unreachable');
       const { signal } = this.life;
       const asking = new AbortController();
       this.asking = asking;
@@ -383,13 +385,15 @@ export class ChatSession {
         clearTimeout(slow);
         const chatError = toChatError(error);
         const waitMs = Math.max(pauseMs, chatError.waitMs);
+        const isOver = !signal.aborted && Date.now() + waitMs - startedAt > INSIST_FOR_MS;
+        if (chatError.kind !== 'unreachable' || isOver) {
+          this.set({ isConnectionLost: false });
+          throw chatError;
+        }
         if (signal.aborted) {
           await this.opened();
           startedAt = Date.now();
           pauseMs = FIRST_WAIT_MS;
-        } else if (chatError.kind !== 'unreachable' || Date.now() + waitMs - startedAt > INSIST_FOR_MS) {
-          this.set({ isConnectionLost: false });
-          throw chatError;
         } else {
           this.set({ isConnectionLost: true });
           await wait(waitMs, signal);

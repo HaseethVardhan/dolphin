@@ -505,6 +505,28 @@ describe('ChatSession', () => {
     session.close();
   });
 
+  it('leaves a message to the user when they come back much later', TEST, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const api = createApi();
+    let cut = () => {};
+    api.send.mock.mockImplementationOnce(
+      () => new Promise((_, reject) => { cut = () => reject(new ChatError('unreachable')); }),
+    );
+    const session = open(api);
+    await until(session, isReady);
+    session.send('Book a cab for 6');
+    await wait(5);
+    session.close();
+    cut();
+    await wait(5);
+    t.mock.timers.setTime(Date.now() + 60 * 60_000);
+    session.open();
+    await until(session, sentAs('failed'));
+    await wait(20);
+    assert.equal(api.send.mock.callCount(), 1);
+    session.close();
+  });
+
   it('does not wait for a request from before the app was away', TEST, async () => {
     const hangs = (signal: AbortSignal) =>
       new Promise<never>((_, reject) => {
