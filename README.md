@@ -6,6 +6,10 @@ Dolphin is a personal agent for life and work in India. Type to it or call it, i
 
 Built on [Sarvam AI](https://www.sarvam.ai) for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), as one app for web, iOS and Android.
 
+[![A call with Dolphin: asked in Hinglish, answered with a birthday wish in Marathi](docs/demo.gif)](dolphin-app/public/demo.mp4)
+
+**[Watch the 15-second demo with sound](dolphin-app/public/demo.mp4).** It is one uncut call in the real app. "मम्मी का birthday है! मराठी में दो line की wish chat में भेज दो." The wish is in the chat before the call ends. The caller is a Sarvam voice, and everything Dolphin hears, says and writes is live.
+
 ## What it does today
 
 | | |

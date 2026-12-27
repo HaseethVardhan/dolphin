@@ -8,6 +8,7 @@ import { InCharge } from '@/components/landing/in-charge';
 import { NightShore } from '@/components/landing/night-shore';
 import { Overnight } from '@/components/landing/overnight';
 import { Questions } from '@/components/landing/questions';
+import { RealCall } from '@/components/landing/real-call';
 import { SiteHeader } from '@/components/landing/site-header';
 import { WhatItHas } from '@/components/landing/what-it-has';
 import { YourWords } from '@/components/landing/your-words';
@@ -44,6 +45,7 @@ export function HomeScreen() {
         <FinishedWork />
         <Overnight />
         <YourWords />
+        <RealCall />
         <WhatItHas />
         <InCharge />
         <Questions />
