@@ -10,6 +10,7 @@ import {
 } from "../agent-core/index.ts";
 import { transcriptOf } from "../calls/transcript.ts";
 import { describeFiles, type FileInfo, filesOf, toFileInfo } from "../files/attached-file.ts";
+import { GOOGLE_MAPS_ENABLED } from "../connectors/catalog.ts";
 import { lastTextOf, reportsIn } from "../jobs/reports.ts";
 import type { Models } from "../prisma/contract.d.ts";
 import { extractMapsPreview, type PlacePreview, type RoutePreview } from "./maps-preview.ts";
@@ -77,7 +78,7 @@ export function toReply(
   progress: ReplyProgress,
 ): AssistantMessage {
   const { steps, text } = describeProgress(progress);
-  const maps = extractMapsPreview(progress.steps);
+  const maps = GOOGLE_MAPS_ENABLED ? extractMapsPreview(progress.steps) : { places: [], route: null };
   return {
     id,
     role: "assistant",

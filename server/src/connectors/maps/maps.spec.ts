@@ -10,6 +10,7 @@ import type { INestApplication } from "@nestjs/common";
 import { startChatApp } from "../../testing/chat-app.ts";
 import { startComposio } from "../../testing/composio-server.ts";
 import { replyWithText, replyWithToolCalls, type Respond } from "../../testing/model-server.ts";
+import { GOOGLE_MAPS_ENABLED } from "../catalog.ts";
 
 const APP = "http://localhost:8081/connections";
 
@@ -86,7 +87,30 @@ async function say(text: string, ...steps: Respond[]) {
 
 const did = (tool: string) => composio.requests.filter((request) => request.tool === tool);
 
-describe("Google Maps connector", () => {
+describe("Google Maps hidden while disabled", { skip: GOOGLE_MAPS_ENABLED }, () => {
+  it("hides google_maps from /connectors, rejects direct access, and omits it from model prompt and tools", async () => {
+    const list = (await ask("GET", "/connectors")).body.connectors;
+    assert.equal(
+      list.some((c: { id: string }) => c.id === "google_maps"),
+      false,
+    );
+
+    const start = await ask("POST", "/connectors/google_maps/start", { returnUrl: APP });
+    assert.equal(start.status, 400);
+
+    const photo = await ask("GET", "/connectors/google_maps/photo?ref=places/a/photos/b");
+    assert.equal(photo.status, 404);
+
+    const reply = await say("Best biryani in Vizag?");
+    assert.equal(reply.status, "finished");
+    assert.doesNotMatch(asked[0], /Google Maps/i);
+    assert.doesNotMatch(asked[0], /maps_text_search/);
+    assert.equal(reply.places, undefined);
+    assert.equal(reply.route, undefined);
+  });
+});
+
+describe("Google Maps connector", { skip: !GOOGLE_MAPS_ENABLED }, () => {
   it("lists google_maps, connects via Composio, and disconnects cleanly", async () => {
     const beforeList = (await ask("GET", "/connectors")).body.connectors;
     const mapsBefore = beforeList.find((c: { id: string }) => c.id === "google_maps");

@@ -12,6 +12,7 @@ import { waitUntil } from "@prisma/compute";
 
 import { classifyFailure, estimateTokens, isNearlyFull, runAgent } from "../agent-core/index.ts";
 import { CalendarService } from "../connectors/calendar/calendar.service.ts";
+import { GOOGLE_MAPS_ENABLED } from "../connectors/catalog.ts";
 import { DocsService } from "../connectors/docs/docs.service.ts";
 import { DriveService } from "../connectors/drive/drive.service.ts";
 import { GmailService } from "../connectors/gmail/gmail.service.ts";
@@ -220,7 +221,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
         this.drive.connectionOf(userId),
         this.docs.connectionOf(userId),
         this.sheets.connectionOf(userId),
-        this.maps.connectionOf(userId),
+        GOOGLE_MAPS_ENABLED ? this.maps.connectionOf(userId) : Promise.resolve(undefined),
       ]);
       const requestId = userRows.at(-1)?.id ?? run.id;
       const onUse = (connectionId: string) => this.store.tagSourceConnection(run.id, userId, connectionId);

@@ -5,7 +5,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/decorators/current-user.decorator.ts";
 import { PrismaService } from "../prisma.service.ts";
 import type { Models } from "../prisma/contract.d.ts";
-import { CONNECTOR_IDS, type ConnectorId, CONNECTORS } from "./catalog.ts";
+import { CONNECTOR_IDS, type ConnectorId, CONNECTORS, GOOGLE_MAPS_ENABLED } from "./catalog.ts";
 import { ComposioService } from "./composio.service.ts";
 import { ConnectorError } from "./connector-error.ts";
 import { CalendarClient } from "./calendar/calendar-client.ts";
@@ -94,6 +94,9 @@ export class ConnectionService {
   async complete(user: AuthenticatedUser, from: Return): Promise<Connector> {
     const attempt = await this.attemptOf(user.id, from);
     const id = attempt.connectorId as ConnectorId;
+    if (!GOOGLE_MAPS_ENABLED && id === "google_maps") {
+      throw new ConnectorError("not_found", "This connector is not available.");
+    }
     const accountId = attempt.vendorConnectionId;
     const { name } = CONNECTORS[id];
 

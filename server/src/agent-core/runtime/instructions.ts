@@ -1,3 +1,5 @@
+import { GOOGLE_MAPS_ENABLED } from "../../connectors/catalog.ts";
+
 const LANGUAGE =
   "Reply in the language or mix of languages the user uses, and in the same script: when they write Hindi in English letters, you do too, and when they write English, you reply in English.";
 const INSTRUCTIONS = [
@@ -303,7 +305,9 @@ export function instructionsFor(
     ...(role === "dolphin" ? [driveAccount === undefined ? WITHOUT_DRIVE : aboutDrive(driveAccount)] : []),
     ...(role === "dolphin" ? [docsAccount === undefined ? WITHOUT_DOCS : aboutDocs(docsAccount)] : []),
     ...(role === "dolphin" ? [sheetsAccount === undefined ? WITHOUT_SHEETS : aboutSheets(sheetsAccount)] : []),
-    ...(role === "dolphin" ? [mapsAccount === undefined ? WITHOUT_MAPS : aboutMaps(mapsAccount)] : []),
+    ...(role === "dolphin" && GOOGLE_MAPS_ENABLED
+      ? [mapsAccount === undefined ? WITHOUT_MAPS : aboutMaps(mapsAccount)]
+      : []),
     ...(underWay === undefined ? [] : role === "caller" ? [underWay] : [WORK, underWay]),
     `Today is ${today} ${timeZone ? `in the user's time zone, ${timeZone}` : "in India"}.`,
     ...(aboutMemory && memory?.trim() ? [`\n\n${memory.trim()}\n\n`] : []),

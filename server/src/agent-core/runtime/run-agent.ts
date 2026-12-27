@@ -11,6 +11,7 @@ import {
 } from "ai";
 
 import { takeTurn } from "../providers/pace.ts";
+import { GOOGLE_MAPS_ENABLED } from "../../connectors/catalog.ts";
 import { resolveModel } from "../providers/resolve-model.ts";
 import {
   agentTools,
@@ -295,7 +296,7 @@ function toolsFor(
     ...(hasDrive && role === "dolphin" ? DRIVE_TOOLS : []),
     ...(hasDocs && role === "dolphin" ? DOCS_TOOLS : []),
     ...(hasSheets && role === "dolphin" ? SHEETS_TOOLS : []),
-    ...(hasMaps && role === "dolphin" ? MAPS_TOOLS : []),
+    ...(GOOGLE_MAPS_ENABLED && hasMaps && role === "dolphin" ? MAPS_TOOLS : []),
     ...(hasLine ? LINE_TOOLS : []),
   ];
 }

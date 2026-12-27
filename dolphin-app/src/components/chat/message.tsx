@@ -3,7 +3,6 @@ import { Platform, Pressable, View } from 'react-native';
 
 import { MessageFiles } from '@/components/chat/attachments';
 import { CallCard } from '@/components/chat/call-card';
-import { PlacesPreview } from '@/components/chat/map-preview';
 import { Reply } from '@/components/chat/reply';
 import { ReplyTray, StepList } from '@/components/chat/reply-tray';
 import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
@@ -104,9 +103,6 @@ export function AssistantMessageView({
     );
   const reply = (
     <Reply message={message} isConnectionLost={isConnectionLost} tray={tray}>
-      {message.places?.length || message.route ? (
-        <PlacesPreview places={message.places} route={message.route} />
-      ) : null}
       <Reveal>{isStepsOpen ? <StepList steps={steps} /> : null}</Reveal>
       {status === 'paused' || status === 'stopped' ? (
         <View className="flex-row items-center self-start pl-1.5 pt-0.5">
