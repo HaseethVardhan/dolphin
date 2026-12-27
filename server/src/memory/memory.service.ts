@@ -125,9 +125,14 @@ export class MemoryService {
     this.stops.push(stop);
   }
 
+  /** What Postgres has. `DeletionService` goes on with the rest. */
   async deleteAccountData(userId: string): Promise<void> {
     await Promise.all(this.stops.map((stop) => stop(userId)));
     return this.store.deleteAllUserData(userId);
+  }
+
+  indexAgain(userId: string): Promise<void> {
+    return this.store.indexAgain(userId);
   }
 
   private async handleRemember(

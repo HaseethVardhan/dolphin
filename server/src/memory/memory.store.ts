@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { BadRequestException, Inject, Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger } from "@nestjs/common";
 import { and, or } from "@prisma/orm-postgres/orm-client";
 import { Temporal } from "temporal-polyfill";
 
@@ -11,6 +11,7 @@ import { deleteFiles } from "../files/attachment.store.ts";
 import { PrismaService } from "../prisma.service.ts";
 import type { Models } from "../prisma/contract.d.ts";
 import { changeForUser } from "../prisma/user-lock.ts";
+import { dayOf } from "../usage/limits.ts";
 import {
   type AlwaysLoadedMemory,
   computeMemoryRankScore,
@@ -222,6 +223,12 @@ function notSaved({ type, content }: RememberInput, warning: string): SavedMemor
   return { memory, warning };
 }
 
+/** The chat has another one (`changeForUser`), so neither waits for the other. Take both only in that order. */
+async function lockMemories(tx: Transaction, userId: string): Promise<void> {
+  const lock = tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 1))`;
+  await tx.execute(lock.affectedCount().build());
+}
+
 /** Deleting waits for the same lock, so it is either over by now, or takes this away with the rest. */
 async function isDeletedSince(tx: Transaction, userId: string, begunAt: Date | undefined): Promise<boolean> {
   const deletion = begunAt && (await tx.orm.public.AccountDeletion.first({ userId }));
@@ -337,8 +344,7 @@ export class MemoryStore {
   /** Per-user transaction lock so memory updates for one user run strictly sequentially. */
   withUserLock<T>(userId: string, apply: (tx: Transaction) => Promise<T>): Promise<T> {
     return this.prisma.db.transaction(async (tx) => {
-      const lock = tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 1))`;
-      await tx.execute(lock.affectedCount().build());
+      await lockMemories(tx, userId);
       return apply(tx);
     });
   }
@@ -1447,28 +1453,46 @@ export class MemoryStore {
     return rows.reverse();
   }
 
-  /** Permanently deletes ALL data belonging to a user (account deletion, spec Section 8). */
+  /**
+   * Deletes all that Postgres has of a user, so that nothing of it can be read any more. What other services have is noted
+   * in `AccountDeletion`, and `DeletionService` goes on with it. Whatever writes about a user takes one of the two locks,
+   * so it is either over by now, or finds that its messages are gone.
+   */
   async deleteAllUserData(userId: string): Promise<void> {
-    // First, because after the rest nothing here would know of it, and until then nothing is lost when it fails.
-    if (!(await this.pinecone.deleteUserNamespace(userId))) {
-      throw new ServiceUnavailableException("Try again in a minute.");
-    }
-    await this.withUserLock(userId, async (tx) => {
-      await tx.orm.public.Reminder.where({ userId }).deleteAll();
-      await tx.orm.public.Memory.where({ userId }).deleteAll();
-      await tx.orm.public.ForgottenMemory.where({ userId }).deleteAll();
-      await tx.orm.public.EpisodeProgress.where({ userId }).deleteAll();
-      await tx.orm.public.ChatSummary.where({ userId }).deleteAll();
+    await changeForUser(this.prisma, userId, async (tx) => {
+      await lockMemories(tx, userId);
+      const { orm } = tx;
+      const connections = await orm.public.ConnectorConnection.where({ userId }).all();
+      const attempts = await orm.public.ConnectionAttempt.where({ userId }).all();
+      const known = await orm.public.AccountDeletion.first({ userId });
+      const ids = [...connections, ...attempts].map(({ vendorConnectionId }) => vendorConnectionId);
+      const values = { vendorConnectionIds: [...new Set([...(known?.vendorConnectionIds ?? []), ...ids])], doneAt: null, createdAt: new Date() };
+      await orm.public.AccountDeletion.upsert({ create: { userId, isAccount: false, ...values }, update: values });
+
+      await orm.public.ConnectorConnection.where({ userId }).deleteAll();
+      await orm.public.ConnectionAttempt.where({ userId }).deleteAll();
+      await orm.public.AuditLogEntry.where({ userId }).deleteAll();
+      await orm.public.Reminder.where({ userId }).deleteAll();
+      await orm.public.Memory.where({ userId }).deleteAll();
+      await orm.public.ForgottenMemory.where({ userId }).deleteAll();
+      await orm.public.EpisodeProgress.where({ userId }).deleteAll();
+      await orm.public.ChatSummary.where({ userId }).deleteAll();
       // Their subtasks go with them, so whatever still works on one can save nothing more.
-      await tx.orm.public.Job.where({ userId }).deleteAll();
-      await tx.orm.public.PushToken.where({ userId }).deleteAll();
-      await tx.orm.public.Presence.where({ userId }).deleteAll();
+      await orm.public.Job.where({ userId }).deleteAll();
+      await orm.public.PushToken.where({ userId }).deleteAll();
+      await orm.public.Presence.where({ userId }).deleteAll();
+      await orm.public.ReportedReply.where({ userId }).deleteAll();
+      // Today stays, or this would give them the whole day once more.
+      await orm.public.Usage.where({ userId }).where((usage) => usage.day.lt(dayOf())).deleteAll();
       await deleteFiles(tx, userId);
-      await tx.orm.public.ChatMessage.where({ userId }).deleteAll();
-      await tx.orm.public.UserProfile.where({ id: userId }).deleteAll();
+      await orm.public.ChatMessage.where({ userId }).deleteAll();
+      await orm.public.UserProfile.where({ id: userId }).deleteAll();
     });
-    // Something may have been on its way there meanwhile.
-    await this.pinecone.deleteUserNamespace(userId);
     this.logger.log(`Deleted all data for user ${userId}`);
+  }
+
+  /** Has all memories of a user put in Pinecone once more. */
+  async indexAgain(userId: string): Promise<void> {
+    await this.prisma.db.orm.public.Memory.where({ userId, status: "active" }).updateAndCount({ needsIndexing: true });
   }
 }

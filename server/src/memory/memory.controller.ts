@@ -17,6 +17,7 @@ import {
 } from "@nestjs/common";
 import { z } from "zod";
 
+import { DeletionService } from "../account/deletion.service.ts";
 import { CurrentUser, type AuthenticatedUser } from "../auth/decorators/current-user.decorator.ts";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
 import { MemoryJobsService } from "./memory-jobs.service.ts";
@@ -41,7 +42,10 @@ const reminderActionSchema = z.object({
 @UseGuards(SupabaseAuthGuard)
 @UsePipes(StandardSchemaValidationPipe)
 export class MemoryController {
-  constructor(@Inject(MemoryService) private readonly memory: MemoryService) {}
+  constructor(
+    @Inject(MemoryService) private readonly memory: MemoryService,
+    @Inject(DeletionService) private readonly deletion: DeletionService,
+  ) {}
 
   @Get()
   async list(
@@ -82,10 +86,11 @@ export class MemoryController {
     return { reminder: updated };
   }
 
+  /** All that Dolphin has of the user. `DELETE /account` takes their sign-in too. */
   @Delete("account")
-  @HttpCode(200)
-  async deleteAccount(@CurrentUser() { id: userId }: AuthenticatedUser) {
-    await this.memory.deleteAccountData(userId);
+  @HttpCode(202)
+  async deleteData(@CurrentUser() { id: userId }: AuthenticatedUser) {
+    await this.deletion.deleteData(userId);
     return { deleted: true };
   }
 

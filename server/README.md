@@ -266,6 +266,28 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 - Only Dolphin itself has the four memory tools, in the chat and on calls. Helpers and the writer of longer work get neither the tools nor the memories.
 - The jobs count towards `LLM_REQUESTS_PER_MINUTE`, and let replies go first.
 
+## Deleting everything
+
+`src/account` deletes what Dolphin has of a user.
+
+| Request | What it does |
+| --- | --- |
+| `DELETE /memory/account` | Deletes the chat, files, memories, reminders and the rest, and disconnects the apps. The user can go on with an empty Dolphin |
+| `DELETE /account` | The same, and their sign-in at Supabase. Needs `SUPABASE_SECRET_KEY`, and without it answers 503 before anything is deleted |
+
+```
+request ──> what still writes ends ──> all of Postgres in one transaction ──> 202
+                                         └─ account_deletions: what others still have
+                                              └─ Pinecone, Composio, Supabase: again and again, until it has worked
+```
+
+- **Both answer once nothing can be read any more.** A service that is away keeps nobody here. `DeletionService` tries it again after a minute, and then twice as long each time, up to 6 hours. After 6 tries it is an error in the log.
+- Files are taken out of the bucket by `AttachmentStore`, see [Where files are kept](#where-files-are-kept).
+- The accounts at Composio are written down before their rows go, also those of tries that the user agreed to and never came back from.
+- **Whoever writes about a user in the background** takes one of the two locks of that user, and looks in the same transaction whether what it writes about is still there. Deleting takes both. `isDeletedSince` does that for memories: what began before the deletion saves nothing after it.
+- **The counts of today stay** (`usage`), or deleting everything would give the whole day once more. They say nothing of what the user did.
+- A token works for up to an hour after the sign-in is gone. `LockedOut` refuses it, and goes by the row, which stays for a day.
+
 ## Voice calls
 
 The app opens a WebSocket to `/calls` and streams the microphone. Dolphin greets the user, listens, answers, and can be cut off at any moment. It has the memory of the chat, the tools of connected apps that people ask for on the phone, and `sendToChat`, `dropCard` and `endCall`.
@@ -306,7 +328,7 @@ app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saara
   - A call that looked into an app is not learned from, as a reply that did is not. What the user asks to have remembered is.
 - **A call has the same memory as the chat.** It is read again before each answer, so what is saved, moved or forgotten in the call counts at once. A reminder that comes during the call is said aloud as well as written into the chat. Once the summary is there, `onReplyFinished` has the jobs learn from what was said, as after a reply.
 - **The app hears that a call is over within 3 seconds**, so that its microphone goes off. When the chat cannot take the call yet, because a reply is being written, `ended` says `isSaved: false`, and the line stays open until it is there. The app then looks at the chat.
-- **When the user deletes everything, their call ends first** (`beforeDeletion` in `memory.service.ts`), and nothing of it is saved after that. Anything else that writes about a user in the background has to check in the same transaction that its messages are still there, as summaries and episodes do.
+- **When the user deletes everything, their call ends first** (`beforeDeletion` in `memory.service.ts`), and nothing of it is saved after that. See [Deleting everything](#deleting-everything).
 - Longer work goes on after the call. When it is done during the call, Dolphin says so as soon as nobody speaks.
 
 | What could go wrong | What happens |

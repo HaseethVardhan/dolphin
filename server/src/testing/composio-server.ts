@@ -59,6 +59,8 @@ export async function startComposio(address = "asha@gmail.com") {
     mails,
     accounts,
     requests,
+    /** Knows nothing of any account for now. */
+    isDown: false,
     url: "",
     stop: () => {},
   };
@@ -520,6 +522,7 @@ export async function startComposio(address = "asha@gmail.com") {
       return send({ items: [config], next_cursor: null, total_pages: 1, current_page: 1, total_items: 1 });
     }
     if (kind === "connected_accounts") {
+      if (state.isDown) return send({}, 503);
       if (id === "link") {
         const accountId = `ca_${randomUUID()}`;
         accounts.set(accountId, { id: accountId, user_id: input.user_id, status: "INITIATED", callback: input.callback_url });

@@ -390,19 +390,6 @@ describe("memory system", { timeout: 60_000 }, () => {
     assert.equal(await db.orm.public.UserProfile.first({ id: userId }), null);
   });
 
-  it("does not say that all is deleted while Pinecone still has it", async () => {
-    const userId = randomUUID();
-    const { memory } = await indexedStore.saveMemory(userId, { type: "semantic", key: "city", content: "Lives in Pune" });
-    pinecone.isDown = true;
-    await assert.rejects(indexedStore.deleteAllUserData(userId), { status: 503 });
-    // The app says that nothing was deleted.
-    assert.equal((await indexedStore.listActive(userId)).length, 1);
-    pinecone.isDown = false;
-    await indexedStore.deleteAllUserData(userId);
-    assert.equal((await indexedStore.listActive(userId)).length, 0);
-    assert.equal(pinecone.texts.has(memory.id), false);
-  });
-
   it("saves no summary or episode of messages that were deleted while it was written", async () => {
     const userId = randomUUID();
     const id = randomUUID();
