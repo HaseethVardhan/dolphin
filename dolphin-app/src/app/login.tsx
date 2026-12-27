@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
-import { useRef, useState } from 'react';
-import { type TextInputInstance } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { BackHandler, Platform, type TextInputInstance } from 'react-native';
 
 import { AuthScreen } from '@/components/auth-screen';
 import { GoogleLogo } from '@/components/google-logo';
@@ -76,6 +76,16 @@ export default function LoginScreen() {
     setFieldErrors({});
     setResult({ error: null });
   }
+
+  // On Android going back would leave the app from here.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || mode === 'signIn') return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (submitting === null) switchMode('signIn');
+      return true;
+    });
+    return () => back.remove();
+  });
 
   async function run(method: Method, action: () => Promise<AuthActionResult>) {
     setFieldErrors({});

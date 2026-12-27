@@ -19,7 +19,16 @@ export function emailCooldownMessage(seconds: number): Message {
   };
 }
 
+const LINK_IS_USED_UP: Message = {
+  title: 'It is too old, or was used before',
+  advice: 'Each link works once. You can get a new one where you sign in.',
+};
+
 const MESSAGES: Record<string, Message> = {
+  ERR_WEB_BROWSER_BLOCKED: {
+    title: 'Your browser blocked the Google window',
+    advice: 'Allow pop-ups for this page, then try again.',
+  },
   bad_code_verifier: {
     title: 'A newer link replaced this one',
     advice: 'Open the latest email, or ask for a new link.',
@@ -28,10 +37,13 @@ const MESSAGES: Record<string, Message> = {
     title: 'We cannot email this address yet',
     advice: 'Try a different email.',
   },
+  flow_state_expired: LINK_IS_USED_UP,
+  flow_state_not_found: LINK_IS_USED_UP,
   invalid_credentials: {
     title: 'That email or password is incorrect',
     advice: 'Check both and try again.',
   },
+  otp_expired: LINK_IS_USED_UP,
   over_email_send_rate_limit: {
     title: 'We could not send your email',
     advice: 'Too many were requested in the last hour. Try again later.',
@@ -47,6 +59,16 @@ const MESSAGES: Record<string, Message> = {
   },
   user_already_exists: EMAIL_TAKEN_MESSAGE,
 };
+
+/** Why the page that sent the user back did not sign them in. */
+export function redirectErrorMessage(params: Record<string, string>): Message {
+  const { error, error_code: code, error_description: description } = params;
+  if (code && MESSAGES[code]) return MESSAGES[code];
+  if (error === 'access_denied' && !code) {
+    return { title: 'Google did not get your permission', advice: 'Try again, or use your email.' };
+  }
+  return { title: description ?? error, advice: 'Try again, or ask for a new link.' };
+}
 
 export async function attempt(action: () => Promise<AuthActionResult>): Promise<AuthActionResult> {
   try {
@@ -67,8 +89,9 @@ function authErrorMessage(error: unknown): Message {
   if (seconds) {
     return emailCooldownMessage(Number(seconds));
   }
-  if (isAuthError(error) && error.code && MESSAGES[error.code]) {
-    return MESSAGES[error.code];
+  const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+  if (MESSAGES[code]) {
+    return MESSAGES[code];
   }
   return {
     title: 'That did not work',

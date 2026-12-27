@@ -1,5 +1,9 @@
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
+
 import { apiBaseUrl } from '@/lib/api';
 import { requireSupabaseClient } from '@/lib/supabase';
+
+const UNREACHABLE = 'Dolphin cannot be reached. Check your connection and try again.';
 
 /** Asks our server as this user. What it says went wrong is for the user to read. */
 export async function authorizedJson<T>(
@@ -11,7 +15,9 @@ export async function authorizedJson<T>(
     throw new Error('Missing API URL configuration. Set EXPO_PUBLIC_API_URL in dolphin-app/.env.');
   }
   const { auth } = requireSupabaseClient();
-  const { data } = await auth.getSession();
+  const { data, error } = await auth.getSession();
+  // After an hour without a connection the session only could not be renewed yet.
+  if (isAuthRetryableFetchError(error)) throw new Error(UNREACHABLE);
   if (data.session?.user.id !== userId) {
     throw new Error('You are signed out. Sign in again to continue.');
   }
@@ -25,11 +31,15 @@ export async function authorizedJson<T>(
         ...(init.body !== undefined && { 'Content-Type': 'application/json' }),
       },
       ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
+    }).catch(() => {
+      // Each browser says it in its own way, and none says what to do.
+      throw new Error(UNREACHABLE);
     });
 
   let response = await doFetch(data.session.access_token);
   if (response.status === 401) {
     const refreshed = await auth.refreshSession();
+    if (isAuthRetryableFetchError(refreshed.error)) throw new Error(UNREACHABLE);
     if (!refreshed.data.session || refreshed.data.session.user.id !== userId) {
       throw new Error('Your session expired. Sign in again.');
     }

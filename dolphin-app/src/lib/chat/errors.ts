@@ -1,3 +1,5 @@
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
+
 import type { ReplyFailure } from '@/lib/chat/types';
 import type { Message } from '@/lib/message';
 
@@ -28,6 +30,11 @@ export function isFinal({ kind }: ChatError): boolean {
 
 export function toChatError(error: unknown): ChatError {
   return error instanceof ChatError ? error : new ChatError('unreachable', String(error));
+}
+
+/** Why there is no session. After an hour without a connection it only could not be renewed yet. */
+export function noSessionError(error: unknown): ChatError {
+  return new ChatError(isAuthRetryableFetchError(error) ? 'unreachable' : 'signed-out');
 }
 
 export const SIGNED_OUT: Message = {

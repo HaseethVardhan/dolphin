@@ -105,7 +105,7 @@ EXPO_PUBLIC_AUTH_REDIRECT_SCHEME=dolphin
 EXPO_PUBLIC_API_URL=http://localhost:3000
 ```
 
-> On a physical device, replace `localhost` with your machine's LAN IP (or tunnel URL). On the Android emulator, `http://10.0.2.2:3000` is used automatically in dev when `EXPO_PUBLIC_API_URL` is unset.
+> In development, the app puts the address of the computer that runs Expo in place of `localhost`, so a phone on the same network needs no change. With `--tunnel`, set an address of the server that the phone can reach.
 
 ### Backend (`server/.env`)
 

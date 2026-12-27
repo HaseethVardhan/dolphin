@@ -1,7 +1,7 @@
 import { fetch } from 'expo/fetch';
 
 import { apiBaseUrl } from '@/lib/api';
-import { ChatError, toChatError } from '@/lib/chat/errors';
+import { ChatError, noSessionError, toChatError } from '@/lib/chat/errors';
 import type {
   AssistantMessage,
   ChatMessage,
@@ -123,15 +123,14 @@ export async function authorizedFetch(
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': type },
     });
 
-  const { data } = await auth.getSession();
-  if (data.session?.user.id !== userId) throw new ChatError('signed-out');
+  const { data, error } = await auth.getSession();
+  if (!data.session) throw noSessionError(error);
+  if (data.session.user.id !== userId) throw new ChatError('signed-out');
   let response = await fetchAs(data.session.access_token);
 
   if (response.status === 401) {
     const refreshed = await auth.refreshSession();
-    if (!refreshed.data.session) {
-      throw new ChatError(refreshed.error?.status ? 'signed-out' : 'unreachable');
-    }
+    if (!refreshed.data.session) throw noSessionError(refreshed.error);
     if (refreshed.data.session.user.id !== userId) throw new ChatError('signed-out');
     response = await fetchAs(refreshed.data.session.access_token);
     if (response.status === 401) throw new ChatError('signed-out');
