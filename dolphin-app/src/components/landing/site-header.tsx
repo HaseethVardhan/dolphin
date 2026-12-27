@@ -8,8 +8,9 @@ import { Icon } from '@/components/ui/icon';
 export const SECTIONS = [
   { href: '#work', label: 'Finished work' },
   { href: '#how', label: 'How it works' },
+  { href: '#call', label: 'Calls' },
   { href: '#words', label: 'Languages' },
-  { href: '#next', label: 'What’s next' },
+  { href: '#next', label: 'What it can do' },
   { href: '#questions', label: 'Questions' },
 ];
 

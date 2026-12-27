@@ -33,6 +33,20 @@ const VERSIONS = [
   },
 ];
 
+/** `npm run eval:languages` in `server` checks each of them with the real models, on a call and in the chat. */
+const LANGUAGES = [
+  { lang: 'hi', name: 'हिन्दी', english: 'Hindi' },
+  { lang: 'bn', name: 'বাংলা', english: 'Bengali' },
+  { lang: 'ta', name: 'தமிழ்', english: 'Tamil' },
+  { lang: 'te', name: 'తెలుగు', english: 'Telugu' },
+  { lang: 'mr', name: 'मराठी', english: 'Marathi' },
+  { lang: 'gu', name: 'ગુજરાતી', english: 'Gujarati' },
+  { lang: 'kn', name: 'ಕನ್ನಡ', english: 'Kannada' },
+  { lang: 'ml', name: 'മലയാളം', english: 'Malayalam' },
+  { lang: 'pa', name: 'ਪੰਜਾਬੀ', english: 'Punjabi' },
+  { lang: 'or', name: 'ଓଡ଼ିଆ', english: 'Odia' },
+];
+
 export function YourWords() {
   const [versionId, setVersionId] = useState(VERSIONS[0].id);
   const index = VERSIONS.findIndex(({ id }) => id === versionId);
@@ -99,6 +113,20 @@ export function YourWords() {
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="reveal mt-14 border-t border-border pt-8 sm:mt-20">
+        <h3 className="font-medium">Ten Indian languages, and English. Typed or on a call.</h3>
+        <ul className="mt-5 grid grid-cols-2 gap-x-6 sm:grid-cols-5">
+          {LANGUAGES.map(({ lang, name, english }) => (
+            <li key={lang} className="flex flex-col py-3">
+              <span lang={lang} className="text-[22px]/[34px] font-medium">
+                {name}
+              </span>
+              <span className="text-[14px]/[20px] text-soft-foreground">{english}</span>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );

@@ -4,7 +4,7 @@ const QUESTIONS = [
   {
     question: 'What can I hand over today?',
     answer:
-      'Anything that takes looking up, thinking through or writing: research, comparisons, plans, letters, translations, explanations and code. It also reads the photos and files you send it. It cannot send email, use your calendar or set reminders yet. Ask for one of those, and it tells you so.',
+      'Anything that takes looking up, thinking through or writing: research, comparisons, plans, letters, translations, explanations and code. It also reads the photos and files you send it, remembers what you tell it and reminds you. Connect your Google account, and it works in your Gmail, Calendar, Drive, Docs and Sheets too. It cannot pay, book or send WhatsApp messages. Ask for one of those, and it tells you so.',
   },
   {
     question: 'What happens to the task I type here?',
@@ -14,7 +14,7 @@ const QUESTIONS = [
   {
     question: 'Which languages can I use?',
     answer:
-      'The ones you already use. Dolphin answers in the language, or mix of languages, you write in, and keeps the same script. Write Hindi in English letters and it does too.',
+      'The ones you already use: Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia and English, in the chat and on a call. Dolphin answers in the language, or mix of languages, you write in, and keeps the same script. Write Hindi in English letters and it does too.',
   },
   {
     question: 'Are my chats saved?',

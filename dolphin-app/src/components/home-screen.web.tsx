@@ -6,6 +6,7 @@ import { FinishedWork } from '@/components/landing/finished-work';
 import { Hero } from '@/components/landing/hero';
 import { HowItWorks } from '@/components/landing/how-it-works';
 import { Questions } from '@/components/landing/questions';
+import { RealCall } from '@/components/landing/real-call';
 import { SiteFooter } from '@/components/landing/site-footer';
 import { SiteHeader } from '@/components/landing/site-header';
 import { WhatIsNext } from '@/components/landing/what-is-next';
@@ -42,6 +43,7 @@ export function HomeScreen() {
         <Hero />
         <FinishedWork />
         <HowItWorks />
+        <RealCall />
         <YourWords />
         <WhatIsNext />
         <Questions />
