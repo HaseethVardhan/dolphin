@@ -41,13 +41,13 @@ const messageSchema = z.discriminatedUnion("type", [
 @Injectable()
 export class CallGateway implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger(CallGateway.name);
-  private readonly guard = new SupabaseAuthGuard();
   private readonly lines = new WebSocketServer({ noServer: true, maxPayload: MOST_BYTES, perMessageDeflate: false });
   private server: Server | null = null;
 
   constructor(
     @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
     @Inject(CallService) private readonly calls: CallService,
+    @Inject(SupabaseAuthGuard) private readonly guard: SupabaseAuthGuard,
   ) {}
 
   onApplicationBootstrap(): void {
