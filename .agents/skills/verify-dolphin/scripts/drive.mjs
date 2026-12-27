@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Uses the web app the way a user does, with the real model, and fails when it does not do what it should.
-//   drive.mjs <work|several|stop|change|away|call|files|mail|approve|welcome>
+//   drive.mjs <work|several|stop|change|away|call|files|mail|approve|welcome|keys>
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -153,6 +153,53 @@ const isAsked = (title, seconds = 60) => until(async () => title.test((await que
 const press = (title) => question.getByRole('button', { name: title, exact: true }).click();
 
 const FLOWS = {
+  async keys() {
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    const commands = page.getByRole('dialog', { name: 'Commands' });
+    const isIn = (path) => until(() => new URL(page.url()).pathname === path, 5);
+    const hasFocus = () => box.evaluate((element) => element === document.activeElement);
+    await box.waitFor({ timeout: 40_000 });
+    await box.fill('a draft');
+    await page.keyboard.press(`${mod}+k`);
+    must(await commands.isVisible(), 'the commands open, also while something is written');
+    await shot('commands');
+    await page.keyboard.type('notif');
+    await page.keyboard.press('Enter');
+    must((await isIn('/settings')) && !(await commands.isVisible()), 'what is typed finds a screen');
+    await page.keyboard.press(`${mod}+k`);
+    await page.keyboard.press('Enter');
+    must((await isIn('/chat')) && (await until(hasFocus, 3)), 'the first one leads to the message box');
+    must((await box.inputValue()) === 'a draft', 'where the draft still is');
+    await page.keyboard.press(`${mod}+k`);
+    await page.keyboard.press('Escape');
+    must(!(await commands.isVisible()) && (await hasFocus()), 'Escape closes them, and the focus is back');
+    const menu = page.getByRole('button', { name: /^(Open|Close) menu$/ });
+    const before = await menu.getAttribute('aria-expanded');
+    await page.keyboard.press(`${mod}+\\`);
+    must((await menu.getAttribute('aria-expanded')) !== before, 'the menu opens and closes');
+    await page.keyboard.press(`${mod}+\\`);
+    await box.fill('Write 400 words about the sea.');
+    await page.keyboard.press('Enter');
+    await until(() => page.getByLabel('Pause', { exact: true }).isVisible(), 5);
+    await page.keyboard.press('Escape');
+    must(await until(() => page.getByLabel('Resume', { exact: true }).isVisible(), 5), 'Escape pauses the reply');
+
+    await connectGmail();
+    await page.goto(`http://127.0.0.1:${WEB_PORT}/chat`);
+    const sent = async () => (await askedOfGmail('GMAIL_SEND_EMAIL')).length;
+    const earlier = await sent();
+    await send('Mail priya@example.com that I am running 10 minutes late.');
+    must(await isAsked(/^Send this mail\?$/), 'Dolphin asks before it sends');
+    await page.waitForTimeout(1_000);
+    await shot('asked');
+    await page.keyboard.press(`${mod}+Shift+Enter`);
+    await page.waitForTimeout(400);
+    must((await sent()) === earlier && (await question.count()) === 1, 'other keys approve nothing');
+    await page.keyboard.press(`${mod}+Enter`);
+    must(await until(async () => (await sent()) === earlier + 1, 20), 'the right ones do');
+    await page.waitForTimeout(1_500);
+    must((await sent()) === earlier + 1, 'once');
+  },
   async approve() {
     const sent = async () => (await askedOfGmail('GMAIL_SEND_EMAIL')).length;
     const earlier = await sent();
