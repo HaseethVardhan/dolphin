@@ -8,6 +8,7 @@ import {
   Headers,
   HttpCode,
   Inject,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -21,8 +22,9 @@ import { z } from "zod";
 
 import { type AuthenticatedUser, CurrentUser } from "../auth/decorators/current-user.decorator.ts";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
-import { type ConnectorId, CONNECTOR_IDS } from "./catalog.ts";
+import { type ConnectorId, CONNECTOR_IDS, GOOGLE_MAPS_ENABLED } from "./catalog.ts";
 import { ConnectionService } from "./connection.service.ts";
+import { MapsService } from "./maps/maps.service.ts";
 import { ConnectorError } from "./connector-error.ts";
 import { isOurApp, returnPage, webAppUrl, withQuery } from "./return-url.ts";
 
@@ -39,12 +41,33 @@ const connectorId = () => Param("id", { schema: z.enum(CONNECTOR_IDS) });
 @Controller("connectors")
 @UsePipes(StandardSchemaValidationPipe)
 export class ConnectorsController {
-  constructor(@Inject(ConnectionService) private readonly connections: ConnectionService) {}
+  constructor(
+    @Inject(ConnectionService) private readonly connections: ConnectionService,
+    @Inject(MapsService) private readonly maps: MapsService,
+  ) {}
 
   @Get()
   @UseGuards(SupabaseAuthGuard)
   async list(@CurrentUser() { id: userId }: AuthenticatedUser) {
     return { connectors: await this.connections.list(userId) };
+  }
+
+  /** Serves a Google Place photo for chat previews using the signed-in user's Maps connection. */
+  @Get("google_maps/photo")
+  @UseGuards(SupabaseAuthGuard)
+  async placePhoto(
+    @CurrentUser() { id: userId }: AuthenticatedUser,
+    @Query("ref") ref: unknown,
+    @Query("maxWidth") maxWidth: unknown,
+    @Res() response: ServerResponse,
+  ): Promise<void> {
+    if (!GOOGLE_MAPS_ENABLED) throw new NotFoundException();
+    const width = typeof maxWidth === "string" && /^\d+$/.test(maxWidth) ? Number(maxWidth) : 480;
+    const { bytes, contentType } = await this.maps.getPlacePhoto(userId, typeof ref === "string" ? ref : "", width);
+    response.setHeader("cache-control", "private, max-age=3600");
+    response.setHeader("x-content-type-options", "nosniff");
+    response.writeHead(200, { "content-type": contentType, "content-length": String(bytes.length) });
+    response.end(bytes);
   }
 
   /**

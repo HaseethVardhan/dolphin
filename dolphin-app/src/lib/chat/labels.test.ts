@@ -17,6 +17,12 @@ describe('toAgentStep', () => {
   it('has words for a tool it does not know', () => {
     assert.equal(label('newTool', 'done', 'x'), 'Used a tool');
   });
+
+  it('labels Google Maps tools', () => {
+    assert.equal(label('maps_text_search', 'running', 'biryani in Vizag'), 'Searching Maps for “biryani in Vizag”');
+    assert.equal(label('maps_get_route', 'done', 'A to B'), 'Checked route A to B');
+    assert.equal(label('maps_nearby_search', 'failed', 'cafe'), 'Could not find nearby places');
+  });
 });
 
 it('says in one line what goes on, however much it is', () => {

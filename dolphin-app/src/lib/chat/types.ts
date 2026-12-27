@@ -51,6 +51,27 @@ export interface UserMessage {
   call?: { seconds: number; isLive: boolean };
 }
 
+export interface PlacePreview {
+  id: string;
+  name: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  rating: number | null;
+  ratingCount: number | null;
+  mapsUrl: string | null;
+  photoRef: string | null;
+}
+
+export interface RoutePreview {
+  origin: string;
+  destination: string;
+  travelMode: string | null;
+  distanceText: string | null;
+  durationText: string | null;
+  mapsUrl: string;
+}
+
 export interface AssistantMessage {
   id: string;
   role: 'assistant';
@@ -61,6 +82,8 @@ export interface AssistantMessage {
   /** The model could not be reached, and the server is about to ask it again. */
   isRetrying: boolean;
   createdAt: string;
+  places?: PlacePreview[];
+  route?: RoutePreview;
 }
 
 export type ChatMessage = UserMessage | AssistantMessage;

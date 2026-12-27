@@ -257,6 +257,106 @@ export async function startComposio(address = "asha@gmail.com") {
             s3url: `${state.url}/download/${encodeURIComponent(state.downloadName)}`,
           },
         };
+      case "GOOGLE_MAPS_TEXT_SEARCH":
+        return {
+          places: [
+            {
+              id: "ChIJ_biryani_1",
+              displayName: { text: "Paradise Biryani" },
+              formattedAddress: "VIP Road, Visakhapatnam, Andhra Pradesh",
+              location: { latitude: 17.7211, longitude: 83.3141 },
+              rating: 4.5,
+              userRatingCount: 12450,
+              businessStatus: "OPERATIONAL",
+              googleMapsUri: "https://maps.google.com/?cid=123",
+              regularOpeningHours: {
+                openNow: true,
+                weekdayDescriptions: ["Monday: 11:00 AM – 11:00 PM"],
+                periods: [{ open: { day: 1, hour: 11, minute: 0 } }],
+              },
+              photos: [
+                { name: "places/ChIJ_biryani_1/photos/photo_abc123", widthPx: 4032, heightPx: 3024, authorAttributions: [{ displayName: "A" }] },
+                { name: "places/ChIJ_biryani_1/photos/photo_2", widthPx: 4032, heightPx: 3024, authorAttributions: [{ displayName: "B" }] },
+              ],
+            },
+          ],
+        };
+      case "GOOGLE_MAPS_NEARBY_SEARCH":
+        return {
+          places: [
+            {
+              id: "ChIJ_cafe_1",
+              displayName: { text: "Bean Board" },
+              formattedAddress: "Beach Road, Visakhapatnam",
+              location: { latitude: 17.7143, longitude: 83.3237 },
+              rating: 4.4,
+              userRatingCount: 820,
+              googleMapsUri: "https://maps.google.com/?cid=456",
+            },
+          ],
+        };
+      case "GOOGLE_MAPS_GET_PLACE_DETAILS":
+        return {
+          id: String(input.name ?? "ChIJ_biryani_1").replace(/^places\//, ""),
+          displayName: { text: "Paradise Biryani" },
+          formattedAddress: "VIP Road, Visakhapatnam, Andhra Pradesh",
+          nationalPhoneNumber: "0891 271 2345",
+          websiteUri: "https://paradise.example",
+          rating: 4.5,
+          userRatingCount: 12450,
+          location: { latitude: 17.7211, longitude: 83.3141 },
+          googleMapsUri: "https://maps.google.com/?cid=123",
+          regularOpeningHours: { weekdayDescriptions: ["Monday: 11:00 AM – 11:00 PM"] },
+          reviews: [{ rating: 5, text: { text: "Great biryani" } }],
+          photos: [{ name: "places/ChIJ_biryani_1/photos/photo_abc123" }],
+        };
+      case "GOOGLE_MAPS_GET_ROUTE":
+        return {
+          response_data: {
+            routes: [
+              {
+                distanceMeters: 6400,
+                duration: "1140s",
+                localizedValues: {
+                  distance: { text: "6.4 km" },
+                  duration: { text: "19 mins" },
+                },
+              },
+            ],
+          },
+        };
+      case "GOOGLE_MAPS_COMPUTE_ROUTE_MATRIX":
+        return {
+          matrix: [
+            { originIndex: 0, destinationIndex: 0, distanceMeters: 6400, duration: "1140s", status: {}, condition: "ROUTE_EXISTS" },
+            { originIndex: 0, destinationIndex: 1, distanceMeters: 12500, duration: "1920s", status: {}, condition: "ROUTE_EXISTS" },
+          ],
+        };
+      case "GOOGLE_MAPS_GEOCODE_ADDRESS_WITH_QUERY":
+        return {
+          results: [
+            {
+              place_id: "ChIJ_vizag",
+              formatted_address: "Visakhapatnam, Andhra Pradesh, India",
+              geometry: { location: { lat: 17.6868, lng: 83.2185 } },
+            },
+          ],
+        };
+      case "GOOGLE_MAPS_GEOCODE_LOCATION":
+        return {
+          results: [
+            {
+              place_id: "ChIJ_rkbeach",
+              formatted_address: "RK Beach Rd, Visakhapatnam, Andhra Pradesh, India",
+              geometry: { location: { lat: Number(input.latitude), lng: Number(input.longitude) } },
+            },
+          ],
+        };
+      case "GOOGLE_MAPS_PLACE_PHOTO":
+        return {
+          content:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+        };
       default:
         return { id: `sent-${requests.length}`, threadId: "t-sent" };
     }
@@ -343,5 +443,6 @@ export async function startComposio(address = "asha@gmail.com") {
   delete process.env.COMPOSIO_GOOGLEDRIVE_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GOOGLEDOCS_AUTH_CONFIG_ID;
   delete process.env.COMPOSIO_GOOGLESHEETS_AUTH_CONFIG_ID;
+  delete process.env.COMPOSIO_GOOGLE_MAPS_AUTH_CONFIG_ID;
   return state;
 }

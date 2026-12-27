@@ -1,9 +1,11 @@
 import type { ModelMessage, ToolSet } from "ai";
 
+import { GOOGLE_MAPS_ENABLED } from "../../connectors/catalog.ts";
 import { textOf } from "../runtime/messages.ts";
 import { calendarQueryOf, calendarTitleOf, calendarTools } from "./calendar.ts";
 import { docsSubjectOf, docsTools } from "./docs.ts";
 import { driveSubjectOf, driveTools } from "./drive.ts";
+import { mapsRouteSubjectOf, mapsSubjectOf, mapsTools } from "./maps.ts";
 import { sheetsSubjectOf, sheetsTools } from "./sheets.ts";
 import { forget, forgetSubjectOf } from "./forget.ts";
 import { getCurrentTime, placeOf } from "./get-current-time.ts";
@@ -33,6 +35,7 @@ export const agentTools = {
   ...driveTools,
   ...docsTools,
   ...sheetsTools,
+  ...mapsTools,
 } satisfies ToolSet;
 
 export type ToolName = keyof typeof agentTools;
@@ -52,6 +55,8 @@ export const DRIVE_TOOLS = Object.keys(driveTools) as (keyof typeof driveTools)[
 export const DOCS_TOOLS = Object.keys(docsTools) as (keyof typeof docsTools)[];
 /** Only while the user has their Google Sheets connected. */
 export const SHEETS_TOOLS = Object.keys(sheetsTools) as (keyof typeof sheetsTools)[];
+/** Only while the user has their Google Maps connected. */
+export const MAPS_TOOLS = Object.keys(mapsTools) as (keyof typeof mapsTools)[];
 /** Only while the user is on a voice call. */
 export const LINE_TOOLS: ToolName[] = ["sendToChat", "endCall"];
 
@@ -210,6 +215,22 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   sheets_upsert_rows: () => null,
   sheets_get_values: () => null,
   sheets_update_values: () => null,
+  ...(GOOGLE_MAPS_ENABLED
+    ? {
+        maps_text_search: mapsSubjectOf("textQuery"),
+        maps_nearby_search: (input: Record<string, unknown>) => {
+          const types = Array.isArray(input.includedTypes)
+            ? input.includedTypes.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+            : [];
+          return types.length > 0 ? types.slice(0, 2).join(", ") : null;
+        },
+        maps_get_place_details: () => null,
+        maps_get_route: mapsRouteSubjectOf,
+        maps_compute_route_matrix: () => null,
+        maps_geocode_address: mapsSubjectOf("address_query"),
+        maps_geocode_location: () => null,
+      }
+    : {}),
 };
 
 /** The input is what the model wrote, so it can be anything. */
