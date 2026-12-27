@@ -23,8 +23,8 @@ const PUBLIC = ["GET /", "GET /health", "GET /connectors/verify", "POST /reminde
 const STREAM = /^\/chat\/replies\/[^/]+\/events$/;
 const MOST_STREAMS = 10;
 const TIDY_EVERY_MS = 60_000;
-/** More of a body than this that nobody will read is not worth waiting for, so the connection goes. */
-const MOST_LEFT_OVER = 64 * 1024;
+/** How long somebody may go on sending what nobody will read. */
+const MOST_LEFT_OVER_MS = 10_000;
 
 /** How often one user may ask for something in a short time. What they may do in a day is up to `UsageService`. */
 interface Pace {
@@ -94,7 +94,7 @@ export class Gate implements OnApplicationBootstrap, BeforeApplicationShutdown {
       await this.look(request, response);
     } catch (error) {
       count("refused");
-      if (hasMuchToCome(request)) response.setHeader("Connection", "close");
+      endSoon(request, response);
       return next(error);
     }
     next();
@@ -147,6 +147,14 @@ function lengthOf({ headers }: IncomingMessage): number {
   return headers["transfer-encoding"] === undefined ? Number(headers["content-length"] ?? 0) : Number.POSITIVE_INFINITY;
 }
 
-function hasMuchToCome(request: IncomingMessage): boolean {
-  return lengthOf(request) > MOST_LEFT_OVER;
+/**
+ * What still comes of a refused request is thrown away as it comes, and only after a while the connection goes. When it
+ * goes at once, whoever is sending a large file never sees the answer, such as that their sign-in has run out.
+ */
+function endSoon(request: IncomingMessage, response: ServerResponse): void {
+  if (request.complete || lengthOf(request) === 0) return;
+  response.once("finish", () => {
+    const timer = setTimeout(() => request.complete || request.destroy(), MOST_LEFT_OVER_MS);
+    request.once("close", () => clearTimeout(timer));
+  });
 }

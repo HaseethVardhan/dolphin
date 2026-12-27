@@ -52,20 +52,31 @@ describe("the whole server", { timeout: 60_000 }, () => {
   }
 
   /** What the server says to somebody who sends the first part of a request and then waits. */
-  async function answerToSlow(head: string[], start: Buffer): Promise<string> {
-    const socket = connect(Number(new URL(url).port), "127.0.0.1");
+  async function answerToSlow(head: string[], start: Buffer, waitsForTheEnd = false): Promise<string> {
+    const socket = connect(Number(new URL(url).port), "127.0.0.1").on("error", () => {});
     socket.write([...head, "Host: dolphin", "", ""].join("\r\n"));
     socket.write(start);
-    let answer = "";
-    socket.on("data", (data) => (answer += String(data))).on("error", () => {});
-    await once(socket, "close");
-    return answer;
+    const [answer] = await once(socket, "data");
+    if (waitsForTheEnd) await once(socket, "close");
+    socket.destroy();
+    return String(answer);
   }
 
-  it("waits for nothing from a stranger", async () => {
+  it("does not wait for the rest of what a stranger sends, and does not let them go on for good", async () => {
     const head = ["POST /chat/messages HTTP/1.1", "Content-Type: application/json", "Content-Length: 190000"];
-    const answer = await answerToSlow(head, Buffer.alloc(100_000, " "));
+    const began = Date.now();
+    const answer = await answerToSlow(head, Buffer.alloc(100_000, " "), true);
     assert.match(answer, /^HTTP\/1\.1 401 /);
+    assert.ok(Date.now() - began < 13_000);
+  });
+
+  it("tells whoever sends a large file that their sign-in has run out", async () => {
+    const body = new Uint8Array(8 * 1024 * 1024);
+    for (let times = 0; times < 5; times += 1) {
+      const headers = { authorization: "Bearer an.old.token" };
+      const { status } = await fetch(`${url}/chat/attachments/${randomUUID()}?name=a.txt`, { method: "PUT", headers, body });
+      assert.equal(status, 401);
+    }
   });
 
   it("takes no body where everyone may ask", async () => {
