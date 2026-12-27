@@ -7,7 +7,6 @@ import { CallSession, type Line } from '@/lib/call/session';
 class FakeLine implements Line {
   readyState: Line['readyState'] = 0;
   binaryType: BinaryType = 'blob';
-  bufferedAmount = 0;
   sent: unknown[] = [];
   onopen: Line['onopen'] = null;
   onmessage: Line['onmessage'] = null;
@@ -37,23 +36,38 @@ class FakeLine implements Line {
 const voice = { voice: 'ishita', pace: 'quick' };
 const otherVoice = { voice: 'rahul', pace: 'quick' };
 
-function setUp({ token = 'token' as string | null, audioError = null as AudioError | null } = {}) {
+interface SetUp {
+  token?: string | null;
+  audioError?: AudioError | null;
+  /** When the microphone is opened again. */
+  micError?: AudioError | null;
+}
+
+function setUp({ token = 'token', audioError = null, micError = null }: SetUp = {}) {
   const lines: FakeLine[] = [];
   const log: string[] = [];
   let handlers: AudioHandlers | undefined;
   const askedAfterRefusal: boolean[] = [];
   let chatChanges = 0;
   let picked = voice;
+  let getToken = async (): Promise<string | null> => token;
   const session = new CallSession({
     openAudio: async (given) => {
       if (audioError) throw audioError;
       handlers = given;
       return {
+        takesTurns: false,
+        settings: { device: 'web', rate: 48_000, cancelsEcho: true, suppressesNoise: true, controlsGain: true },
         play: () => log.push('play'),
+        chime: () => log.push('chime'),
         hold: () => log.push('hold'),
         goOn: () => log.push('goOn'),
         drop: () => log.push('drop'),
         levels: () => ({ user: 0.5, dolphin: 0.2 }),
+        listenAgain: async () => {
+          if (micError) throw micError;
+          log.push('listen');
+        },
         close: () => log.push('close'),
       };
     },
@@ -64,7 +78,7 @@ function setUp({ token = 'token' as string | null, audioError = null as AudioErr
     },
     getToken: async (wasRefused) => {
       askedAfterRefusal.push(wasRefused);
-      return token;
+      return getToken();
     },
     createId: () => 'call-1',
     getVoice: () => picked,
@@ -74,14 +88,20 @@ function setUp({ token = 'token' as string | null, audioError = null as AudioErr
     session,
     lines,
     log,
-    speak: () => handlers?.onSound(new ArrayBuffer(2)),
+    speak: (sound = new ArrayBuffer(2)) => handlers?.onSound(sound),
     take: () => handlers?.onTaken(),
+    goDeaf: (isDeaf: boolean) => handlers?.onDeaf(isDeaf),
+    haveNoToken: () => (getToken = () => new Promise(() => {})),
     chatChanges: () => chatChanges,
     askedAfterRefusal,
     pick: (next: typeof voice) => (picked = next),
     phase: () => session.getState()?.phase ?? null,
   };
 }
+
+const start = (receivedBytes: number) => ({ type: 'start', token: 'token', callId: 'call-1', ...voice, receivedBytes });
+const soundIn = (line: FakeLine) => line.sent.filter((message) => message instanceof ArrayBuffer);
+const noise = (level: number) => toInts(Float32Array.from({ length: 640 }, (_, at) => (at % 2 ? level : -level)));
 
 const settle = async () => {
   for (let turns = 0; turns < 10; turns += 1) await Promise.resolve();
@@ -109,12 +129,12 @@ describe('CallSession', () => {
     assert.equal(call.phase(), 'connecting');
     await settle();
     call.lines[0].open();
-    assert.deepEqual(call.lines[0].sent, [{ type: 'start', token: 'token', callId: 'call-1', ...voice }]);
+    assert.deepEqual(call.lines[0].sent, [start(0)]);
     call.speak();
     assert.equal(call.lines[0].sent.length, 1);
     call.lines[0].hear({ type: 'state', state: 'speaking' });
     assert.equal(call.phase(), 'speaking');
-    assert.deepEqual(call.log, ['play']);
+    assert.deepEqual(call.log, ['chime']);
     call.speak();
     assert.equal(call.lines[0].sent.length, 2);
   });
@@ -123,21 +143,40 @@ describe('CallSession', () => {
     const { lines, log, chatChanges } = await talk();
     lines[0].hear(new ArrayBuffer(4));
     for (const type of ['hold', 'goOn', 'drop']) lines[0].hear({ type });
-    assert.deepEqual(log, ['play', 'play', 'hold', 'goOn', 'drop']);
+    assert.deepEqual(log, ['chime', 'play', 'hold', 'goOn', 'drop']);
     lines[0].hear({ type: 'chat' });
     assert.equal(chatChanges(), 1);
   });
 
-  it('sends nothing while it is muted, or when the network cannot keep up', async () => {
+  it('sends nothing while it is muted', async () => {
     const { session, lines, speak } = await talk();
     session.setMuted(true);
     speak();
     assert.equal(session.levels().user, 0);
     assert.deepEqual(lines[0].sent.slice(1), [{ type: 'mute', isMuted: true }]);
     session.setMuted(false);
-    lines[0].bufferedAmount = 1_000_000;
     speak();
-    assert.equal(lines[0].sent.length, 3);
+    assert.equal(lines[0].sent.length, 4);
+  });
+
+  it('leaves out what a slow network cannot take, until the server has caught up', async () => {
+    const { lines, speak } = await talk();
+    const second = () => speak(new ArrayBuffer(32_000));
+    // A server of before the beats says nothing of it, and gets everything.
+    for (let times = 0; times < 10; times += 1) second();
+    assert.equal(soundIn(lines[0]).length, 10);
+
+    lines[0].hear({ type: 'beat', heardBytes: 10 * 32_000 });
+    for (let times = 0; times < 6; times += 1) second();
+    assert.equal(soundIn(lines[0]).length, 14);
+    lines[0].hear({ type: 'beat', heardBytes: 14 * 32_000 });
+    second();
+    assert.equal(soundIn(lines[0]).length, 15);
+
+    // While Dolphin's voice comes, the next beat waits behind it and nobody can tell.
+    lines[0].hear(new ArrayBuffer(480_000));
+    for (let times = 0; times < 6; times += 1) second();
+    assert.equal(soundIn(lines[0]).length, 21);
   });
 
   it('tells the server when the user picks another voice', async () => {
@@ -190,7 +229,7 @@ describe('CallSession', () => {
     const byDolphin = await talk();
     byDolphin.lines[0].hear(late);
     assert.equal(byDolphin.phase(), 'ended');
-    assert.equal(byDolphin.log.at(-1), 'play');
+    assert.equal(byDolphin.log.at(-1), 'chime');
     assert.equal(byDolphin.chatChanges(), 0);
     assert.ok(!byDolphin.lines[0].isClosed);
     byDolphin.lines[0].drop(1000);
@@ -218,15 +257,187 @@ describe('CallSession', () => {
     session.setMuted(true);
     lines[0].drop();
     assert.equal(phase(), 'reconnecting');
-    assert.equal(log.at(-1), 'drop');
+    // What is here of Dolphin's voice is still good.
+    assert.equal(log.at(-1), 'goOn');
     await pass(700);
     lines[1].open();
     lines[1].hear({ type: 'state', state: 'listening' });
     assert.equal(phase(), 'listening');
-    assert.deepEqual(lines[1].sent, [
-      { type: 'start', token: 'token', callId: 'call-1', ...voice },
-      { type: 'mute', isMuted: true },
-    ]);
+    assert.deepEqual(lines[1].sent, [start(0), { type: 'mute', isMuted: true }]);
+  });
+
+  it('says how much of Dolphin has arrived, over all lines, and forgets it only when it is told', async () => {
+    const { lines, log } = await talk();
+    lines[0].hear(new ArrayBuffer(3_000));
+    lines[0].drop();
+    await pass(700);
+    lines[1].open();
+    lines[1].hear({ type: 'state', state: 'speaking' });
+    lines[1].hear(new ArrayBuffer(500));
+    lines[1].drop();
+    await pass(700);
+    lines[2].open();
+    assert.deepEqual(lines[2].sent, [start(3_500)]);
+    assert.ok(!log.includes('drop'));
+    lines[2].hear({ type: 'drop' });
+    assert.equal(log.at(-1), 'drop');
+  });
+
+  it('calls again at once, and then takes its time', async () => {
+    const { lines } = await talk();
+    await pass(5_000);
+    lines[0].drop();
+    await pass(0);
+    assert.equal(lines.length, 2);
+    lines[1].drop();
+    await pass(600);
+    assert.equal(lines.length, 2);
+    await pass(100);
+    assert.equal(lines.length, 3);
+  });
+
+  it('sends what was said while there was no line, right after the first message of the new one', async () => {
+    const { lines, speak } = await talk();
+    const words = [2, 4, 6].map((size) => new ArrayBuffer(size));
+    speak(words[0]);
+    lines[0].drop();
+    speak(words[1]);
+    await pass(700);
+    lines[1].open();
+    speak(words[2]);
+    assert.deepEqual(lines[1].sent, [start(0)]);
+    lines[1].hear({ type: 'state', state: 'listening' });
+    assert.deepEqual(soundIn(lines[1]), [words[1], words[2]]);
+    speak(words[0]);
+    assert.equal(soundIn(lines[1]).length, 3);
+  });
+
+  it('keeps the newest 8 seconds of that, and nothing of a user who is muted', async () => {
+    const { session, lines, speak } = await talk();
+    lines[0].drop();
+    for (let second = 0; second < 12; second += 1) speak(new ArrayBuffer(32_000));
+    await pass(700);
+    lines[1].open();
+    lines[1].hear({ type: 'state', state: 'listening' });
+    assert.equal(soundIn(lines[1]).length, 8);
+
+    lines[1].drop();
+    speak();
+    session.setMuted(true);
+    speak();
+    await pass(700);
+    lines[2].open();
+    lines[2].hear({ type: 'state', state: 'listening' });
+    assert.deepEqual(lines[2].sent, [start(0), { type: 'mute', isMuted: true }]);
+  });
+
+  it('notices a line that is dead without saying so, and sends again what was lost in it', async () => {
+    const { lines, speak, phase } = await talk();
+    const second = () => speak(new ArrayBuffer(32_000));
+    second();
+    await pass(1_000);
+    lines[0].hear({ type: 'beat', heardBytes: 32_000 });
+    for (let seconds = 0; seconds < 6; seconds += 1) {
+      assert.equal(phase(), 'listening');
+      second();
+      await pass(1_000);
+    }
+    assert.equal(phase(), 'reconnecting');
+    assert.ok(lines[0].isClosed);
+    await pass(0);
+    lines[1].open();
+    lines[1].hear({ type: 'state', state: 'listening' });
+    assert.equal(soundIn(lines[1]).length, 6);
+
+    // The next one dies before its first beat, and takes all of that along.
+    second();
+    await pass(6_000);
+    assert.equal(phase(), 'reconnecting');
+    await pass(0);
+    lines[2].open();
+    lines[2].hear({ type: 'state', state: 'listening' });
+    assert.equal(soundIn(lines[2]).length, 7);
+  });
+
+  it('lets a server be quiet that never sent a beat', async () => {
+    const { lines, phase } = await talk();
+    await pass(60_000);
+    assert.equal(phase(), 'listening');
+    assert.equal(lines.length, 1);
+  });
+
+  it('does not wait for a sign-in that cannot be renewed', async () => {
+    const call = await talk();
+    call.haveNoToken();
+    call.lines[0].drop();
+    await pass(700);
+    // The one it has is still good.
+    assert.equal(call.lines.length, 2);
+
+    const other = setUp();
+    other.haveNoToken();
+    void other.session.start();
+    await settle();
+    for (let tries = 0; tries < 6; tries += 1) await pass(5_000);
+    assert.equal(other.session.getState()?.problem?.title, 'Dolphin could not be reached');
+    await pass(0);
+    assert.equal(other.log.at(-1), 'close');
+  });
+
+  it('says so when the microphone gives nothing, and opens it again', async () => {
+    const { session, goDeaf, log, phase } = await talk();
+    goDeaf(true);
+    assert.equal(session.getState()?.isDeaf, true);
+    await session.listenAgain();
+    assert.equal(log.at(-1), 'listen');
+    goDeaf(false);
+    assert.equal(session.getState()?.isDeaf, false);
+    assert.equal(phase(), 'listening');
+
+    const refused = await talk({ micError: new AudioError('refused') });
+    await refused.session.listenAgain();
+    assert.equal(refused.session.getState()?.problem?.title, 'Your browser blocks the microphone');
+  });
+
+  it('tells how well it could hear, in numbers, just before it hangs up', async () => {
+    const { session, lines, speak, goDeaf } = await talk();
+    for (let times = 0; times < 6; times += 1) speak(noise(0.2));
+    for (let times = 0; times < 14; times += 1) speak(noise(0.001));
+    lines[0].hear({ type: 'state', state: 'speaking' });
+    speak(noise(0.02));
+    goDeaf(true);
+    lines[0].drop();
+    await pass(1_500);
+    lines[1].open();
+    lines[1].hear({ type: 'state', state: 'listening' });
+    session.hangUp();
+    const [report, end] = lines[1].sent.slice(-2);
+    assert.deepEqual(report, {
+      type: 'report',
+      device: 'web',
+      rate: 48_000,
+      cancelsEcho: true,
+      suppressesNoise: true,
+      controlsGain: true,
+      takesTurns: false,
+      seconds: 2,
+      quietShare: 0.7,
+      roomLevel: -60,
+      usualLevel: -14,
+      loudestLevel: -14,
+      levelWhileDolphinSpeaks: -34,
+      timesDeaf: 1,
+      breaks: 1,
+      longestBreakMs: 1_500,
+      leftOutMs: 0,
+    });
+    assert.ok(JSON.stringify(report).length < 1_000);
+    assert.deepEqual(end, { type: 'end' });
+
+    const byDolphin = await talk();
+    byDolphin.lines[0].hear({ type: 'ended', reason: 'silence', seconds: 60 });
+    const last = byDolphin.lines[0].sent.at(-1) as { type: string; usualLevel: number | null };
+    assert.deepEqual([last.type, last.usualLevel], ['report', null]);
   });
 
   it('lets go of the last microphone before the next call opens one', async () => {
@@ -311,7 +522,27 @@ describe('CallSession', () => {
 
     const taken = await talk();
     taken.take();
-    assert.equal(taken.phase(), 'ended');
+    assert.deepEqual(taken.lines[0].sent.at(-1), { type: 'end' });
+    assert.equal(taken.session.getState()?.problem?.title, 'Something else needed the microphone');
+  });
+
+  it('says why when the call ends somewhere else', async () => {
+    const title = (call: ReturnType<typeof setUp>) => call.session.getState()?.problem?.title;
+
+    const elsewhere = await talk();
+    elsewhere.lines[0].hear({ type: 'ended', reason: 'elsewhere', seconds: 5 });
+    assert.equal(title(elsewhere), 'You are on a call on another device');
+
+    const givenUp = await talk();
+    givenUp.lines[0].drop();
+    await pass(700);
+    givenUp.lines[1].drop(4000, 'over');
+    assert.equal(title(givenUp), 'The call was cut off');
+
+    const paused = setUp();
+    await paused.session.start();
+    paused.lines[0].drop(4000, 'paused');
+    assert.equal(title(paused), 'Dolphin is taking a break');
   });
 
   it('closes the microphone when the user hangs up before it was open', async () => {

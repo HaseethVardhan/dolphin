@@ -155,6 +155,14 @@ pill with the time, Voice, Mute and End, on every screen, and the user goes on t
 
 - `src/lib/call/session.ts` is the call without any React: it opens the microphone, connects, and calls again
   when the line breaks. Who may speak is decided on the server.
+- **A break costs no words.** The app keeps the newest 8 seconds of the microphone (`recent-sound.ts`, in memory only)
+  and sends what was said without a line as soon as there is one. Dolphin's voice plays on from what is here, and
+  `receivedBytes` in `start` tells the server what to say again. Only the server says `drop`.
+- **A dead line says nothing**, so the server beats every 2 seconds. After 6 seconds without any message the app calls
+  again. A beat also says how much was heard there. Do not use `bufferedAmount` for that: the apps do not have it, and
+  a browser leaves out what waits in the system.
+- **At the end the app sends a report** (`report.ts`): what the microphone was set to, how loud it was, how often it
+  gave nothing, and how often and how long the line was gone. Numbers only, no sound and no words.
 - `call-pill.tsx` is all there is to see of a call, and `morph.tsx` lets the label flow from one size to the next.
 - **What Dolphin wants to do in an app opens in the same label** (`call-approval.tsx`), under the controls of the call, and shrinks to what came of it. `use-call-card.ts` takes it from the chat, so it is one question that can be answered in either place. While the call goes on, the chat has only a line for it. A warning stands above the buttons and never scrolls away.
 - Dolphin has the voice of Ishita until the user picks another of the six, and how fast it speaks, in Settings or with the Voice button during a call.
@@ -163,14 +171,17 @@ pill with the time, Voice, Mute and End, on every screen, and the user goes on t
 - `audio-device.ts` plays and records on phones with `react-native-audio-api`, and `audio.web.ts` in browsers.
   Browsers record at 44.1 or 48 kHz, and `microphone.ts` brings that to the 16 kHz of the server. It filters out
   what is too high for that first, or it comes back as a wrong sound in the voice.
-  Both ask the device to take Dolphin's voice out of what the microphone hears. **After a change to its version
+- **A microphone that is off or taken gives no error**, only silence. `deaf.ts` notices 6 seconds of nothing but zeros,
+  and the call says that Dolphin cannot hear, with a button that opens the microphone again.
+- `audio-device.ts` and `audio.web.ts` ask the device to take Dolphin's voice out of what the microphone hears. **After a change to its version
   or its settings in `app.json`, the apps need a new build.**
 - **Expo Go does not have that library**, so `audio.ts` loads it only when a call starts, and `sample.ts`
   when a sample is played. Never import it at the top of a file that a screen needs: where it is missing, the
   import alone breaks every screen. In Expo Go `audio-expo-go.ts` does
   the job with `expo-audio`. That cannot listen and speak at once, so the microphone rests while Dolphin speaks,
   and a tap on Dolphin cuts it off. `package.json` keeps `expo-audio` out of the apps we build.
-- The same goes for phones before Android 12, which have no echo cancellation for this.
+- The same goes for phones before Android 12, which have no echo cancellation for this, and for Chrome on phones that
+  cannot do it themselves (`echo.ts`): it takes out the voice of a person in a video call, but not what a page plays.
 - Nothing that is said is shown. The chat shows how long the call was, and Dolphin remembers what it was about.
 - Google Play asks why the app uses a microphone service: the call goes on while the user looks at another app.
 
