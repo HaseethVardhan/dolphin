@@ -1102,8 +1102,41 @@ describe("memory system", { timeout: 60_000 }, () => {
     const { TZ } = process.env;
     t.after(() => (TZ === undefined ? delete process.env.TZ : (process.env.TZ = TZ)));
     process.env.TZ = "UTC";
-    const { memory } = await store.saveMemory(randomUUID(), { type: "prospective", dueAt: "2030-12-26 18:00", content: "Call mom" });
-    assert.equal(memory.reminder?.dueAt, "2030-12-26T12:30:00.000Z");
+    for (const dueAt of ["2030-12-26 18:00", "2030-12-26T18:00", "2030-12-26T18:00:00", "2030-12-26T18:00:00+05:30"]) {
+      const { memory } = await store.saveMemory(randomUUID(), { type: "prospective", dueAt, content: "Call mom" });
+      assert.equal(memory.reminder?.dueAt, "2030-12-26T12:30:00.000Z", dueAt);
+    }
+    const early = await store.saveMemory(randomUUID(), { type: "prospective", dueAt: "2030-12-26 8:00", content: "Call mom" });
+    assert.equal(early.memory.reminder?.dueAt, "2030-12-26T02:30:00.000Z");
+    // The clock of the server would make another time of these, and nobody would notice.
+    for (const dueAt of ["26 December 2030 8:00 PM", "2030/12/26 18:00", "2030-12-26T18:00:00 IST", "+100000-01-01T00:00:00Z"]) {
+      const { warning } = await store.saveMemory(randomUUID(), { type: "prospective", dueAt, content: "Call mom" });
+      assert.match(warning ?? "", /dueAt/, dueAt);
+    }
+  });
+
+  it("refuses at once to repeat something since long ago, or too often", async () => {
+    const userId = randomUUID();
+    const { memory } = await store.saveMemory(userId, { type: "prospective", dueAt: "2030-01-01T10:00:00Z", content: "Drink water" });
+    const startedAt = Date.now();
+    for (const [dueAt, repeatRule] of [
+      ["1850-01-01T00:00:00Z", "FREQ=HOURLY"],
+      ["2025-01-01T00:00:00Z", "FREQ=HOURLY"],
+      ["2030-01-01T10:00:00Z", "FREQ=HOURLY;BYMINUTE=0,5,10"],
+    ]) {
+      await assert.rejects(store.updateReminder(userId, memory.id, "reschedule", { dueAt, repeatRule }), { status: 400 }, repeatRule);
+    }
+    // One that is allowed, and that once took 8 seconds of everybody's time.
+    await store.updateReminder(userId, memory.id, "reschedule", { dueAt: "2026-12-01T08:00:00+05:30", repeatRule: "FREQ=HOURLY;COUNT=1000;BYMONTH=2;BYMONTHDAY=29;BYHOUR=5" });
+    assert.ok(Date.now() - startedAt < 1_000);
+  });
+
+  it("moves a monthly reminder to its new day for good", async () => {
+    const userId = randomUUID();
+    const { memory } = await store.saveMemory(userId, { type: "prospective", dueAt: "2030-01-01T09:00:00+05:30", repeatRule: "FREQ=MONTHLY;BYMONTHDAY=1", content: "Pay the rent" });
+    const moved = await store.updateReminder(userId, memory.id, "reschedule", { dueAt: "2030-01-05T09:00:00+05:30" });
+    assert.equal(moved?.reminder?.repeatRule, "FREQ=MONTHLY");
+    assert.equal((await store.updateReminder(userId, memory.id, "skip"))?.reminder?.dueAt, "2030-02-05T03:30:00.000Z");
   });
 
   it("does not start a cancelled reminder again from a screen that is out of date", async () => {

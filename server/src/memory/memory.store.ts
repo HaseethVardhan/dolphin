@@ -28,7 +28,7 @@ import {
   type SearchMemoryResult,
 } from "./memory.types.ts";
 import { PineconeService } from "./pinecone.service.ts";
-import { isRepeatRule, nextOccurrence, withoutTime } from "./repeat-rule.ts";
+import { isRepeatRule, movedRule, nextOccurrence } from "./repeat-rule.ts";
 import { holdsSecret } from "./secrets.ts";
 
 type MemoryRow = Models.public_Memory;
@@ -46,6 +46,7 @@ const MOST_EARLIER_MESSAGES = 20;
 /** "In a minute" can be over by the time Dolphin has saved it. What is older than this was never meant to be due. */
 const LATEST_DUE_MS = 5 * 60_000;
 const HAS_PASSED = "That time has already passed. Look up what time it is now, and ask the user when they mean if it is not clear.";
+const NO_RULE = "The repeatRule cannot be read, or it comes more often than once an hour, which is the most. Use an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.";
 /** How many reminders are looked at together. */
 const REMINDER_BATCH = 100;
 
@@ -166,23 +167,25 @@ function parseOptionalDate(raw: string | undefined, options: { endOfDay?: boolea
     }
   }
 
-  // Naive local datetime without timezone offset: interpret in user's timezone instead of server UTC.
-  if (
-    options.timezone &&
-    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)
-  ) {
+  // Without a zone it is what the clock of the user shows, however it is written. The server has another clock.
+  const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2}(?::\d{2}(?:\.\d+)?)?)$/.exec(trimmed);
+  if (local) {
+    const [, day, hour = "", rest] = local;
     try {
-      const epochMs = Temporal.PlainDateTime.from(trimmed)
-        .toZonedDateTime(sanitizeTimezone(options.timezone))
-        .epochMilliseconds;
-      return new Date(epochMs);
+      const time = Temporal.PlainDateTime.from(`${day}T${hour.padStart(2, "0")}:${rest}`);
+      return withinReach(new Date(time.toZonedDateTime(sanitizeTimezone(options.timezone)).epochMilliseconds));
     } catch {
-      // Fall through to standard Date parsing.
+      return null;
     }
   }
+  // Anything else that says no zone would be read by the clock of the server.
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed) ? withinReach(new Date(trimmed)) : null;
+}
 
-  const parsed = new Date(trimmed);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+/** Null for a day that nobody means, such as one of the year 1000. */
+function withinReach(time: Date): Date | null {
+  const year = time.getUTCFullYear();
+  return year >= 1800 && year <= 2200 ? time : null;
 }
 
 /** When it comes first. "Every day at 8", asked for at 9, begins tomorrow. Null when that has passed. */
@@ -715,7 +718,7 @@ export class MemoryStore {
       return notSaved(input, "Missing trigger. Call this again with the topic that has to come up as the trigger. Ask the user if you do not know it.");
     }
     if (repeatRule && !isRepeatRule(repeatRule)) {
-      return notSaved(input, "The repeatRule cannot be read. Call this again with an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.");
+      return notSaved(input, NO_RULE);
     }
 
     const dueAt = askedFor && firstDue(askedFor, repeatRule, timezone);
@@ -839,7 +842,7 @@ export class MemoryStore {
     if (fromDate || toDate) {
       const matching = (await newest(MEMORY_LIMITS.searchedByDate)).filter((row) => {
         const data = dataOf(row);
-        const timeOf = (value: unknown) => (typeof value === "string" && row.type === "episodic" ? parseOptionalDate(value) : null);
+        const timeOf = (value: unknown) => (typeof value === "string" && row.type === "episodic" ? parseOptionalDate(value, { timezone }) : null);
         const start = timeOf(data.startedAt) ?? dueAtOf.get(row.id) ?? row.createdAt;
         const end = timeOf(data.endedAt) ?? start;
         return (!fromDate || end >= fromDate) && (!toDate || start <= toDate);
@@ -1116,9 +1119,9 @@ export class MemoryStore {
             throw new BadRequestException("Invalid dueAt timestamp for reschedule. Ask the user for the exact date and time.");
           }
           if (options.repeatRule && !isRepeatRule(options.repeatRule)) {
-            throw new BadRequestException("The repeatRule cannot be read. Use an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.");
+            throw new BadRequestException(NO_RULE);
           }
-          const repeatRule = options.repeatRule ?? (reminder.repeatRule && withoutTime(reminder.repeatRule));
+          const repeatRule = options.repeatRule ?? (reminder.repeatRule && movedRule(reminder.repeatRule, reminder.dueAt, askedFor, timezone));
           const nextDue = firstDue(askedFor, repeatRule, timezone);
           if (!nextDue) throw new BadRequestException(HAS_PASSED);
           // It would be cancelled instead of coming then.
