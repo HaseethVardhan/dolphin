@@ -2,8 +2,9 @@ import "reflect-metadata";
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import type { ServerResponse } from "node:http";
-import { after, before, beforeEach, describe, it, mock } from "node:test";
+import { once } from "node:events";
+import { type ClientRequest, type IncomingMessage, request as openRequest, ServerResponse } from "node:http";
+import { after, afterEach, before, beforeEach, describe, it, mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { INestApplication } from "@nestjs/common";
@@ -12,6 +13,8 @@ import type { AssistantMessage, UserMessage } from "../chat/chat-message.ts";
 import { startBucket } from "../testing/bucket-server.ts";
 import { startChatApp } from "../testing/chat-app.ts";
 import { replyWithError, replyWithText } from "../testing/model-server.ts";
+import { scanOf } from "../testing/pdf.ts";
+import { dayOf } from "../usage/limits.ts";
 
 /** The smallest there is, one white dot. */
 const PNG = Buffer.from(
@@ -103,6 +106,52 @@ const letTimePass = () =>
     .where((a) => a.deletedAt.isNotNull())
     .updateAndCount({ deletedAt: new Date(Date.now() - 3 * 60_000) });
 
+const usedOf = async (kind: string) => (await chat.db.orm.public.Usage.first({ userId, day: dayOf(), kind }))?.used ?? 0;
+
+/** Begins an upload, and leaves it to the test when its bytes come. */
+function begin(id: string, size: number, to = url): ClientRequest {
+  const started = openRequest(`${to}/chat/attachments/${id}?name=a.txt`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream", "content-length": size },
+  });
+  started.on("error", () => {});
+  started.flushHeaders();
+  return started;
+}
+
+async function answerTo(started: ClientRequest): Promise<{ status?: number; body: { code?: string; message?: string; limit?: object } }> {
+  const [response] = (await once(started, "response")) as [IncomingMessage];
+  let body = "";
+  for await (const chunk of response) body += chunk;
+  return { status: response.statusCode, body: JSON.parse(body) };
+}
+
+/** Stands in for the part of Sarvam that reads scans. `status` is what it says of a job. */
+function readScansAs(answers: { start?: number; status: () => string }) {
+  const started: string[] = [];
+  const real = globalThis.fetch;
+  const patched = mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const address = String(input instanceof Request ? input.url : input);
+    if (!address.startsWith("https://api.sarvam.ai/doc-ai/")) return real(input, init);
+    init?.signal?.throwIfAborted();
+    if (address.endsWith("/parse")) {
+      if (answers.start) return new Response("", { status: answers.start });
+      started.push(`job-${started.length + 1}`);
+      return Response.json({ job_id: started.at(-1) });
+    }
+    if (address.endsWith("/status")) return Response.json({ status: answers.status() });
+    return Response.json({ documents: [{ pages: [{ page_num: 1, blocks: [{ text: "Aadhaar of Ravi" }] }, { page_num: 2, blocks: [] }] }] });
+  });
+  process.env.SARVAM_API_KEY = "test-key";
+  return {
+    started,
+    stop: () => {
+      delete process.env.SARVAM_API_KEY;
+      patched.mock.restore();
+    },
+  };
+}
+
 const lastWords = () => String(asked.at(-1)?.messages.at(-1)?.content);
 
 describe("attachments", { timeout: 60_000 }, () => {
@@ -126,6 +175,10 @@ describe("attachments", { timeout: 60_000 }, () => {
     await Promise.all([app.close(), oldApp.close()]);
     await chat.stop();
     bucket.stop();
+  });
+
+  afterEach(() => {
+    for (const name of ["FILES_PER_DAY", "FILE_MB_PER_DAY", "SCANNED_PAGES_PER_DAY", "STORAGE_MB_PER_USER"]) delete process.env[name];
   });
 
   beforeEach(async () => {
@@ -219,11 +272,16 @@ describe("attachments", { timeout: 60_000 }, () => {
     assert.equal((await request(`/attachments/${sent}`)).status, 200);
   });
 
-  it("deletes drafts that are a day old when another file comes", TEST, async () => {
-    const old = await upload("a.txt", "one");
-    await chat.db.orm.public.Attachment.where({ id: old }).updateAndCount({ createdAt: new Date(Date.now() - 25 * 3_600_000) });
-    await upload("b.txt", "two");
-    while ((await request(`/attachments/${old}`)).status !== 404) await delay(20);
+  it("deletes what was never sent after three days, also when nobody sends anything", TEST, async () => {
+    const [old, waiting] = [await upload("a.txt", "one"), await upload("b.txt", "two")];
+    const daysAgo = (id: string, days: number) =>
+      chat.db.orm.public.Attachment.where({ id }).updateAndCount({ createdAt: new Date(Date.now() - days * 24 * 3_600_000) });
+    await daysAgo(old, 3.1);
+    // Its message was refused, because the day was used up, and can still go.
+    await daysAgo(waiting, 2.9);
+    await tidy();
+    assert.equal((await request(`/attachments/${old}`)).status, 404);
+    assert.equal((await request(`/attachments/${waiting}`)).status, 200);
   });
 
   it("tells the model when a file cannot be read", TEST, async () => {
@@ -322,13 +380,14 @@ describe("attachments", { timeout: 60_000 }, () => {
     assert.equal(await (await request(`/attachments/${id}`)).text(), "one");
   });
 
-  it("keeps a file that arrives a day after the first try", TEST, async () => {
+  it("keeps a file that arrives days after the first try", TEST, async () => {
     const id = randomUUID();
     bucket.state.isDown = true;
     await put(id, "a.txt", "one");
     bucket.state.isDown = false;
-    await chat.db.orm.public.Attachment.where({ id }).updateAndCount({ createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    await chat.db.orm.public.Attachment.where({ id }).updateAndCount({ createdAt: new Date(Date.now() - 80 * 3_600_000) });
     assert.equal((await put(id, "a.txt", "one")).status, 200);
+    await tidy();
     await ended((await send("What is it?", [id])).replyId);
     assert.equal(await (await request(`/attachments/${id}`)).text(), "one");
   });
@@ -391,6 +450,220 @@ describe("attachments", { timeout: 60_000 }, () => {
       assert.ok(!bucket.files.has(keyOf(id)));
       assert.equal(await rowOf(id), null);
     }
+  });
+
+  it("counts files however they are sent, and also those that are deleted", TEST, async () => {
+    process.env.FILES_PER_DAY = "4";
+    for (let count = 0; count < 2; count += 1) {
+      const id = await upload("a.png", PNG);
+      await request(`/attachments/${id}`, { method: "DELETE" });
+    }
+    const answers = await Promise.all(Array.from({ length: 10 }, () => put(randomUUID(), "a.txt", "one")));
+    assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 200, ...Array(8).fill(429)]);
+    const { MemoryStore } = await import("../memory/memory.store.ts");
+    await app.get(MemoryStore, { strict: false }).deleteAllUserData(userId);
+    const refused = await put(randomUUID(), "a.txt", "one");
+    assert.equal(refused.status, 429);
+    const { code, limit } = (await refused.json()) as { code: string; limit: { kind: string; most: number } };
+    assert.deepEqual([code, limit.kind, limit.most], ["limit_reached", "files", 4]);
+  });
+
+  it("counts a file once, however often it is sent, and not at all when the bucket is away", TEST, async () => {
+    const id = randomUUID();
+    bucket.state.isDown = true;
+    assert.equal((await put(id, "a.txt", "one")).status, 503);
+    bucket.state.isDown = false;
+    assert.deepEqual([await usedOf("files"), await usedOf("fileBytes")], [0, 0]);
+    await Promise.all([put(id, "a.txt", "one"), put(id, "a.txt", "one"), put(id, "a.txt", "one")]);
+    assert.equal((await put(id, "a.txt", "one")).status, 200);
+    assert.deepEqual([await usedOf("files"), await usedOf("fileBytes")], [1, 3]);
+    // One that is here already is not refused, also when nothing is left.
+    process.env.FILES_PER_DAY = "1";
+    assert.equal((await put(id, "a.txt", "one")).status, 200);
+  });
+
+  it("refuses a file before any of it is sent", TEST, async () => {
+    const tooLarge = await answerTo(begin(randomUUID(), 20 * 1024 * 1024 + 1));
+    assert.deepEqual([tooLarge.status, tooLarge.body.code], [413, "too_large"]);
+    assert.match(tooLarge.body.message ?? "", /up to 20 MB/);
+
+    process.env.FILE_MB_PER_DAY = "1";
+    const tooMuch = await answerTo(begin(randomUUID(), 1_100_000));
+    assert.deepEqual([tooMuch.status, tooMuch.body.code], [429, "limit_reached"]);
+
+    process.env.FILES_PER_DAY = "0";
+    assert.equal((await answerTo(begin(randomUUID(), 10))).status, 429);
+    assert.equal(await usedOf("files"), 0);
+  });
+
+  it("takes only small files into Postgres", TEST, async () => {
+    const { status, body } = await answerTo(begin(randomUUID(), 2 * 1024 * 1024 + 1, await oldApp.getUrl()));
+    assert.equal(status, 413);
+    assert.match(body.message ?? "", /up to 2 MB/);
+  });
+
+  it("keeps no more than a user may, until they delete old files", TEST, async () => {
+    process.env.STORAGE_MB_PER_USER = "1";
+    const half = Buffer.alloc(600_000, "a");
+    const [first, draft] = [await upload("a.txt", half), await upload("b.txt", "a draft")];
+    await ended((await send("Look at this", [first])).replyId);
+    const id = randomUUID();
+    const refused = await put(id, "c.txt", half);
+    assert.equal(refused.status, 429);
+    assert.deepEqual(((await refused.json()) as { limit: object }).limit, { kind: "storage", most: 1, used: 1, resetsAt: null });
+
+    const remove = async (before: Date, as = token) => (await request(`/attachments?before=${before.toISOString()}`, { method: "DELETE", as })).json();
+    assert.deepEqual(await remove(new Date(Date.now() - 60_000)), { deleted: 0, bytes: 0 });
+    assert.deepEqual(await remove(new Date(), await chat.signToken(randomUUID())), { deleted: 0, bytes: 0 });
+    assert.deepEqual(await remove(new Date()), { deleted: 1, bytes: 600_000 });
+    assert.equal((await request("/attachments?before=yesterday", { method: "DELETE" })).status, 400);
+    assert.equal((await request(`/attachments/${first}`)).status, 404);
+    assert.equal((await request(`/attachments/${draft}`)).status, 200);
+    assert.equal((await put(id, "c.txt", half)).status, 200);
+
+    // Dolphin still knows what was in it, and the chat that there was a file.
+    await ended((await send("What did it say?", [])).replyId);
+    assert.match(JSON.stringify(asked.at(-1)?.messages), /aaaaaaaaaa/);
+    const { messages } = (await (await request("/messages")).json()) as { messages: UserMessage[] };
+    assert.equal(messages[0]?.attachments?.[0]?.name, "a.txt");
+  });
+
+  it("has only two files of a user in memory at a time, and the others wait", TEST, async () => {
+    const slow = [begin(randomUUID(), 4), begin(randomUUID(), 4)];
+    for (const one of slow) one.write("one");
+    await delay(200);
+    let isThere = false;
+    const third = put(randomUUID(), "c.txt", "three").then(({ status }) => {
+      isThere = true;
+      return status;
+    });
+    await delay(200);
+    assert.equal(isThere, false);
+    const other = await chat.signToken(randomUUID());
+    assert.equal((await put(randomUUID(), "d.txt", "four", { as: other })).status, 200);
+    slow[0]?.end("!");
+    assert.equal((await answerTo(slow[0] as ClientRequest)).status, 200);
+    assert.equal(await third, 200);
+    // One that is given up in the middle makes room too.
+    slow[1]?.destroy();
+    assert.deepEqual((await Promise.all([1, 2, 3].map(() => put(randomUUID(), "e.txt", "five")))).map(({ status }) => status), [200, 200, 200]);
+  });
+
+  it("passes a file on while it comes, and gives up on who does not take it", TEST, async () => {
+    const id = await upload("a.txt", Buffer.alloc(5_000_000, "a"));
+    let goOn = () => {};
+    bucket.state.beforeRest = () => new Promise((resolve) => (goOn = resolve));
+    const response = await request(`/attachments/${id}`);
+    assert.equal(response.headers.get("content-length"), "5000000");
+    const reader = response.body?.getReader();
+    assert.ok(((await reader?.read())?.value?.length ?? 0) > 0);
+    goOn();
+    let length = 1_000;
+    for (let next = await reader?.read(); next && !next.done; next = await reader?.read()) length += next.value.length;
+    assert.equal(length, 5_000_000);
+    bucket.state.beforeRest = async () => {};
+
+    const wait = ServerResponse.prototype.setTimeout;
+    const patience = mock.method(ServerResponse.prototype, "setTimeout", function (this: ServerResponse, ms: number, then?: () => void) {
+      return wait.call(this, Math.min(ms, 300), then);
+    });
+    const [stuck] = (await once(openRequest(`${url}/chat/attachments/${id}`, { headers: { authorization: `Bearer ${token}` } }).end(), "response")) as [IncomingMessage];
+    stuck.pause();
+    await delay(1_000);
+    patience.mock.restore();
+    await assert.rejects(async () => {
+      for await (const _ of stuck);
+    }, /aborted/);
+  });
+
+  it("does not send a picture again that the browser has", TEST, async () => {
+    const id = await upload("a.png", PNG);
+    const { headers } = await request(`/attachments/${id}`);
+    assert.equal(headers.get("cache-control"), "private, max-age=604800, immutable");
+    // The token changes every hour, and the browser would load all pictures again.
+    assert.doesNotMatch(headers.get("vary") ?? "", /authorization/i);
+    const etag = headers.get("etag") ?? "";
+    bucket.state.isDown = true;
+    const again = await request(`/attachments/${id}`, { headers: { "if-none-match": etag } });
+    bucket.state.isDown = false;
+    assert.equal(again.status, 304);
+    const other = await chat.signToken(randomUUID());
+    assert.equal((await request(`/attachments/${id}`, { headers: { "if-none-match": etag }, as: other })).status, 404);
+  });
+
+  it("says when an Office file is locked or too old", TEST, async () => {
+    const locked = await put(randomUUID(), "offer.docx", Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]));
+    assert.equal(locked.status, 415);
+    assert.equal(((await locked.json()) as { code: string }).code, "old_or_locked");
+  });
+
+  it("looks at two photos of a user at a time", TEST, async () => {
+    let atOnce = 0;
+    let most = 0;
+    look = (response) => {
+      atOnce += 1;
+      most = Math.max(most, atOnce);
+      setTimeout(() => {
+        atOnce -= 1;
+        seen("A white dot.")(response);
+      }, 60);
+    };
+    const ids = await Promise.all(Array.from({ length: 6 }, () => upload("a.png", PNG)));
+    await ended((await send("What are these?", ids)).replyId);
+    assert.equal(looks.length, 6);
+    assert.equal(most, 2);
+  });
+
+  it("reads a scan, and counts its pages", TEST, async () => {
+    const scans = readScansAs({ status: () => "completed" });
+    const id = await upload("aadhaar.pdf", scanOf(2));
+    assert.equal((await ended((await send("Whose is it?", [id])).replyId)).status, "finished");
+    scans.stop();
+    assert.match(lastWords(), /\[Page 1\]\nAadhaar of Ravi[\s\S]*\[Page 2\]/);
+    assert.equal(await usedOf("scannedPages"), 2);
+  });
+
+  it("pays once for a scan that takes too long, and goes on with it the next time", TEST, async () => {
+    const inTime = AbortSignal.timeout.bind(AbortSignal);
+    const patience = mock.method(AbortSignal, "timeout", (ms: number) => inTime(ms === 120_000 ? 200 : ms));
+    let status = "running";
+    const scans = readScansAs({ status: () => status });
+    const { replyId } = await send("Whose is it?", [await upload("aadhaar.pdf", scanOf(2))]);
+    assert.deepEqual([(await ended(replyId)).failure], ["unavailable"]);
+
+    status = "completed";
+    await request(`/replies/${replyId}/resume`, { method: "POST" });
+    assert.equal((await ended(replyId)).status, "finished");
+    patience.mock.restore();
+    scans.stop();
+    assert.match(lastWords(), /Aadhaar of Ravi/);
+    assert.equal(scans.started.length, 1);
+    assert.equal(await usedOf("scannedPages"), 2);
+  });
+
+  it("gives back the pages of a scan that nobody has read", TEST, async () => {
+    const scans = readScansAs({ start: 503, status: () => "" });
+    const { replyId } = await send("Whose is it?", [await upload("aadhaar.pdf", scanOf(2))]);
+    assert.equal((await ended(replyId)).failure, "unavailable");
+    scans.stop();
+    assert.equal(await usedOf("scannedPages"), 0);
+  });
+
+  it("opens a scan again the next day when no pages were left", TEST, async () => {
+    process.env.SCANNED_PAGES_PER_DAY = "1";
+    const scans = readScansAs({ status: () => "completed" });
+    const id = await upload("aadhaar.pdf", scanOf(2));
+    assert.equal((await ended((await send("Whose is it?", [id])).replyId)).status, "finished");
+    assert.match(lastWords(), /as many scanned pages as one day allows/);
+    process.env.SCANNED_PAGES_PER_DAY = "10";
+    await ended((await send("And now?", [])).replyId);
+    assert.equal(scans.started.length, 0);
+
+    const { contents } = (await rowOf(id)) as { contents: object };
+    await chat.db.orm.public.Attachment.where({ id }).updateAndCount({ contents: { ...contents, day: "2026-01-01" } });
+    await ended((await send("And today?", [])).replyId);
+    scans.stop();
+    assert.match(JSON.stringify(asked.at(-1)?.messages), /Aadhaar of Ravi/);
   });
 
   it("does not start with wrong settings of a bucket", async () => {

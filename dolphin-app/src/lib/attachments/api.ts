@@ -3,8 +3,8 @@ import { authorizedFetch, watchSilence } from '@/lib/chat/api';
 import { toChatError } from '@/lib/chat/errors';
 import type { Attachment } from '@/lib/chat/types';
 
-/** A large file on a poor connection. */
-const UPLOAD_MS = 4 * 60_000;
+/** A large file on a poor connection. The server gives up after 5 minutes. */
+const UPLOAD_MS = 290_000;
 const REQUEST_MS = 30_000;
 
 /** Speaks for one user only, as the chat does. */
@@ -44,7 +44,15 @@ export function createAttachmentApi(userId: string) {
     },
     remove: (id: string) => ask(id, { method: 'DELETE' }, async () => {}),
     download: (id: string) => ask(id, { method: 'GET' }, (response) => response.blob()),
+    /** Whether the server still has it. Old files can be deleted to make room. Loads nothing of it. */
+    isThere: (id: string) =>
+      ask(id, { method: 'GET' }, async () => true).catch((error) => !isGone(error)),
   };
+}
+
+/** Whether the server says that there is no such file. */
+export function isGone(error: unknown): boolean {
+  return toChatError(error).status === 404;
 }
 
 export type AttachmentApi = ReturnType<typeof createAttachmentApi>;

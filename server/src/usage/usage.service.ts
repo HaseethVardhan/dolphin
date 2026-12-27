@@ -57,6 +57,15 @@ export class UsageService implements OnApplicationBootstrap, BeforeApplicationSh
     return { userId, day, amounts };
   }
 
+  /** Throws `LimitReached` when the day has no room for it. Takes nothing, so it is only a first look. */
+  async requireLeft(userId: string, amounts: Amounts): Promise<void> {
+    const used = await this.store.usedOn(this.prisma.db, userId, dayOf());
+    for (const kind of KINDS) {
+      const amount = amounts[kind];
+      if (amount && used[kind] + amount > mostOf(kind)) throw new LimitReached(kind, mostOf(kind), used[kind]);
+    }
+  }
+
   /** The same, in a transaction of its own. */
   takeNow(userId: string, amounts: Amounts): Promise<Taken> {
     return this.prisma.db.transaction((tx) => this.take(tx, userId, amounts));

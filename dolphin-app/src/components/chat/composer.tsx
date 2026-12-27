@@ -10,6 +10,7 @@ import { Icon } from '@/components/ui/icon';
 import { EASE_OUT, Press, Reveal, SPRING } from '@/components/ui/motion';
 import { cn, FOCUS_RING, HOVER } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
+import { TOO_MANY } from '@/lib/attachments/draft';
 import { MOST_FILES } from '@/lib/attachments/file-kind';
 import { FILE_SOURCES, type FileSource, PickError } from '@/lib/attachments/pick';
 import type { Attachment, ReplyStatus } from '@/lib/chat/types';
@@ -126,6 +127,7 @@ export const Composer = memo(function Composer({
   }
 
   function handlePlus() {
+    if (!isPicking && files.length >= MOST_FILES) return draft.tell(TOO_MANY);
     if (FILE_SOURCES.length === 1) void pickFrom(FILE_SOURCES[0]);
     else setIsPicking(!isPicking);
   }
@@ -183,7 +185,6 @@ export const Composer = memo(function Composer({
               icon={isPicking ? 'close' : 'plus'}
               label={isPicking ? 'Close' : 'Attach photos and files'}
               onPress={handlePlus}
-              disabled={!isPicking && files.length >= MOST_FILES}
             />
           </View>
           <Animated.View

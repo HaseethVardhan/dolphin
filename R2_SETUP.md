@@ -1,6 +1,6 @@
 # Files in Cloudflare R2
 
-Photos and files that users send are kept in a private bucket at [Cloudflare R2](https://developers.cloudflare.com/r2/). Without one they stay in Postgres, so you do not need this on your computer.
+Photos and files that users send are kept in a private bucket at [Cloudflare R2](https://developers.cloudflare.com/r2/). Without one they stay in Postgres, and one can only have 2 MB, so you do not need this on your computer.
 
 The first 10 GB, 1 million uploads and 10 million downloads a month are free, and traffic out of R2 always is.
 

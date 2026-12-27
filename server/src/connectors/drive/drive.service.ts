@@ -6,9 +6,9 @@ import { AttachmentService } from "../../files/attachment.service.ts";
 import { PrismaService } from "../../prisma.service.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
 import {
-  assertDailyFileQuota,
   downloadableFileSchema,
-  saveDownloadedFile,
+  readDownloadedFile,
+  requireFilesLeft,
 } from "../drive-file-limit.ts";
 import { parseResponse } from "../workspace-helpers.ts";
 import { aboutKey, createWorkspaceRunner, idsOf, type WorkspaceReplyInfo } from "../workspace-runner.ts";
@@ -62,10 +62,10 @@ export class DriveService {
       getFileMetadata: (input) => read(() => this.drive.call(account, "GOOGLEDRIVE_GET_FILE_METADATA", input)),
       downloadFile: (input) =>
         use(async () => {
-          await assertDailyFileQuota(this.attachments, row.userId);
+          await requireFilesLeft(this.attachments, row.userId);
           const raw = await this.drive.call(account, "GOOGLEDRIVE_DOWNLOAD_FILE", input);
           const parsed = parseResponse("Google Drive", downloadResponseSchema, raw);
-          return saveDownloadedFile(this.attachments, row.userId, parsed.downloaded_file_content, {
+          return readDownloadedFile(this.attachments, row.userId, parsed.downloaded_file_content, {
             signal: info.signal,
             displayUrl: parsed.display_url,
             fileId: parsed.id ?? (typeof input.fileId === "string" ? input.fileId : undefined),
@@ -73,10 +73,10 @@ export class DriveService {
         }),
       exportWorkspaceFile: (input) =>
         use(async () => {
-          await assertDailyFileQuota(this.attachments, row.userId);
+          await requireFilesLeft(this.attachments, row.userId);
           const raw = await this.drive.call(account, "GOOGLEDRIVE_EXPORT_GOOGLE_WORKSPACE_FILE", input);
           const parsed = parseResponse("Google Drive", exportResponseSchema, raw);
-          return saveDownloadedFile(this.attachments, row.userId, parsed.file, {
+          return readDownloadedFile(this.attachments, row.userId, parsed.file, {
             knownSizeBytes: parsed.size_bytes,
             signal: info.signal,
             displayUrl: parsed.display_url,

@@ -25,6 +25,11 @@ export function kindOf(bytes: Buffer): FileKind | null {
   return decodeText(bytes) === null ? null : "text";
 }
 
+/** Word, Excel and PowerPoint from before 2007, and newer files with a password, which are wrapped in the same way. */
+export function isOldOffice(bytes: Uint8Array): boolean {
+  return startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0]);
+}
+
 export function imageTypeOf(bytes: Buffer): string | null {
   return IMAGE_TYPES.find(([, isIt]) => isIt(bytes))?.[0] ?? null;
 }
@@ -62,7 +67,7 @@ function hasControlCharacters(bytes: Buffer): boolean {
   return bytes.some((byte) => byte < 0x20 && byte !== 0x1b && (byte < 0x09 || byte > 0x0d));
 }
 
-function startsWith(bytes: Buffer, start: number[]): boolean {
+function startsWith(bytes: Uint8Array, start: number[]): boolean {
   return start.every((byte, index) => bytes[index] === byte);
 }
 

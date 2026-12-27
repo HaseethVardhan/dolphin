@@ -68,7 +68,7 @@ const getFileMetadata = tool({
 });
 
 const downloadFile = tool({
-  description: "Downloads a Drive file's content and returns it in `downloaded_file_content`. For native blob files such as PDFs, images, videos, and Office files, it returns the original bytes without conversion; leave `mime_type` unse",
+  description: "Opens a file in Drive and gives you what is in it, in words: PDF, Word, Excel, PowerPoint, text and pictures, up to 20 MB. A long one is cut. For a Google document use `docs_get_document_plaintext` when you have it, or leave this to `drive_export_workspace_file`. It does not give the user a file.",
   inputSchema: z.object({
     fileId: z.string().describe("The unique identifier of the file to be downloaded from Google Drive. Must be a valid Google Drive file ID containing only alphanumeric characters, hyphens, and underscores. File paths with slashes (/"),
     mime_type: z.enum(["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.oasis.opendocument.text", "application/rtf", "application/pdf", "text/plain", "application/zip", "application/epub+zip", "text/html", "text/markdown", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.oasis.opendocument.spreadsheet", "text/csv", "text/tab-separated-values", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.oasis.opendocument.presentation", "image/jpeg", "image/png", "image/svg+xml", "application/vnd.google-apps.script+json", "application/vnd.google-apps.vid"]).describe("ONLY for Google Workspace documents (Docs, Sheets, Slides, Drawings). Specifies the export format. Has NO effect on regular files (PDFs, images, videos, Office documents, etc.) - they are always downl").optional(),
@@ -78,7 +78,7 @@ const downloadFile = tool({
 });
 
 const exportWorkspaceFile = tool({
-  description: "Exports a Google Workspace document to the requested MIME type and returns exported file content. Use when you need to export Google Docs, Sheets, Slides, Drawings, or Apps Script files to a specific format. Note: The ex",
+  description: "Opens a Google document, spreadsheet, presentation or drawing and gives you what is in it, in words. Use text/markdown or text/plain for documents, text/csv for the first sheet, the XLSX type for all sheets, and application/pdf for presentations and drawings. It does not give the user a file: for that, send them the link of the file.",
   inputSchema: z.object({
     fileId: z.string().describe("The ID of the Google Workspace file to export. Must be a valid file ID for a Google Docs, Sheets, Slides, Drawings, or Apps Script file."),
     mimeType: z.enum(["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.oasis.opendocument.text", "application/rtf", "application/pdf", "text/plain", "application/zip", "application/epub+zip", "text/markdown", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.oasis.opendocument.spreadsheet", "text/csv", "text/tab-separated-values", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.oasis.opendocument.presentation", "image/jpeg", "image/png", "image/svg+xml", "application/vnd.google-apps.script+json"]).describe("The MIME type of the format requested for this export. Supported formats depend on the source file type: Google Docs -> DOCX, ODT, RTF, PDF, TXT, HTML (ZIP), EPUB, Markdown; Google Sheets -> XLSX, ODS"),

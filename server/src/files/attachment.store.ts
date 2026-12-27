@@ -1,15 +1,25 @@
+import { Readable } from "node:stream";
+
 import { ConflictException, Inject, Injectable } from "@nestjs/common";
 
 import type { Models } from "../prisma/contract.d.ts";
 import { PrismaService } from "../prisma.service.ts";
-import type { Orm } from "../prisma/user-lock.ts";
+import { changeForUser, type Orm } from "../prisma/user-lock.ts";
+import { UsageService } from "../usage/usage.service.ts";
+import type { Reader } from "../usage/usage.store.ts";
 import { type AttachedFile, type FileInfo, toFileInfo } from "./attached-file.ts";
 import { asBuffer, type Bucket, LONGEST_REQUEST_MS, openBucket } from "./bucket.ts";
-import type { FileContents } from "./read-file.ts";
+import type { FileContents } from "./file-contents.ts";
+import type { FileKind } from "./file-kind.ts";
 
 type AttachmentRow = Models.public_Attachment;
 
-const DAY_MS = 24 * 60 * 60_000;
+const MB = 1024 * 1024;
+/** Postgres is small, and when it is full nothing works any more. So without a bucket only small files are kept. */
+const MOST_BYTES = 20 * MB;
+const MOST_BYTES_IN_POSTGRES = 2 * MB;
+/** A message that was refused because the day was used up can still go the next day, with its files. */
+const DRAFT_MS = 3 * 24 * 60 * 60_000;
 /** Until then an upload that began before the file was deleted may still arrive. */
 const DELETE_AFTER_MS = 2 * LONGEST_REQUEST_MS;
 const DELETE_AT_ONCE = 20;
@@ -22,7 +32,15 @@ const DELETE_AT_ONCE = 20;
 export class AttachmentStore {
   private readonly bucket: Bucket | null = openBucket();
 
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(UsageService) private readonly usage: UsageService,
+  ) {}
+
+  /** The most that one file can have. */
+  get mostBytes(): number {
+    return this.bucket ? MOST_BYTES : MOST_BYTES_IN_POSTGRES;
+  }
 
   /** Null when there is no such file, or not all of it has arrived. Never loads what is in it. */
   async info(userId: string, id: string): Promise<FileInfo | null> {
@@ -33,23 +51,42 @@ export class AttachmentStore {
     return row && toFileInfo(row as FileInfo);
   }
 
-  /** Again for one that did not arrive the first time. */
+  /** Throws `LimitReached` when it does not fit any more. A first try that did not arrive is not counted twice. */
+  async requireRoom(userId: string, id: string, bytes: number, tx: Reader = this.prisma.db): Promise<void> {
+    const before = await tx.orm.public.Attachment.where({ id, userId, place: "uploading", deletedAt: null }).select("size").first();
+    await this.usage.requireRoom(tx, userId, bytes - (before?.size ?? 0));
+  }
+
+  /**
+   * Again for one that did not arrive the first time. What it takes from the day belongs to the try that brings it here,
+   * so it counts once, however often it is sent, and not at all when it does not get here.
+   */
   async create(userId: string, file: FileInfo, bytes: Buffer): Promise<void> {
-    if (!this.bucket) {
-      await this.attachments().create({ ...file, userId, place: "database", bytes: new Uint8Array(bytes) });
-      return;
-    }
+    const taken = await changeForUser(this.prisma, userId, async (tx) => {
+      const before = await tx.orm.public.Attachment.where({ id: file.id }).select("userId", "place", "deletedAt").first();
+      if (before && (before.userId !== userId || before.deletedAt)) throw new ConflictException("This file could not be kept.");
+      if (before && before.place !== "uploading") return null;
+      await this.requireRoom(userId, file.id, file.size, tx);
+      const taken = await this.usage.take(tx, userId, { files: 1, fileBytes: file.size });
+      const values = this.bucket
+        ? { ...file, place: "uploading" as const }
+        : { ...file, place: "database" as const, bytes: new Uint8Array(bytes) };
+      // One that comes again counts from now, or it would soon be deleted as an old draft.
+      if (before) await tx.orm.public.Attachment.where({ id: file.id }).updateAndCount({ ...values, createdAt: new Date() });
+      else await tx.orm.public.Attachment.create({ ...values, userId });
+      return taken;
+    });
+    if (!taken || !this.bucket) return;
+
     const upload = { id: file.id, userId, place: "uploading", deletedAt: null } as const;
+    let isOurs = false;
     try {
-      await this.attachments().create({ ...file, ...upload });
-    } catch (error) {
-      // It counts from now, or one from yesterday would be deleted as an old draft.
-      const isAgain = await this.attachments().where(upload).updateAndCount({ ...file, createdAt: new Date() });
-      if (!isAgain) throw error;
+      await this.bucket.put(keyOf(upload), bytes);
+      isOurs = (await this.attachments().where(upload).updateAndCount({ place: "bucket" })) > 0;
+    } finally {
+      // The bucket is away, the user has deleted it meanwhile, or the same file arrived twice at the same moment.
+      if (!isOurs) await this.usage.giveBack(taken);
     }
-    await this.bucket.put(keyOf(upload), bytes);
-    // None when it was deleted meanwhile, or when the same file arrived twice at the same moment.
-    await this.attachments().where(upload).updateAndCount({ place: "bucket" });
   }
 
   async bytes(userId: string, id: string): Promise<Pick<AttachmentRow, "kind" | "name"> & { bytes: Buffer } | null> {
@@ -59,13 +96,26 @@ export class AttachmentStore {
     return bytes && { kind: row.kind, name: row.name, bytes: asBuffer(bytes) };
   }
 
-  async contents(id: string): Promise<FileContents | null> {
-    const row = await this.attachments().where({ id }).select("contents").first();
-    return (row?.contents ?? null) as FileContents | null;
+  /** The same as it comes, for the app. `held` is how much of it is in memory meanwhile. */
+  async open(userId: string, id: string): Promise<{ held: number; body: () => Promise<Readable | null> } | null> {
+    const row = await this.arrived().where({ id, userId }).select("place", "size").first();
+    if (!row) return null;
+    if (row.place === "bucket") return { held: MB, body: () => this.bucketOrFail().open(keyOf({ id, userId })) };
+    return { held: row.size, body: async () => Readable.from((await this.bytes(userId, id))?.bytes ?? []) };
+  }
+
+  /** What is known of a file so far, for whoever wants to read it. */
+  async state(userId: string, id: string): Promise<{ kind: FileKind; contents: FileContents | null; scanJob: string | null } | null> {
+    const row = await this.arrived().where({ id, userId }).select("kind", "contents", "scanJob").first();
+    return row && { kind: row.kind as FileKind, contents: row.contents as FileContents | null, scanJob: row.scanJob };
   }
 
   async saveContents(id: string, contents: FileContents): Promise<void> {
-    await this.arrived().where({ id }).updateAndCount({ contents: { ...contents } });
+    await this.arrived().where({ id }).updateAndCount({ contents: { ...contents }, scanJob: null });
+  }
+
+  async saveScanJob(id: string, scanJob: string): Promise<void> {
+    await this.arrived().where({ id }).updateAndCount({ scanJob });
   }
 
   /** One that was sent belongs to the chat, and stays. */
@@ -76,8 +126,20 @@ export class AttachmentStore {
   async deleteOldDrafts(): Promise<void> {
     await this.attachments()
       .where({ messageId: null, deletedAt: null })
-      .where((a) => a.createdAt.lt(new Date(Date.now() - DAY_MS)))
+      .where((a) => a.createdAt.lt(new Date(Date.now() - DRAFT_MS)))
       .updateAndCount(deleted());
+  }
+
+  /** What was in them stays in their messages, so Dolphin still knows it. */
+  deleteSent(userId: string, before: Date): Promise<{ deleted: number; bytes: number }> {
+    return changeForUser(this.prisma, userId, async ({ orm }) => {
+      const sent = orm.public.Attachment.where({ userId, deletedAt: null })
+        .where((a) => a.messageId.isNotNull())
+        .where((a) => a.createdAt.lt(before));
+      const files = await sent.select("size").all();
+      await sent.updateAndCount(deleted());
+      return { deleted: files.length, bytes: files.reduce((sum, { size }) => sum + size, 0) };
+    });
   }
 
   /** Takes what was deleted out of the bucket too. What fails is still there the next time. */
@@ -116,14 +178,6 @@ export class AttachmentStore {
     return moved;
   }
 
-  async countOfToday(userId: string): Promise<number> {
-    const { count } = await this.arrived()
-      .where({ userId })
-      .where((a) => a.createdAt.gte(new Date(Date.now() - DAY_MS)))
-      .aggregate((all) => ({ count: all.count() }));
-    return count;
-  }
-
   /** Lets the message keep what is in its files, so that whoever reads the chat has it at once. */
   async saveFiles(messageId: string, files: AttachedFile[]): Promise<void> {
     await this.prisma.db.orm.public.ChatMessage.where({ id: messageId }).updateAndCount({
@@ -157,7 +211,7 @@ function keyOf({ userId, id }: Pick<AttachmentRow, "userId" | "id">): string {
 
 /** What is left of a file until the bucket no longer has it. */
 function deleted() {
-  return { deletedAt: new Date(), name: "", contents: null, bytes: null };
+  return { deletedAt: new Date(), name: "", contents: null, bytes: null, scanJob: null };
 }
 
 /** All files of one user, sent or not. */

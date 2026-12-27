@@ -1,10 +1,15 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createHash } from "node:crypto";
+import type { Readable } from "node:stream";
 
 import { AgentError } from "../agent-core/index.ts";
 
 /** With all tries. Whoever deletes a file waits longer than this, so that nothing arrives after it. */
 export const LONGEST_REQUEST_MS = 60_000;
+/** On a line that says nothing for this long, a request is tried again, and a file that nobody takes is given up. */
+export const SILENT_MS = 30_000;
+/** Each file that goes out keeps one until its reader has it. */
+const MOST_CONNECTIONS = 100;
 const SETTINGS = ["R2_ENDPOINT", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"] as const;
 
 /**
@@ -27,7 +32,7 @@ export class Bucket {
       responseChecksumValidation: "WHEN_REQUIRED",
       // It would wait for R2 to agree before it sends a file of 2 MB or more. Ours are small enough to just send.
       expectContinueHeader: false,
-      requestHandler: { connectionTimeout: 5_000, socketTimeout: 15_000 },
+      requestHandler: { connectionTimeout: 5_000, socketTimeout: SILENT_MS, httpsAgent: { maxSockets: MOST_CONNECTIONS } },
     });
   }
 
@@ -42,15 +47,25 @@ export class Bucket {
   /** Null when it has no such file. */
   get(key: string): Promise<Buffer | null> {
     return this.ask("give", async (abortSignal) => {
-      try {
-        const { Body } = await this.client.send(new GetObjectCommand({ Bucket: this.name, Key: key }), { abortSignal });
-        return Body ? asBuffer(await Body.transformToByteArray()) : null;
-      } catch (error) {
-        // Not when the whole bucket is missing, which would make every file look deleted.
-        if (error instanceof Error && error.name === "NoSuchKey") return null;
-        throw error;
-      }
+      const body = await this.bodyOf(key, abortSignal);
+      return body && asBuffer(await body.transformToByteArray());
     });
+  }
+
+  /** The same as it comes, for whoever passes it on. It has to be read or destroyed. */
+  open(key: string): Promise<Readable | null> {
+    return this.ask("give", async (abortSignal) => (await this.bodyOf(key, abortSignal)) as Readable | null);
+  }
+
+  private async bodyOf(key: string, abortSignal: AbortSignal) {
+    try {
+      const { Body } = await this.client.send(new GetObjectCommand({ Bucket: this.name, Key: key }), { abortSignal });
+      return Body ?? null;
+    } catch (error) {
+      // Not when the whole bucket is missing, which would make every file look deleted.
+      if (error instanceof Error && error.name === "NoSuchKey") return null;
+      throw error;
+    }
   }
 
   /** Does nothing when it is not there. */
@@ -62,11 +77,15 @@ export class Bucket {
   }
 
   private async ask<T>(what: string, request: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    const timeout = AbortSignal.timeout(LONGEST_REQUEST_MS);
+    const patience = new AbortController();
+    const timer = setTimeout(() => patience.abort(), LONGEST_REQUEST_MS);
     try {
-      return await request(signal ? AbortSignal.any([signal, timeout]) : timeout);
+      return await request(signal ? AbortSignal.any([signal, patience.signal]) : patience.signal);
     } catch (error) {
       throw new AgentError("unavailable", `The bucket did not ${what} a file: ${String(error)}`);
+    } finally {
+      // A file that is passed on may take longer, as long as it moves.
+      clearTimeout(timer);
     }
   }
 }

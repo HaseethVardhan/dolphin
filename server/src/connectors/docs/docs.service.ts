@@ -6,9 +6,9 @@ import { AttachmentService } from "../../files/attachment.service.ts";
 import { PrismaService } from "../../prisma.service.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
 import {
-  assertDailyFileQuota,
   downloadableFileSchema,
-  saveDownloadedFile,
+  readDownloadedFile,
+  requireFilesLeft,
 } from "../drive-file-limit.ts";
 import { parseResponse } from "../workspace-helpers.ts";
 import { aboutKey, createWorkspaceRunner, idsOf, type WorkspaceReplyInfo } from "../workspace-runner.ts";
@@ -77,10 +77,10 @@ export class DocsService {
       deleteTableRow: (input) => w("delete_table_row", "GOOGLEDOCS_DELETE_TABLE_ROW", input, "documentId"),
       exportDocumentAsPdf: (input) =>
         use(async () => {
-          await assertDailyFileQuota(this.attachments, row.userId);
+          await requireFilesLeft(this.attachments, row.userId);
           const raw = await this.docs.call(account, "GOOGLEDOCS_EXPORT_DOCUMENT_AS_PDF", input);
           const parsed = parseResponse("Google Docs", exportPdfSchema, raw);
-          return saveDownloadedFile(this.attachments, row.userId, parsed.download_url, {
+          return readDownloadedFile(this.attachments, row.userId, parsed.download_url, {
             knownSizeBytes: parsed.size_bytes,
             signal: info.signal,
             displayUrl: parsed.display_url,
