@@ -124,7 +124,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
   - An approved mail goes to exactly who was on the card. When someone else has written in the conversation since, it is not sent.
   - A reply that has used mail can save reminders, but no rules or facts, and is itself never read for memories.
 - A mail goes out once for each message of the user, also when the reply is written again or another server takes it over. `audit_log` holds its place before it is sent. When nobody knows whether it went out, it is not sent again, and Dolphin says so.
-- No mail is stored. In later replies the model still sees the first 2,000 characters of what it read, like web pages.
+- What Dolphin reads in a mail is kept with its reply while that can still go on, up to 20,000 characters of each result. Once the reply is over, only the first 2,000 stay, which is what later replies see. The same goes for web pages and other apps.
 
 ## Approvals
 
@@ -163,9 +163,10 @@ step ── a tool that changes something ──> reply is "waiting", and its ru
 | `GET /chat/replies/:id` | The reply as it is now |
 | `GET /chat/replies/:id/events` | The reply as it is written, one JSON event per line |
 | `POST /chat/replies/:id/pause` | Pauses it |
-| `POST /chat/replies/:id/resume` | Goes on with a paused or failed reply |
+| `POST /chat/replies/:id/resume` | Goes on with a paused or failed reply. When only a reminder or the like has come after it, it goes to the end of the chat |
 | `POST /chat/replies/:id/approvals/:approvalId` | Answers something that the reply asks, `{ decision }`: `approve`, `always` or `decline` |
-| `POST /chat/replies/:id/replace` | Writes another reply, `{ id }`. The old one stays in the database. |
+| `POST /chat/replies/:id/replace` | Writes another reply, `{ id }`. The old one is deleted after a month. Not for what came by itself, such as a reminder (`cameByItself`) |
+| `POST /chat/replies/:id/report` | Says that an answer was wrong or harmful, `{ reason }`: `untrue`, `harmful`, `wrong_action` or `other`. 20 a day |
 | `GET /chat/work` | The longer work that is under way, `{ work: [{ id, title }], latestId, waitingId }` |
 | `POST /chat/work/stop` | Stops all of it |
 
@@ -173,7 +174,16 @@ Each step of a reply says which tool it was, what it was about, and how much of 
 
 All of them need a Supabase access token, and all can be repeated safely. Prisma Compute holds streamed responses back, so the app falls back to `GET /chat/replies/:id`.
 
-A working reply belongs to one run, which saves every half second and renews a 15-second lease. When a server stops, another takes the reply over at once. When it crashes, the lease runs out first.
+**One reply is open at most.** Whatever starts or goes on with a reply for the user first closes what is open (`closeOpen`), also a card that waits further up. With two, the same mail could be sent twice.
+
+**Limits** are asked for in the transaction that stores the message, after looking whether it is there already. So a message that is sent twice counts once, and one that is refused changes nothing: the reply before it goes on. A message or another reply counts towards `REPLIES_PER_DAY`. Trying a failed reply again does not. A user can start 12 replies at once, and then one every 5 seconds. More gets a 429 with `Retry-After`, and the app tries again. Pausing, answers to cards, longer work, reminders and taking over are never refused.
+
+A working reply belongs to one run, which saves about every second and renews a 15-second lease. When a server stops, another takes the reply over at once. When it crashes, the lease runs out first.
+
+- When the database is away, a run goes on, and its end is saved for up to 5 minutes until that works. A server never takes a reply over from itself.
+- A reply that has lost its server twice may be what ended it. So these are taken over one at a time and after all others, and given up after the fourth time. A server that is told to stop does not count.
+
+To see what users have reported: `select r.reason, r.created_at, m.text, m.steps from reported_replies r left join chat_messages m on m.id = r.reply_id order by r.created_at desc`.
 
 Pausing, stopping and taking over change the database first. The run that lost its reply, on this server or another, finds out, saves its last words and ends. It can save nothing once another run has the reply.
 

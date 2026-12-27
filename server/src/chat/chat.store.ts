@@ -11,16 +11,18 @@ import { reportsIn } from "../jobs/reports.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { changeForUser, type Orm, type Transaction } from "../prisma/user-lock.ts";
 import {
+  cameByItself,
   type ChatSummary,
   type MessageRow,
   progressOf,
   type ReplyFailure,
+  type ShownRow,
+  toKeep,
   toStorable,
-  withoutReasoning,
 } from "./chat-message.ts";
 import { leaseEnd, type ReplyOutcome, type RunKey, toColumns, toStored } from "./run-lease.ts";
 
-const MAX_RECOVERIES = 5;
+const MAX_RECOVERIES = 3;
 /** Hardly any chat has this many before it is too long for the model. */
 export const MAX_HISTORY_ROWS = 2_000;
 const END_ROWS = 16;
@@ -28,6 +30,13 @@ const RECOVERY_BATCH = 10;
 /** An answer waits this long for a reply that the user has paused, and may come back to. */
 export const PAUSE_MS = 2 * 60_000;
 const NOT_RUNNING = { runId: null, leaseExpiresAt: null };
+/** Nobody can go back to a reply that was replaced. It is only there to find out what was wrong with it. */
+const KEEP_REPLACED_MS = 30 * 24 * 60 * 60_000;
+const DELETE_AT_ONCE = 200;
+const MOVED_ON = "The chat has moved on from this reply.";
+const ID_TAKEN = "This id is taken.";
+/** What Postgres calls a value that has to be the only one of its kind, and is not. */
+const UNIQUE_VIOLATION = "23505";
 
 export interface NewMessage {
   id: string;
@@ -36,6 +45,12 @@ export interface NewMessage {
   /** Files that are here already, in the order to show them. */
   attachmentIds?: string[];
 }
+
+/**
+ * Asked before a reply is started for the user, in the same transaction, and not when it is there already. It throws when
+ * they have to wait, and then nothing has changed.
+ */
+type MayBegin = (tx: Transaction) => Promise<void>;
 
 interface Conversation {
   summary: ChatSummary | null;
@@ -56,11 +71,30 @@ export class ChatStore {
   async page(userId: string, { before, limit }: { before?: number; limit: number }) {
     const rows = await visibleMessages(this.prisma.db, userId)
       .with((messages) => before !== undefined && messages.where((m) => m.position.lt(before)))
+      .select("id", "role", "position", "text", "steps", "approvals", "status", "failure", "callSeconds", "runId", "createdAt")
       .orderBy((m) => m.position.desc())
       .limit(limit + 1)
       .all();
     const page = rows.slice(0, limit).reverse();
-    return { rows: page, nextBefore: rows.length > limit ? (page[0]?.position ?? null) : null };
+    const files = await this.filesOf(page.flatMap(({ id, role }) => (role === "user" ? [id] : [])));
+    const messages = page.map((row): ShownRow => ({ ...row, attachments: files.get(row.id) ?? null }));
+    return { rows: messages, nextBefore: rows.length > limit ? (page[0]?.position ?? null) : null };
+  }
+
+  /** The files of some messages, without all the words that are in them. Those can be many MB for one page. */
+  private async filesOf(ids: string[]): Promise<Map<string, ShownRow["attachments"]>> {
+    if (ids.length === 0) return new Map();
+    const { db } = this.prisma;
+    const files = db.raw.sql`
+      SELECT id, (
+        SELECT jsonb_agg(file - 'contents' ORDER BY place)
+        FROM jsonb_array_elements(attachments) WITH ORDINALITY AS files (file, place)
+      ) AS files
+      FROM public."chat_messages"
+      WHERE attachments IS NOT NULL
+        AND id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(ids)}::text::jsonb))`;
+    const rows = await db.query(files.returnsRow({ id: "pg/uuid@1", files: "pg/jsonb@1" }).build());
+    return new Map(rows.map(({ id, files }) => [id, files as ShownRow["attachments"]]));
   }
 
   /** What a reply answers: the summary of the old chat, and the newest messages that are not in it. */
@@ -170,22 +204,18 @@ export class ChatStore {
     userId: string,
     { id, replyId, text, attachmentIds = [] }: NewMessage,
     runId: string,
+    mayBegin: MayBegin = async () => {},
   ): Promise<MessageRow[]> {
     return this.change(userId, async (tx) => {
       const sent = await tx.orm.public.ChatMessage.first({ id, userId });
       if (sent) {
         const reply = await tx.orm.public.ChatMessage.first({ id: replyId, userId });
-        return reply ? [sent, reply] : [sent];
+        if (sent.role !== "user" || reply?.role !== "assistant") throw new ConflictException(ID_TAKEN);
+        return [sent, reply];
       }
 
-      // Only the latest reply can still be open.
-      const latest = await latestMessage(tx, userId);
-      if (latest?.status === "working" || latest?.status === "paused") {
-        await stopReply(tx, latest);
-      }
-      // One that waits for the user can stand further up: a reminder does not wait for them.
-      const waiting = await tx.orm.public.ChatMessage.where({ userId, status: "waiting" }).all();
-      for (const reply of waiting) await closeWaiting(tx, reply);
+      await mayBegin(tx);
+      await closeOpen(tx, userId);
       const attachments = await takeFiles(tx, userId, id, attachmentIds);
       const message = await tx.orm.public.ChatMessage.create({
         id,
@@ -207,11 +237,20 @@ export class ChatStore {
     });
   }
 
-  /** Lets a paused or failed reply go on from where it is. */
-  resume(userId: string, id: string, runId: string): Promise<MessageRow> {
+  /**
+   * Lets a paused or failed reply go on from where it is. When only something that came by itself stands after it, such as
+   * a reminder, it goes to the end of the chat first.
+   */
+  resume(userId: string, id: string, runId: string, mayBegin: MayBegin = async () => {}): Promise<MessageRow> {
     return this.change(userId, async (tx) => {
-      const reply = await requireLatestReply(tx, userId, id);
-      if (reply.status !== "paused" && reply.status !== "failed") return reply;
+      const reply = await requireReply(tx, userId, id);
+      const latest = await latestMessage(tx, userId);
+      const canGoOn = reply.status === "paused" || reply.status === "failed";
+      if (latest?.id !== id && !(canGoOn && (await isUnanswered(tx, reply)))) throw new ConflictException(MOVED_ON);
+      if (!canGoOn) return reply;
+      await mayBegin(tx);
+      await closeOpen(tx, userId, id);
+      if (latest?.id !== id) await moveToEnd(tx, id);
       // Its last run may be saving its end just now, on another server.
       const resumed = await tx.orm.public.ChatMessage.where({ id, status: reply.status }).updateFirst({
         status: "working",
@@ -224,13 +263,24 @@ export class ChatStore {
     });
   }
 
-  /** Starts another reply in place of the latest one, which is kept but no longer shown. */
-  replace(userId: string, id: string, newId: string, runId: string): Promise<MessageRow> {
+  /** Starts another reply in place of the latest one, which is no longer shown, and deleted after a while. */
+  replace(
+    userId: string,
+    id: string,
+    newId: string,
+    runId: string,
+    mayBegin: MayBegin = async () => {},
+  ): Promise<MessageRow> {
     return this.change(userId, async (tx) => {
       const replacement = await tx.orm.public.ChatMessage.first({ id: newId, userId });
+      if (replacement && replacement.role !== "assistant") throw new ConflictException(ID_TAKEN);
       if (replacement) return replacement;
 
-      const replaced = await requireLatestReply(tx, userId, id);
+      const replaced = await requireReply(tx, userId, id);
+      if ((await latestMessage(tx, userId))?.id !== id) throw new ConflictException(MOVED_ON);
+      if (cameByItself(replaced)) throw new ConflictException("Nobody asked for this message, so there is no other answer to it.");
+      await mayBegin(tx);
+      await closeOpen(tx, userId);
       await tx.orm.public.ChatMessage.where({ id }).updateAndCount({
         status: "replaced",
         ...NOT_RUNNING,
@@ -293,46 +343,62 @@ export class ChatStore {
   ): Promise<boolean> {
     const isFinished = outcome.status === "finished";
     return this.write(isFinished ? { id, runId } : { id, runId, status: "working" }, {
-      ...toColumns({ steps: isFinished ? withoutReasoning(steps) : steps, text }),
+      ...toColumns({ steps: isFinished ? toKeep(steps) : steps, text }),
       ...outcome,
       ...(approvals.length > 0 && { approvals: toStored(approvals) }),
       ...NOT_RUNNING,
     });
   }
 
-  /** Saves a run that cannot go on here, for the next server to take over at once. */
+  /** Saves a run that cannot go on here, for the next server to take over at once. Without a run, nobody has lost it. */
   release({ id, runId }: RunKey, progress: ReplyProgress): Promise<boolean> {
     return this.write(
       { id, runId, status: "working" },
-      { ...toColumns(progress), leaseExpiresAt: new Date() },
+      { ...toColumns(progress), runId: null, leaseExpiresAt: new Date() },
     );
   }
 
   /**
    * Saves the last words of a run whose reply was paused or stopped. The reply keeps its `runId`
-   * for this, until another run goes on with it.
+   * for this, until another run goes on with it. One that was stopped never does.
    */
-  saveLastWords({ id, runId }: RunKey, progress: ReplyProgress): Promise<boolean> {
-    return this.write({ id, runId }, toColumns(progress));
+  async saveLastWords({ id, runId }: RunKey, { steps, text }: ReplyProgress): Promise<boolean> {
+    const isStopped = await this.write({ id, runId, status: "stopped" }, toColumns({ steps: toKeep(steps), text }));
+    return isStopped || this.write({ id, runId }, toColumns({ steps, text }));
   }
 
-  /** Takes over replies whose server is gone, and fails those that keep losing theirs. Gives both. */
-  claimAbandoned(): Promise<MessageRow[]> {
+  /**
+   * Takes over replies whose server is gone, and fails those that keep losing theirs. Gives both. `ours` are those that this
+   * server is still writing, also when the database was away for so long that their leases are over.
+   *
+   * A reply that has lost its server twice may be what ended it. These come last and one at a time (`mayTakeSuspect`), so
+   * that the others are saved from it.
+   */
+  claimAbandoned(ours: string[] = [], mayTakeSuspect = true): Promise<MessageRow[]> {
     return this.prisma.db.transaction(async (tx) => {
       const abandoned = await tx.orm.public.ChatMessage.where({ status: "working" })
         .where((m) => m.leaseExpiresAt.lte(new Date()))
-        .orderBy((m) => m.leaseExpiresAt.asc())
+        .with((messages) => ours.length > 0 && messages.where((m) => m.id.notIn(ours)))
+        .orderBy([(m) => m.recoveries.asc(), (m) => m.leaseExpiresAt.asc()])
         .limit(RECOVERY_BATCH)
         .forUpdate({ skipLocked: true })
         .all();
 
       const changed: MessageRow[] = [];
-      for (const { id, recoveries } of abandoned) {
-        const canGoOn = recoveries < MAX_RECOVERIES;
+      let canTakeSuspect = mayTakeSuspect;
+      for (const { id, runId, recoveries } of abandoned) {
+        // A server that is told to stop gives its replies away, and that says nothing about them.
+        const losses = runId === null ? recoveries : recoveries + 1;
+        const isLost = losses > MAX_RECOVERIES;
+        const isSuspect = runId !== null && losses > 1;
+        if (isSuspect && !isLost) {
+          if (!canTakeSuspect) continue;
+          canTakeSuspect = false;
+        }
         const row = await tx.orm.public.ChatMessage.where({ id }).updateFirst(
-          canGoOn
-            ? { recoveries: recoveries + 1, runId: randomUUID(), leaseExpiresAt: leaseEnd() }
-            : { status: "failed", failure: "interrupted" satisfies ReplyFailure, ...NOT_RUNNING },
+          isLost
+            ? { status: "failed", failure: "interrupted" satisfies ReplyFailure, ...NOT_RUNNING }
+            : { recoveries: losses, runId: randomUUID(), leaseExpiresAt: leaseEnd() },
         );
         if (row) changed.push(row);
       }
@@ -340,8 +406,30 @@ export class ChatStore {
     });
   }
 
+  /** Stops whatever is open, for good. */
+  stopOpen(userId: string): Promise<void> {
+    return this.change(userId, (tx) => closeOpen(tx, userId));
+  }
+
+  /** Deletes replies that were replaced long ago, a few at a time. Gives how many. */
+  async deleteReplaced(before = new Date(Date.now() - KEEP_REPLACED_MS)): Promise<number> {
+    const { ChatMessage } = this.prisma.db.orm.public;
+    let deleted = 0;
+    while (true) {
+      const old = await ChatMessage.where({ status: "replaced" })
+        .where((m) => m.createdAt.lt(before))
+        .select("id")
+        .limit(DELETE_AT_ONCE)
+        .all();
+      if (old.length === 0) return deleted;
+      deleted += await ChatMessage.where({ status: "replaced" })
+        .where((m) => m.id.in(old.map(({ id }) => id)))
+        .deleteAndCount();
+    }
+  }
+
   private async write(
-    reply: RunKey & { status?: "working" },
+    reply: RunKey & { status?: "working" | "stopped" },
     values: Parameters<
       ReturnType<Orm["orm"]["public"]["ChatMessage"]["where"]>["updateAndCount"]
     >[0],
@@ -349,9 +437,19 @@ export class ChatStore {
     return (await this.prisma.db.orm.public.ChatMessage.where({ ...reply }).updateAndCount(values)) > 0;
   }
 
-  private change<T>(userId: string, apply: (tx: Transaction) => Promise<T>): Promise<T> {
-    return changeForUser(this.prisma, userId, apply);
+  /** The app picks the ids of new messages. One that somebody else has already is refused like any other wrong request. */
+  private async change<T>(userId: string, apply: (tx: Transaction) => Promise<T>): Promise<T> {
+    try {
+      return await changeForUser(this.prisma, userId, apply);
+    } catch (error) {
+      throw isTaken(error) ? new ConflictException(ID_TAKEN) : error;
+    }
   }
+}
+
+function isTaken(error: unknown): boolean {
+  const { sqlState, table } = Object(error) as { sqlState?: unknown; table?: unknown };
+  return sqlState === UNIQUE_VIOLATION && table === "chat_messages";
 }
 
 function visibleMessages({ orm }: Orm, userId: string) {
@@ -380,8 +478,44 @@ export function stopReply({ orm }: Orm, { id, status }: LatestMessage): Promise<
 
 /** The user went on with something else, or did not answer in time, so nothing of it is done any more. */
 export async function closeWaiting({ orm }: Orm, reply: MessageRow): Promise<MessageRow> {
-  const approvals = toStored(cancelled(approvalsOf(reply)));
-  return (await orm.public.ChatMessage.where({ id: reply.id }).updateFirst({ status: "stopped", approvals })) ?? reply;
+  const values = { approvals: toStored(cancelled(approvalsOf(reply))), ...toColumns({ steps: toKeep(progressOf(reply).steps) }) };
+  return (await orm.public.ChatMessage.where({ id: reply.id }).updateFirst({ status: "stopped", ...values })) ?? reply;
+}
+
+/**
+ * Stops the reply that is open, but not `keep`. There is one at most, so whatever starts or goes on with a reply for the
+ * user asks for this first. With two, both would be written at the same time, and could do the same thing twice.
+ */
+export async function closeOpen(tx: Orm, userId: string, keep?: string): Promise<void> {
+  const latest = await latestMessage(tx, userId);
+  const isOpen = latest?.status === "working" || latest?.status === "paused";
+  if (isOpen && latest.id !== keep) await stopReply(tx, latest);
+  await closeQuestions(tx, userId, keep);
+}
+
+/** Closes what waits for the user, but not `keep`. It can stand further up: a reminder does not wait for them. */
+export async function closeQuestions(tx: Orm, userId: string, keep?: string): Promise<void> {
+  const waiting = await tx.orm.public.ChatMessage.where({ userId, status: "waiting" }).all();
+  for (const reply of waiting) if (reply.id !== keep) await closeWaiting(tx, reply);
+}
+
+/** Only the latest message can be an open reply, so one that goes on later has to become that. */
+export async function moveToEnd(tx: Transaction, id: string): Promise<void> {
+  const moved = tx.raw.sql`
+    UPDATE public."chat_messages"
+    SET position = nextval(pg_get_serial_sequence('public.chat_messages', 'position'))
+    WHERE id = ${id}::uuid`;
+  await tx.execute(moved.affectedCount().build());
+}
+
+/** Whether nothing of the user, and nothing that is being written, has come after a reply. */
+async function isUnanswered(tx: Orm, { userId, position }: MessageRow): Promise<boolean> {
+  const next = await visibleMessages(tx, userId)
+    .where((m) => m.position.gt(position))
+    .where((m) => or(m.role.eq("user"), m.status.eq("working")))
+    .select("id")
+    .first();
+  return next === null;
 }
 
 function createReply(
@@ -406,12 +540,5 @@ function createReply(
 async function requireReply({ orm }: Orm, userId: string, id: string): Promise<MessageRow> {
   const reply = await orm.public.ChatMessage.first({ id, userId, role: "assistant" });
   if (!reply) throw new NotFoundException("There is no such reply.");
-  return reply;
-}
-
-async function requireLatestReply(tx: Orm, userId: string, id: string): Promise<MessageRow> {
-  const reply = await requireReply(tx, userId, id);
-  const latest = await latestMessage(tx, userId);
-  if (latest?.id !== id) throw new ConflictException("The chat has moved on from this reply.");
   return reply;
 }

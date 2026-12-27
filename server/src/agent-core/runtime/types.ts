@@ -12,6 +12,7 @@ import type { MemoryAccess } from "../tools/memory-access.ts";
 import type { ToolCall } from "../tools/plugins.ts";
 import type { SheetsAccess } from "../tools/sheets-access.ts";
 import type { WorkDesk } from "../tools/work.ts";
+import type { Budget } from "../providers/costs.ts";
 import type { SpeakingStyle } from "./instructions.ts";
 
 /** How far a reply has got. Pass it back to `runAgent` to go on from there. */
@@ -80,6 +81,8 @@ export interface AgentInput {
   isBackground?: boolean;
   /** From then on the web tools tell the model to finish. */
   wrapUpAt?: Date;
+  /** What the user still has of the day. Without it, nothing is limited. */
+  budget?: Budget;
   signal?: AbortSignal;
   limits?: Partial<AgentLimits>;
 }

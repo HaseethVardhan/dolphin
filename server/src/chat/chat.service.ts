@@ -18,22 +18,29 @@ import { PluginService } from "../connectors/plugin.service.ts";
 import { AttachmentService } from "../files/attachment.service.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { toWriterInput } from "../jobs/reports.ts";
+import { Buckets } from "../gate/buckets.ts";
 import { MemoryService } from "../memory/memory.service.ts";
 import { saidIn } from "../memory/memory.store.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
+import type { Transaction } from "../prisma/user-lock.ts";
+import { isOnlyWatching, isUnlimited } from "../usage/limits.ts";
+import { UsageService } from "../usage/usage.service.ts";
 import {
   type AssistantMessage,
   type ChatMessage,
   type MessageRow,
   progressOf,
+  type ShownRow,
   toChatMessage,
   toHistory,
   toReply,
+  withQuestionLast,
 } from "./chat-message.ts";
 import { ChatStore, MAX_HISTORY_ROWS, type NewMessage } from "./chat.store.ts";
 import { CompactionService } from "./compaction.service.ts";
 import { type ReplyEvent, ReplyRun } from "./reply-run.ts";
 import { keepSaving, type ReplyOutcome, saveEnd } from "./run-lease.ts";
+import { TooFast } from "./too-fast.ts";
 
 const LOOK_FOR_ABANDONED_EVERY_MS = 5_000;
 const CHECK_OTHER_SERVER_EVERY_MS = 1_000;
@@ -43,17 +50,24 @@ const LONGEST_AWAKE_MS = 15 * 60_000;
 const LONGEST_SUMMARY_WAIT_MS = 90_000;
 /** Very short messages can be too many to load before they are too much for the model. */
 const MANY_MESSAGES = MAX_HISTORY_ROWS * 0.75;
+/** Nobody reads replies faster than this. Each start is a request to the model, also when the next message stops it. */
+const STARTS_A_MINUTE = 12;
+/** A reply that ends the server does so soon after it is loaded. */
+const SUSPECT_FOR_MS = 20_000;
+const TIDY_EVERY_MS = 6 * 60 * 60_000;
 
 /**
  * Writes replies in the background, so a reply does not depend on the app staying connected.
- * The database is always at most half a second behind, and holds all another server needs to go on.
+ * The database is always about a second behind, and holds all another server needs to go on.
  */
 @Injectable()
 export class ChatService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger(ChatService.name);
   private readonly runs = new Map<string, ReplyRun>();
   private readonly changes = new Map<string, Promise<unknown>>();
+  private readonly starts = new Buckets(STARTS_A_MINUTE, STARTS_A_MINUTE / 60);
   private recoveryTimer: NodeJS.Timeout | undefined;
+  private tidyTimer: NodeJS.Timeout | undefined;
   private isStopping = false;
 
   constructor(
@@ -66,17 +80,23 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(ApprovalService) private readonly approvals: ApprovalService,
     @Inject(ApprovalStore) private readonly decisions: ApprovalStore,
     @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(UsageService) private readonly usage: UsageService,
   ) {}
 
   onApplicationBootstrap(): void {
+    this.memory.beforeDeletion((userId) => this.endAll(userId));
     void this.recover();
     this.recoveryTimer = setInterval(() => void this.recover(), LOOK_FOR_ABANDONED_EVERY_MS);
     this.recoveryTimer.unref();
+    void this.tidy();
+    this.tidyTimer = setInterval(() => void this.tidy(), TIDY_EVERY_MS);
+    this.tidyTimer.unref();
   }
 
   async beforeApplicationShutdown(): Promise<void> {
     this.isStopping = true;
     clearInterval(this.recoveryTimer);
+    clearInterval(this.tidyTimer);
     await Promise.all([...this.runs.values()].map((run) => this.suspend(run)));
     await this.approvals.whenDone();
   }
@@ -94,7 +114,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   send(userId: string, message: NewMessage): Promise<ChatMessage[]> {
     return this.change(userId, async () => {
       const runId = randomUUID();
-      const rows = await this.store.send(userId, message, runId);
+      const rows = await this.store.send(userId, message, runId, (tx) => this.mayBegin(userId, tx, { replies: 1 }));
       await this.stopLostRuns(userId);
       return Promise.all(rows.map((row) => this.startIfOurs(row, runId)));
     });
@@ -109,10 +129,11 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     });
   }
 
+  /** Trying again costs nothing of the day, because it was not the user who made it fail. */
   resume(userId: string, id: string): Promise<ChatMessage> {
     return this.change(userId, async () => {
       const runId = randomUUID();
-      const row = await this.store.resume(userId, id, runId);
+      const row = await this.store.resume(userId, id, runId, (tx) => this.mayBegin(userId, tx));
       await this.stopLostRuns(userId);
       return this.startIfOurs(row, runId);
     });
@@ -146,7 +167,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   replace(userId: string, id: string, newId: string): Promise<ChatMessage> {
     return this.change(userId, async () => {
       const runId = randomUUID();
-      const row = await this.store.replace(userId, id, newId, runId);
+      const row = await this.store.replace(userId, id, newId, runId, (tx) => this.mayBegin(userId, tx, { replies: 1 }));
       await this.stopLostRuns(userId);
       return this.startIfOurs(row, runId);
     });
@@ -193,7 +214,26 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     }
   }
 
-  private describe(row: MessageRow): ChatMessage {
+  /**
+   * For what the user starts, and never for what goes on by itself. What it takes from the day is taken together with the
+   * reply, so a request that is sent twice counts once.
+   */
+  private async mayBegin(userId: string, tx: Transaction, amounts?: { replies: number }): Promise<void> {
+    const waitS = this.starts.take(userId);
+    if (waitS > 0 && !isOnlyWatching() && !isUnlimited(userId)) throw new TooFast(waitS);
+    await this.usage.mayBegin(userId, tx);
+    if (amounts) await this.usage.take(tx, userId, amounts);
+  }
+
+  /** Before everything of a user is deleted. A reply that goes on could save something after that, such as a reminder. */
+  private endAll(userId: string): Promise<void> {
+    return this.change(userId, async () => {
+      await this.store.stopOpen(userId);
+      await this.stopLostRuns(userId);
+    });
+  }
+
+  private describe(row: ShownRow): ChatMessage {
     const run = this.runs.get(row.id);
     return run && isWrittenBy(row, run) ? run.snapshot() : toChatMessage(row);
   }
@@ -234,11 +274,11 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
     try {
       const { summary, rows: unread } = await this.store.history(run.row);
       const rows = await this.attachments.readAll(unread, run.controller.signal);
-      const history = toHistory(rows, summary);
+      const history = toHistory(withQuestionLast(rows), summary);
       isFull = rows.length >= MANY_MESSAGES || isNearlyFull(estimateTokens(history));
       const userRows = rows.filter((row) => row.role === "user");
       const { userId, controller } = run;
-      const [{ timeZone, memoryContext, memoryAccess }, connected] = await Promise.all([
+      const [{ timeZone, memoryContext, memoryAccess }, connected, budget] = await Promise.all([
         this.memory.prepareReplyContext(userId, {
           currentUserMessageId: userRows.at(-1)?.id,
           saidAt: userRows.at(-1)?.createdAt,
@@ -246,6 +286,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
           replyId: run.id,
         }),
         this.plugins.connectedTo(userId),
+        this.usage.budgetFor(userId),
       ]);
       const before = rows[rows.map(({ role }) => role).lastIndexOf("user") - 1];
       const open = (approval?: Approval) =>
@@ -286,11 +327,12 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
           ...plugins,
           needsApproval: (call) => this.approvals.isNeeded(run, call, plugins),
           signal: controller.signal,
+          budget,
           compact: async () => {
             await this.waitForSummary(run);
             isFull = false;
             const shorter = await this.store.history(run.row);
-            return toHistory(shorter.rows, shorter.summary);
+            return toHistory(withQuestionLast(shorter.rows), shorter.summary);
           },
           // An answer to longer work is written again from the same reports.
           ...(toWriterInput(history, run.progress) ?? { desk: () => this.jobs.deskFor(run) }),
@@ -392,7 +434,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   private async recover(): Promise<void> {
     if (this.isStopping) return;
     try {
-      const claimed = await this.store.claimAbandoned();
+      const claimed = await this.store.claimAbandoned([...this.runs.keys()], !this.isTryingSuspect());
       await Promise.all(
         claimed.map(({ id, userId, runId, status }) =>
           this.change(userId, async () => {
@@ -400,8 +442,6 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
             // The user may have paused it, or moved on, since we claimed it.
             const row = await this.store.find(userId, id);
             if (!runId || !row || !isWrittenBy(row, { runId })) return;
-            // Our own run can lose its lease too, while the database is away.
-            await this.stopLostRuns(userId);
             this.logger.warn(`Taking over reply ${id}`);
             await this.startIfOurs(row, runId);
           }),
@@ -409,6 +449,23 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
       );
     } catch (error) {
       this.logger.warn(`Could not look for abandoned replies: ${String(error)}`);
+    }
+  }
+
+  /** Whether a reply that may have ended a server before has just begun here. The next one waits until it is through that. */
+  private isTryingSuspect(): boolean {
+    return [...this.runs.values()].some(
+      ({ row: { recoveries, updatedAt } }) => recoveries > 1 && Date.now() - updatedAt.getTime() < SUSPECT_FOR_MS,
+    );
+  }
+
+  private async tidy(): Promise<void> {
+    this.starts.tidy();
+    try {
+      const deleted = await this.store.deleteReplaced();
+      if (deleted > 0) this.logger.log(`Deleted ${deleted} replies that were replaced long ago`);
+    } catch (error) {
+      this.logger.warn(`Could not delete replies that were replaced: ${String(error)}`);
     }
   }
 
@@ -447,7 +504,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
   }
 }
 
-function isWrittenBy(row: MessageRow, { runId }: { runId: string }): boolean {
+function isWrittenBy(row: Pick<MessageRow, "status" | "runId">, { runId }: { runId: string }): boolean {
   return row.status === "working" && row.runId === runId;
 }
 

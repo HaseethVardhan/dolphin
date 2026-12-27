@@ -4,7 +4,7 @@ import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 
 import type { ToolCall, ToolOutput } from "../agent-core/index.ts";
 import { type MessageRow, progressOf } from "../chat/chat-message.ts";
-import { closeWaiting, latestMessage, stopReply } from "../chat/chat.store.ts";
+import { closeQuestions, closeWaiting, latestMessage, moveToEnd, stopReply } from "../chat/chat.store.ts";
 import { leaseEnd, type RunKey, toStored } from "../chat/run-lease.ts";
 import { allowAlways } from "../connectors/connection.service.ts";
 import { PrismaService } from "../prisma.service.ts";
@@ -51,12 +51,14 @@ export class ApprovalStore {
       if (approvalsOf({ approvals }).some(isPending)) {
         return (await ChatMessage.where({ id: replyId }).updateFirst({ approvals })) ?? reply;
       }
-      const goesOn = { approvals, status: "working" as const, failure: null, recoveries: 0, runId, leaseExpiresAt: leaseEnd() };
+      // There is one question at most. A second one could be about the same thing, and then it would be done twice.
+      await closeQuestions(tx, userId, replyId);
       const latest = await latestMessage(tx, userId);
-      if (latest?.id === replyId) return (await ChatMessage.where({ id: replyId }).updateFirst(goesOn)) ?? reply;
-      const { position: _before, ...rest } = reply;
-      await ChatMessage.where({ id: replyId }).deleteAndCount();
-      return ChatMessage.create({ ...rest, ...goesOn });
+      // What is being written goes on. It can only be what a call was allowed to do for good, and that is soon done.
+      if (latest?.status === "paused") await stopReply(tx, latest);
+      if (latest?.id !== replyId) await moveToEnd(tx, replyId);
+      const goesOn = { approvals, status: "working" as const, failure: null, recoveries: 0, runId, leaseExpiresAt: leaseEnd() };
+      return (await ChatMessage.where({ id: replyId }).updateFirst(goesOn)) ?? reply;
     });
   }
 
