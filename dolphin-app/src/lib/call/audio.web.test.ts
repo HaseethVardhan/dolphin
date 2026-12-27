@@ -86,10 +86,11 @@ function setUp({ userAgent = MAC, ways = [true, false, 'all'] as (boolean | stri
   const contexts: FakeContext[] = [];
   const tracks: FakeTrack[] = [];
   const listeners = new Map<string, () => void>();
-  const browser = { error, listens: true };
+  const browser = { error, answer: Promise.resolve() };
   let microphone: FakeNode | null = null;
   const mediaDevices = {
     getUserMedia: async () => {
+      await browser.answer;
       if (browser.error) throw Object.assign(new Error(browser.error), { name: browser.error });
       const track = new FakeTrack(ways);
       tracks.push(track);
@@ -216,6 +217,22 @@ describe('openCallAudio in a browser', () => {
     assert.ok(tracks[0].isStopped);
     speak();
     assert.deepEqual(log.slice(-2), ['hears', 'sound']);
+  });
+
+  it('does not take a user who is still asked for a microphone that is broken', async () => {
+    const { open, browser, log } = setUp();
+    let allow = () => {};
+    browser.answer = new Promise((resolve) => (allow = resolve));
+    const opening = open();
+    await settle();
+    mock.timers.tick(20_000);
+    assert.deepEqual(log, []);
+    allow();
+    await opening;
+    mock.timers.tick(5_000);
+    assert.deepEqual(log, []);
+    mock.timers.tick(1_000);
+    assert.deepEqual(log, ['deaf']);
   });
 
   it('starts the sound again after the phone has stopped it', async () => {

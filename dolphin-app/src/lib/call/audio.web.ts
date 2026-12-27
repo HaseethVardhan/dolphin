@@ -34,8 +34,7 @@ export async function openCallAudio({ onSound, onTaken, onDeaf }: AudioHandlers)
   const voice = new AudioContext({ latencyHint: 'interactive' });
   const ears = new AudioContext({ latencyHint: 'interactive' });
   const userMeter = ears.createAnalyser();
-  const watch = watchForSound(onDeaf);
-
+  let watch: ReturnType<typeof watchForSound> | null = null;
   let stream: MediaStream | null = null;
   let source: MediaStreamAudioSourceNode | null = null;
   let microphone: AudioWorkletNode | null = null;
@@ -62,7 +61,7 @@ export async function openCallAudio({ onSound, onTaken, onDeaf }: AudioHandlers)
   const close = () => {
     if (isClosed) return;
     isClosed = true;
-    watch.stop();
+    watch?.stop();
     document.removeEventListener('visibilitychange', wakeUp);
     letGo();
     void voice.close();
@@ -91,6 +90,8 @@ export async function openCallAudio({ onSound, onTaken, onDeaf }: AudioHandlers)
     source = ears.createMediaStreamSource(opened);
     source.connect(microphone);
     source.connect(userMeter);
+    // Not before: the user may take a while to allow it.
+    watch ??= watchForSound(onDeaf);
     wakeUp();
   };
   const listen = () => open().then(connect);
@@ -102,7 +103,7 @@ export async function openCallAudio({ onSound, onTaken, onDeaf }: AudioHandlers)
     await ears.audioWorklet.addModule(script).finally(() => URL.revokeObjectURL(script));
     microphone = new AudioWorkletNode(ears, 'microphone', { numberOfOutputs: 0 });
     microphone.port.onmessage = ({ data: { sound, isSilent } }: MessageEvent<Heard>) => {
-      watch.hear(isSilent);
+      watch?.hear(isSilent);
       if (takesTurns && !isHeld && voice.currentTime < soundsUntil + ECHO_S) return;
       onSound(sound);
     };
