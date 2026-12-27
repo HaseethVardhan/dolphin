@@ -20,6 +20,7 @@ import {
   isHidden,
   LINE_TOOLS,
   MAIL_TOOLS,
+  MAPS_TOOLS,
   MEMORY_TOOLS,
   READING_TOOLS,
   SHEETS_TOOLS,
@@ -31,6 +32,7 @@ import type { CalendarAccess } from "../tools/calendar-access.ts";
 import type { DocsAccess } from "../tools/docs-access.ts";
 import type { DriveAccess } from "../tools/drive-access.ts";
 import type { MailAccess } from "../tools/mail-access.ts";
+import type { MapsAccess } from "../tools/maps-access.ts";
 import type { MemoryAccess } from "../tools/memory-access.ts";
 import type { SheetsAccess } from "../tools/sheets-access.ts";
 import { withoutUnknownLinks } from "../tools/read-web-pages.ts";
@@ -267,6 +269,7 @@ function toolsFor(
     hasDrive,
     hasDocs,
     hasSheets,
+    hasMaps,
   }: {
     mustAnswer: boolean;
     hasDesk: boolean;
@@ -277,6 +280,7 @@ function toolsFor(
     hasDrive: boolean;
     hasDocs: boolean;
     hasSheets: boolean;
+    hasMaps: boolean;
   },
 ): ToolName[] {
   if (ROLES_WITHOUT_TOOLS.includes(role)) return [];
@@ -291,6 +295,7 @@ function toolsFor(
     ...(hasDrive && role === "dolphin" ? DRIVE_TOOLS : []),
     ...(hasDocs && role === "dolphin" ? DOCS_TOOLS : []),
     ...(hasSheets && role === "dolphin" ? SHEETS_TOOLS : []),
+    ...(hasMaps && role === "dolphin" ? MAPS_TOOLS : []),
     ...(hasLine ? LINE_TOOLS : []),
   ];
 }
@@ -313,6 +318,7 @@ interface StepInput
       | "drive"
       | "docs"
       | "sheets"
+      | "maps"
     > {
   /** The starter only says that work has begun. */
   role?: PromptRole;
@@ -350,6 +356,7 @@ async function* streamStep({
   drive,
   docs,
   sheets,
+  maps,
   mustAnswer,
   wrapUpAt,
   mostTokens,
@@ -371,6 +378,7 @@ async function* streamStep({
       driveAccount: drive?.account,
       docsAccount: docs?.account,
       sheetsAccount: sheets?.account,
+      mapsAccount: maps?.account,
       style,
     }),
     messages: fitContext(
@@ -399,6 +407,7 @@ async function* streamStep({
       hasDrive: drive !== undefined,
       hasDocs: docs !== undefined,
       hasSheets: sheets !== undefined,
+      hasMaps: maps !== undefined,
     }),
     toolsContext: {
       searchWeb: webAccess,
@@ -422,6 +431,7 @@ async function* streamStep({
       ...sharedBy(DRIVE_TOOLS, drive as DriveAccess),
       ...sharedBy(DOCS_TOOLS, docs as DocsAccess),
       ...sharedBy(SHEETS_TOOLS, sheets as SheetsAccess),
+      ...sharedBy(MAPS_TOOLS, maps as MapsAccess),
     },
     repairToolCall,
     ...(ROLES_IN_A_HURRY.includes(role) && { providerOptions: WITHOUT_THINKING }),

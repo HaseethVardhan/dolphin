@@ -12,6 +12,7 @@
     "check:docs": "tsx scripts/check-docs.ts",
     "check:drive": "tsx scripts/check-drive.ts",
     "check:gmail": "tsx scripts/check-gmail.ts",
+    "check:maps": "tsx scripts/check-maps.ts",
     "check:sheets": "tsx scripts/check-sheets.ts",
     "composer:deploy": "prisma deploy",
     "composer:dev": "prisma dev",

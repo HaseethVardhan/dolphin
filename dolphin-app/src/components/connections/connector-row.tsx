@@ -5,6 +5,7 @@ import { GmailLogo } from '@/components/gmail-logo';
 import { GoogleCalendarLogo } from '@/components/google-calendar-logo';
 import { GoogleDocsLogo } from '@/components/google-docs-logo';
 import { GoogleDriveLogo } from '@/components/google-drive-logo';
+import { GoogleMapsLogo } from '@/components/google-maps-logo';
 import { GoogleSheetsLogo } from '@/components/google-sheets-logo';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -32,6 +33,10 @@ const ABOUT: Record<ConnectorId, { logo: ReactNode; does: string }> = {
   google_sheets: {
     logo: <GoogleSheetsLogo />,
     does: 'Read, create and edit spreadsheets',
+  },
+  google_maps: {
+    logo: <GoogleMapsLogo />,
+    does: 'Search places, directions and distances',
   },
 };
 

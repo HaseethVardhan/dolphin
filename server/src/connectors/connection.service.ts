@@ -12,6 +12,7 @@ import { CalendarClient } from "./calendar/calendar-client.ts";
 import { DocsClient } from "./docs/docs-client.ts";
 import { DriveClient } from "./drive/drive-client.ts";
 import { GmailClient } from "./gmail/gmail-client.ts";
+import { MapsClient } from "./maps/maps-client.ts";
 import { SheetsClient } from "./sheets/sheets-client.ts";
 import { isDevelopment, withQuery } from "./return-url.ts";
 
@@ -47,6 +48,7 @@ export class ConnectionService {
     @Inject(DriveClient) private readonly drive: DriveClient,
     @Inject(DocsClient) private readonly docs: DocsClient,
     @Inject(SheetsClient) private readonly sheets: SheetsClient,
+    @Inject(MapsClient) private readonly maps: MapsClient,
   ) {}
 
   async list(userId: string): Promise<Connector[]> {
@@ -227,6 +229,10 @@ export class ConnectionService {
         await this.sheets.verify({ userId: user.id, accountId });
         const drive = await this.find(user.id, "google_drive");
         return drive?.status === "active" ? drive.externalAccount : "Google Sheets";
+      }
+      case "google_maps": {
+        await this.maps.verify({ userId: user.id, accountId });
+        return "Google Maps";
       }
     }
   }

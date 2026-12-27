@@ -206,6 +206,36 @@ const TOOL_LABELS: Record<string, (subject: string | null) => StepLabels> = {
   sheets_upsert_rows: () => labels("Upserting rows", "Upserted rows", "upsert rows"),
   sheets_get_values: () => labels("Reading spreadsheet values", "Read spreadsheet values", "read spreadsheet values"),
   sheets_update_values: () => labels("Updating spreadsheet values", "Updated spreadsheet values", "update spreadsheet values"),
+  maps_text_search: (subject) =>
+    labels(
+      subject ? `Searching Maps for “${subject}”` : 'Searching Google Maps',
+      subject ? `Searched Maps for “${subject}”` : 'Searched Google Maps',
+      'search Google Maps',
+    ),
+  maps_nearby_search: (subject) =>
+    labels(
+      subject ? `Finding nearby ${subject}` : 'Finding nearby places',
+      subject ? `Found nearby ${subject}` : 'Found nearby places',
+      'find nearby places',
+    ),
+  maps_get_place_details: () =>
+    labels('Checking place details', 'Checked place details', 'check place details'),
+  maps_get_route: (subject) =>
+    labels(
+      subject ? `Checking route ${subject}` : 'Checking directions',
+      subject ? `Checked route ${subject}` : 'Checked directions',
+      'check directions',
+    ),
+  maps_compute_route_matrix: () =>
+    labels('Comparing travel times', 'Compared travel times', 'compare travel times'),
+  maps_geocode_address: (subject) =>
+    labels(
+      subject ? `Finding coordinates for “${subject}”` : 'Finding coordinates',
+      subject ? `Found coordinates for “${subject}”` : 'Found coordinates',
+      'find coordinates',
+    ),
+  maps_geocode_location: () =>
+    labels('Looking up address', 'Looked up address', 'look up address'),
 };
 const MAIL_CHANGES: Record<string, StepLabels> = {
   archive: labels('Archiving mail', 'Archived mail', 'archive mail'),

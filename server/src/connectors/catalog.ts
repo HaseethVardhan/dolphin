@@ -5,6 +5,7 @@ export const CONNECTORS = {
   google_drive: { name: "Google Drive", toolkit: "googledrive" },
   google_docs: { name: "Google Docs", toolkit: "googledocs" },
   google_sheets: { name: "Google Sheets", toolkit: "googlesheets" },
+  google_maps: { name: "Google Maps", toolkit: "google_maps" },
 } as const;
 
 export type ConnectorId = keyof typeof CONNECTORS;

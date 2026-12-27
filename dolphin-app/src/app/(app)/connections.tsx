@@ -28,6 +28,7 @@ const NOT_ASKED_YET: ShownConnector[] = [
   { id: 'google_drive', name: 'Google Drive', status: 'unknown', account: null, newMailAlerts: false },
   { id: 'google_docs', name: 'Google Docs', status: 'unknown', account: null, newMailAlerts: false },
   { id: 'google_sheets', name: 'Google Sheets', status: 'unknown', account: null, newMailAlerts: false },
+  { id: 'google_maps', name: 'Google Maps', status: 'unknown', account: null, newMailAlerts: false },
 ];
 
 const PENDING_CONNECTOR_KEY = 'dolphin.pending_connector';
