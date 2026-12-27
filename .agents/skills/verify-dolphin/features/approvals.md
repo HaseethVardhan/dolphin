@@ -16,6 +16,8 @@ Before Dolphin sends, adds, changes or deletes anything in a connected app, a ca
 - `server/src/approvals/approvals.spec.ts` covers what a browser cannot: two taps at once, a server that dies in the middle, another account, someone new in the conversation, a day without an answer.
 - `server/src/approvals/cards.spec.ts` checks that every tool that changes something has a question of its own.
 
+- `server/src/calls/call-approvals.spec.ts` covers the same on a voice call. See [voice-calls.md](voice-calls.md).
+
 ## Not covered
 
 Real accounts, and the push message on a real phone.

@@ -22,7 +22,7 @@ All paths below are from the root of the repository.
 | Instructions of helpers or of answers, the web tools | `cd server && npm run eval:answers -- /tmp/answers.md`, then **read the file** | 3 min | about $0.40 |
 | `src/calls`, the instructions of the caller | launch, then `cd server && npm run eval:call`, and read what was said | 1 min a flow | about 3 rupees a flow |
 | `src/connectors`, the mail tools | `npm test`, `npm run check:gmail`, then launch and `drive.mjs mail` | 2 min | model only |
-| `src/approvals`, or a tool that changes something | `npm test`, then launch and `drive.mjs approve` | 1 min | model only |
+| `src/approvals`, or a tool that changes something | `npm test`, then launch and `drive.mjs approve`, and `npm run eval:talk -- 3 mail` for calls | 1 min | model only |
 | `src/files` | `npm test`, then launch and `drive.mjs files` | 30 s | almost nothing |
 | What the user sees | launch, then `drive.mjs`, below | 1 to 5 min a flow | about $0.10 a flow |
 
