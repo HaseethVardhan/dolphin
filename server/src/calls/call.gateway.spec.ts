@@ -414,7 +414,7 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     await line.listens();
     speech.hear("I like tea.");
     await eventually(() => callIn(line.callId), "the call in the chat");
-    assert.equal((await deleteAll()).status, 200);
+    assert.equal((await deleteAll()).status, 202);
     assert.ok(line.heard.some(({ type }) => type === "ended"));
     await delay(1_500);
     assert.deepEqual(await messages(), []);
@@ -430,7 +430,7 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     await eventually(() => inTheCall().length === 1, "the answer in the call");
     // It is over for the user, and still tries to get into the chat.
     await line.end();
-    assert.equal((await deleteAll()).status, 200);
+    assert.equal((await deleteAll()).status, 202);
     await line.closed();
     await delay(1_500);
     assert.deepEqual(await messages(), []);

@@ -17,14 +17,26 @@ import {
 } from "@nestjs/common";
 import { z } from "zod";
 
+import { DeletionService } from "../account/deletion.service.ts";
 import { CurrentUser, type AuthenticatedUser } from "../auth/decorators/current-user.decorator.ts";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
 import { MemoryJobsService } from "./memory-jobs.service.ts";
 import { MemoryService } from "./memory.service.ts";
 import { MEMORY_TYPES, REMINDER_ACTIONS } from "./memory.types.ts";
 
+/** The last one of the page before: when it was changed, and its id. */
+const cursorSchema = z
+  .string()
+  .regex(/^[^_]{20,30}_[\w-]{36}$/)
+  .transform((cursor) => cursor.split("_") as [string, string])
+  .pipe(z.tuple([z.iso.datetime(), z.uuid()]))
+  .transform(([updatedAt, id]) => ({ updatedAt: new Date(updatedAt), id }));
+
 const listQuerySchema = z.object({
   type: z.enum(MEMORY_TYPES).optional(),
+  before: cursorSchema.optional(),
+  /** An app from before there were pages asks without it. */
+  limit: z.coerce.number().int().min(1).max(200).default(200),
 });
 
 const nameSchema = z.object({
@@ -41,14 +53,19 @@ const reminderActionSchema = z.object({
 @UseGuards(SupabaseAuthGuard)
 @UsePipes(StandardSchemaValidationPipe)
 export class MemoryController {
-  constructor(@Inject(MemoryService) private readonly memory: MemoryService) {}
+  constructor(
+    @Inject(MemoryService) private readonly memory: MemoryService,
+    @Inject(DeletionService) private readonly deletion: DeletionService,
+  ) {}
 
   @Get()
   async list(
     @CurrentUser() { id: userId }: AuthenticatedUser,
     @Query({ schema: listQuerySchema }) query: z.infer<typeof listQuerySchema>,
   ) {
-    return { memories: await this.memory.listMemories(userId, query.type) };
+    const { memories, total, hasMore } = await this.memory.listMemories(userId, query);
+    const last = memories.at(-1);
+    return { memories, total, nextBefore: hasMore && last ? `${last.updatedAt}_${last.id}` : null };
   }
 
   /** What the user says at the welcome. Later they tell Dolphin in the chat. */
@@ -82,10 +99,11 @@ export class MemoryController {
     return { reminder: updated };
   }
 
+  /** All that Dolphin has of the user. `DELETE /account` takes their sign-in too. */
   @Delete("account")
-  @HttpCode(200)
-  async deleteAccount(@CurrentUser() { id: userId }: AuthenticatedUser) {
-    await this.memory.deleteAccountData(userId);
+  @HttpCode(202)
+  async deleteData(@CurrentUser() { id: userId }: AuthenticatedUser) {
+    await this.deletion.deleteData(userId);
     return { deleted: true };
   }
 

@@ -37,6 +37,7 @@ export async function startChatApp(
   return {
     db,
     signToken: signIn.signToken,
+    signInAdmin: signIn.admin,
     startServer: async () => {
       const app = await NestFactory.create(ChatModule, { logger: false, forceCloseConnections: true });
       await app.listen(0, "127.0.0.1");

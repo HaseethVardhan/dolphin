@@ -36,7 +36,9 @@ import { Buckets } from "../gate/buckets.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { lastTextOf } from "../jobs/reports.ts";
 import { MemoryService } from "../memory/memory.service.ts";
+import { isSummaryTask } from "../memory/memory-jobs.service.ts";
 import type { MemoryItem } from "../memory/memory.types.ts";
+import { type WhatWasRead, whatWasRead } from "../memory/outside-words.ts";
 import { uuidOf } from "../uuid-of.ts";
 import { answersTo, describeCards, nameOf } from "./call-cards.ts";
 import { EARLIER_MESSAGES, toCallContext, toChatNote } from "./call-context.ts";
@@ -345,7 +347,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
 
   private async *think(call: LiveCall, said: ModelMessage[], style: SpeakingStyle, signal: AbortSignal): AsyncGenerator<Thought> {
     const { userId } = call;
-    let hasUsedApps = false;
+    let progress: ReplyProgress = { steps: [], text: "" };
     // All of it anew each time, because something may have been saved or forgotten since. A call goes on without it.
     const [before, typed, memory, connected, cards] = await Promise.all([
       this.store.chatBefore(userId, call.calledAt, EARLIER_MESSAGES).catch(() => ({ summary: null, rows: [] })),
@@ -355,7 +357,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
         currentUserMessageId: call.id,
         replyId: call.id,
         previousUserMessage: said.filter(isWordsOfUser).map(({ content }) => String(content)).at(-2),
-        hasUsedApps: () => hasUsedApps,
+        whatWasRead: (): WhatWasRead => whatWasRead([...before.rows, ...typed], [...said, ...progress.steps]),
       }),
       this.plugins.connectedTo(userId).catch(() => ({})),
       this.cardsOf(call).catch(() => []),
@@ -376,7 +378,6 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
         .flatMap(({ status, recipients }) => (status === "approved" ? recipients : [])),
       signal,
       onUse: async (connectionId) => {
-        hasUsedApps = true;
         call.sourceConnectionId = connectionId;
       },
     });
@@ -385,7 +386,6 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     let isWithdrawn = false;
     signal.addEventListener("abort", () => (isWithdrawn = this.calls.get(userId) === call), { once: true });
 
-    let progress: ReplyProgress = { steps: [], text: "" };
     let jobsBeforeStep = call.jobs;
     // Once around for each time that it wants to do something, and has more to say than that.
     while (true) {
@@ -772,13 +772,13 @@ function hasWords({ conversation }: LiveCall): boolean {
   return transcriptOf(conversation.said).includes("User: ");
 }
 
-function describeReminder({ id, content, reminder }: MemoryItem): string {
-  if (reminder?.kind === "task" && reminder.status !== "waiting_approval") {
-    return `[It was time for something that they wanted done: "${content}". What there is to say about it is in their chat now. Tell them so in one short sentence, and nothing else.]`;
+function describeReminder({ content, reminder }: MemoryItem): string {
+  if (reminder?.kind !== "task") {
+    return `[Something that they wanted to be reminded of is due now: "${content}". It is in their chat too. Tell them in one short sentence, and nothing else.]`;
   }
-  return reminder?.status === "waiting_approval"
-    ? `[Something that they planned is due now, and needs their yes first: "${content}". Its id is ${id}. Ask them for it in one short sentence, and use update_reminder to approve or cancel it when they have answered.]`
-    : `[Something that they wanted to be reminded of is due now: "${content}". It is in their chat too. Tell them in one short sentence, and nothing else.]`;
+  return isSummaryTask({ kind: "task", content })
+    ? "[The summary that they wanted is in their chat now. Tell them so in one short sentence, and nothing else.]"
+    : `[It is time for something that they want you to do: "${content}". It is in their chat too. Ask them in one short sentence whether to do it now, and do it when they say yes.]`;
 }
 
 function countJobs(messages: ModelMessage[]): number {

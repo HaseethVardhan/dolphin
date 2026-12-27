@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
 import { useCallback, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { AppState, useWindowDimensions, View } from 'react-native';
 
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
@@ -10,7 +10,13 @@ import { TravelDot } from '@/components/ui/motion';
 import { Segmented } from '@/components/ui/segmented';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Text } from '@/components/ui/text';
-import { deleteMemory, listMemories, type MemoryItem, type MemoryType } from '@/lib/memory/api';
+import {
+  deleteMemory,
+  listMemories,
+  type MemoryItem,
+  type MemoryPage,
+  type MemoryType,
+} from '@/lib/memory/api';
 import { describeWhen } from '@/lib/memory/repeat';
 import { type Message, messageOf } from '@/lib/message';
 import { useAuth } from '@/providers/auth-provider';
@@ -22,8 +28,10 @@ const TABS: { value: TabValue; label: string }[] = [
   { value: 'semantic', label: 'Facts' },
   { value: 'episodic', label: 'Events' },
   { value: 'procedural', label: 'Rules' },
-  { value: 'prospective', label: 'Due' },
+  { value: 'prospective', label: 'Reminders' },
 ];
+/** Below this, five words do not fit beside each other. */
+const NARROW = 360;
 
 const TYPE_LABELS: Record<MemoryType, string> = {
   semantic: 'Fact',
@@ -41,15 +49,19 @@ export default function MemoryScreen() {
   const userId = user?.id;
   const [tab, setTab] = useState<TabValue>('all');
   /** Each kind as the server last had it, so what is shown always belongs to the one that is picked. */
-  const [lists, setLists] = useState<Partial<Record<TabValue, MemoryItem[]>>>({});
+  const [lists, setLists] = useState<Partial<Record<TabValue, MemoryPage>>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const { width } = useWindowDimensions();
+  // Nobody knows the width while a page is rendered to HTML.
+  const isNarrow = width > 0 && width < NARROW;
   /** `tab` when that kind could not be loaded, which says nothing about the others. */
   const [error, setError] = useState<{ message: Message; tab?: TabValue } | null>(null);
   // Each kind has its own, or a change to one would throw away what is on its way for another.
   const latestRef = useRef<Partial<Record<TabValue, number>>>({});
   /** A list that was asked for before they were deleted still has them. */
   const deletedRef = useRef(new Set<string>());
-  const items = lists[tab];
+  const page = lists[tab];
   const shownError = error && (!error.tab || error.tab === tab) ? error : null;
 
   const load = useCallback(async () => {
@@ -57,10 +69,9 @@ export default function MemoryScreen() {
     const turn = (latestRef.current[tab] ?? 0) + 1;
     latestRef.current[tab] = turn;
     try {
-      const all = await listMemories(userId, tab === 'all' ? undefined : tab);
+      const next = await listMemories(userId, typeOf(tab));
       if (turn !== latestRef.current[tab]) return;
-      const next = all.filter(({ id }) => !deletedRef.current.has(id));
-      setLists((known) => ({ ...known, [tab]: next }));
+      setLists((known) => ({ ...known, [tab]: without(next, deletedRef.current) }));
       setError((current) => (current?.tab === tab ? null : current));
     } catch (cause) {
       if (turn !== latestRef.current[tab]) return;
@@ -71,9 +82,36 @@ export default function MemoryScreen() {
   useFocusEffect(
     useCallback(() => {
       void load();
-      return () => setError(null);
+      // Something can have been learned while the app was put away.
+      const appState = AppState.addEventListener('change', (next) => {
+        if (next === 'active') void load();
+      });
+      return () => {
+        appState.remove();
+        setError(null);
+      };
     }, [load]),
   );
+
+  async function loadMore() {
+    const before = page?.nextBefore;
+    if (!userId || !before) return;
+    const turn = latestRef.current[tab];
+    setIsLoadingMore(true);
+    try {
+      const next = without(await listMemories(userId, typeOf(tab), before), deletedRef.current);
+      // The list may have been loaded anew meanwhile, and then this does not go on from its end.
+      if (turn === latestRef.current[tab]) {
+        setLists((known) => ({
+          ...known,
+          [tab]: { ...next, memories: [...(known[tab]?.memories ?? []), ...next.memories] },
+        }));
+      }
+    } catch (cause) {
+      setError({ message: messageOf('Could not load older ones', cause) });
+    }
+    setIsLoadingMore(false);
+  }
 
   async function refresh() {
     setIsRefreshing(true);
@@ -88,9 +126,7 @@ export default function MemoryScreen() {
       await deleteMemory(userId, id);
       deletedRef.current.add(id);
       setLists((known) =>
-        Object.fromEntries(
-          Object.entries(known).map(([kind, list]) => [kind, list.filter((item) => item.id !== id)]),
-        ),
+        Object.fromEntries(Object.entries(known).map(([kind, list]) => [kind, without(list, new Set([id]))])),
       );
     } catch (cause) {
       setError({ message: messageOf('Could not delete it', cause) });
@@ -101,7 +137,12 @@ export default function MemoryScreen() {
 
   return (
     <SectionScreen title="Memory" intro="What Dolphin remembers about you.">
-      <Segmented label="Kind of memory" options={TABS} value={tab} onChange={setTab} />
+      <Segmented
+        label="Kind of memory"
+        options={isNarrow ? TABS.map((option) => (option.value === 'prospective' ? { ...option, label: 'Later' } : option)) : TABS}
+        value={tab}
+        onChange={setTab}
+      />
 
       {shownError ? (
         <Alert
@@ -111,13 +152,13 @@ export default function MemoryScreen() {
         />
       ) : null}
 
-      {items === undefined ? (
+      {page === undefined ? (
         shownError ? null : (
           <View accessibilityLabel="Loading your memories" className="items-center">
             <TravelDot />
           </View>
         )
-      ) : items.length === 0 ? (
+      ) : page.memories.length === 0 ? (
         <View className="gap-1 rounded-[20px] border border-border bg-card p-5">
           <Text variant="title">Nothing saved here yet</Text>
           <Text variant="small" tone="soft">
@@ -128,7 +169,7 @@ export default function MemoryScreen() {
         <View className="gap-3">
           <View className="flex-row items-center justify-between">
             <Text variant="small" tone="soft">
-              {items.length === 1 ? '1 memory' : `${items.length} memories`}
+              {countOf(page) === 1 ? '1 memory' : `${countOf(page)} memories`}
             </Text>
             <Button
               title="Refresh"
@@ -138,13 +179,37 @@ export default function MemoryScreen() {
               onPress={() => void refresh()}
             />
           </View>
-          {items.map((item) => (
+          {page.memories.map((item) => (
             <MemoryCard key={item.id} item={item} onDelete={() => forget(item.id)} />
           ))}
+          {page.nextBefore ? (
+            <View className="items-center pt-1">
+              <Button
+                title="Show older"
+                busyTitle={isLoadingMore ? 'Loading…' : undefined}
+                onPress={() => void loadMore()}
+              />
+            </View>
+          ) : null}
         </View>
       )}
     </SectionScreen>
   );
+}
+
+function typeOf(tab: TabValue): MemoryType | undefined {
+  return tab === 'all' ? undefined : tab;
+}
+
+/** A page without some of its memories. Those count no more either. */
+function without(page: MemoryPage, ids: Set<string>): MemoryPage {
+  const memories = page.memories.filter(({ id }) => !ids.has(id));
+  const gone = page.memories.length - memories.length;
+  return { ...page, memories, total: page.total === undefined ? undefined : page.total - gone };
+}
+
+function countOf({ memories, total }: MemoryPage): number {
+  return total ?? memories.length;
 }
 
 function MemoryCard({ item, onDelete }: { item: MemoryItem; onDelete: () => Promise<void> }) {
@@ -171,9 +236,6 @@ function MemoryCard({ item, onDelete }: { item: MemoryItem; onDelete: () => Prom
         {item.pinned && item.type === 'semantic' ? (
           <StatusBadge label="Always in mind" icon="check" tone="pending" />
         ) : null}
-        {item.reminder?.status === 'waiting_approval' ? (
-          <StatusBadge label="Needs approval" icon="alert" tone="warning" />
-        ) : null}
       </View>
 
       <View className="gap-1">
@@ -187,12 +249,12 @@ function MemoryCard({ item, onDelete }: { item: MemoryItem; onDelete: () => Prom
       </View>
 
       <View className="flex-row flex-wrap items-center gap-2 pt-1">
-        <Text variant="note" tone="muted" className="min-w-[84px] flex-1">
-          {step === 'idle' ? formatDate(item.updatedAt) : 'Forget it for good?'}
+        <Text accessibilityLiveRegion="polite" variant="note" tone="muted" className="min-w-[84px] flex-1">
+          {step === 'idle' ? formatDate(item.updatedAt) : 'Delete it for good?'}
         </Text>
         <View className="flex-row gap-2">
           <Button
-            title="Delete"
+            title={step === 'idle' ? 'Delete' : 'Yes, delete'}
             busyTitle={step === 'busy' ? 'Deleting…' : undefined}
             variant={step === 'idle' ? 'secondary' : 'primary'}
             onPress={() => (step === 'idle' ? setStep('sure') : void confirm())}

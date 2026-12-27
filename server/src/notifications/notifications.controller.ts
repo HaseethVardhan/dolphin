@@ -22,7 +22,7 @@ import { type Device, deviceSchema } from "./device.ts";
 import { MUTABLE } from "./notification.ts";
 import { NotificationService } from "./notification.service.ts";
 
-const changeSchema = z.object({ kind: z.enum(MUTABLE), isOn: z.boolean() });
+const changeSchema = z.union([z.object({ kind: z.enum(MUTABLE), isOn: z.boolean() }), z.object({ hidesWords: z.boolean() })]);
 const tokenSchema = z.object({ token: z.string().min(1).max(1_000) });
 const hereSchema = z.object({
   id: z.uuid(),
@@ -48,9 +48,10 @@ export class NotificationsController {
   @Patch()
   async change(
     @CurrentUser() { id: userId }: AuthenticatedUser,
-    @Body({ schema: changeSchema }) { kind, isOn }: z.infer<typeof changeSchema>,
+    @Body({ schema: changeSchema }) change: z.infer<typeof changeSchema>,
   ) {
-    await this.notifications.change(userId, kind, isOn);
+    if ("kind" in change) await this.notifications.change(userId, change.kind, change.isOn);
+    else await this.notifications.hideWords(userId, change.hidesWords);
     return this.notifications.settings(userId);
   }
 

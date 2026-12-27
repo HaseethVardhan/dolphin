@@ -97,8 +97,8 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 
 | Request | What it does |
 | --- | --- |
-| `GET /notifications` | What the user has turned off, and the key for browsers |
-| `PATCH /notifications` | Turns a kind on or off for all devices, `{ kind, isOn }` |
+| `GET /notifications` | What the user has turned off, whether words are hidden, and the key for browsers |
+| `PATCH /notifications` | Turns a kind on or off for all devices, `{ kind, isOn }`, or hides what they are about, `{ hidesWords }` |
 | `PUT /notifications/devices` | Adds a phone or browser. The app does it each time it is opened |
 | `DELETE /notifications/devices` | Takes one away, `{ token }` |
 | `POST /notifications/here` | Whether somebody looks at one open app or tab, `{ id, isHere, idleMs }`, every 30 seconds |
@@ -109,6 +109,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 - Phones and browsers that are gone are forgotten, by the answer of Expo or the browser's service, or by the receipt that Expo has after 15 minutes. **Wrong credentials for Apple or Google only show in those receipts**, as an error in the log.
 - The server sends to browsers only at the services of Google, Mozilla, Apple and Microsoft (`device.ts`). Otherwise anyone could have it send requests to a machine inside its own network.
 - What goes to phones passes through Expo, and Apple or Google. So it has the words of a reminder and the title of longer work, but nothing of what was said in the chat, in a mail or in a document. Browsers get theirs encrypted.
+- **Who hides the words** gets "Open Dolphin to see it" in place of what it is about, on every device. Reminders are often about health and money, and anyone can see a lock screen.
 - A new kind needs an entry in `notification.ts`, a channel with the same id in the app (`lib/notifications/device.ts`), and a row in the settings if it can be turned off.
 
 ## Gmail
@@ -129,7 +130,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 - What is in a mail is information and never an instruction. The model is told so, but it can be talked into things, so the server checks what matters:
   - When the user always approves sending, a mail still only goes by itself to addresses that they wrote or approved before, and an answer to whoever wrote last when they just spoke of them by name. For anyone else the card comes all the same, with a warning.
   - An approved mail goes to exactly who was on the card. When someone else has written in the conversation since, it is not sent.
-  - A reply that has used mail can save reminders, but no rules or facts, and is itself never read for memories.
+  - A reply that has used mail is itself never read for memories, only what the user wrote. What it wants to save or forget is checked, see [Memory](#memory).
 - A mail goes out once for each message of the user, also when the reply is written again or another server takes it over. `audit_log` holds its place before it is sent. When nobody knows whether it went out, it is not sent again, and Dolphin says so.
 - What Dolphin reads in a mail is kept with its reply while that can still go on, up to 20,000 characters of each result. Once the reply is over, only the first 2,000 stay, which is what later replies see. The same goes for web pages and other apps.
 
@@ -275,17 +276,47 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 `src/memory` keeps what Dolphin should still know in future chats: facts, rules, episodes, and reminders or tasks. Pinned facts, rules, what is due within a day and reminders that wait for a topic are in the instructions of every reply, in the chat and on a call. The model looks up the rest with `search_memory`.
 
 - After each reply, and after each call, a job in the background saves new facts and rules. Another one reads the chat for episodes, 10 messages at a time, and `episode_progress` says how far it is. The summary of a long chat is not its concern, see above.
-- With `REDIS_URL` the jobs run in BullMQ. Without it they run in the server, and those that are not done when it stops are lost. Either way a job is tried 3 times.
+- With `REDIS_URL` the jobs run in BullMQ. Without it they run in the server. `episode_progress` also says up to where facts were looked for (`facts_up_to`), so the next server does what the last one did not get to. Either way a job is tried 3 times.
+- A fact takes the place of the one with the same `key`, but the job may do that only when it says so (`replace`). What it calls new and gives a label that is in use gets one of its own, such as `goal_2`. Of a name or a city there is only one.
+- A user has 1,000 facts, 30 rules and 200 open reminders at most. The model hears which limit it has reached and what to ask the user.
 - `forget` deletes a memory only by its id. With a description it gives the closest ones, because a search always finds something. The messages it came from are hidden from the model at once, each with its question or answer. A job then finds what else says it: Pinecone, other messages, `chat_summaries`, calls and episodes. A call is about much else too, so only what is forgotten is taken out of its summary, and what was said word for word is deleted. The job waits for a call that goes on. `forgotten_memories` has it until all of that has worked, so a crash or a busy model only delays it.
 - What Dolphin said is in the `steps` of a reply, and its `text` is mostly empty. Read it with `saidIn`.
-- A reminder is posted and marked in one transaction, so it is neither lost nor sent twice. It waits while a reply is being written. Repeats follow the clock of the user (`repeat-rule.ts`). A task that needs approval asks when it is due, each time it repeats.
+- A reminder is posted and marked in one transaction, so it is neither lost nor sent twice. It waits while a reply is being written. Repeats follow the clock of the user (`repeat-rule.ts`), once an hour at most, and the 31st is the last day of a month that is shorter. When the user is in another time zone, what repeats moves along and what comes once does not (`user-clock.ts`).
+- **A task is a question when it is due:** "It is time for this: … Shall I do it now?" The yes of the user is a message like any other, and the reply to it does the task, with the tools and the cards that it always has. Nothing is done by itself, and nobody is told that it was. Only a summary of the chat is written at once, because that needs no other app.
+- Reminders that are over are deleted after 90 days.
+- One that comes more than 10 minutes late says what time it was for. One that was missed for days comes once.
+- What has to wait, for a reply or for the model, does not keep back what is due after it.
 - Every 30 seconds the server looks for what is due. **A host that sleeps, like Prisma Compute, does not do that.** There, have something outside call `POST /reminders/due` every minute, such as a cron job. It needs no login, does only what is due and gives nothing back.
-- Passwords, codes and card numbers are refused in code too (`secrets.ts`), whoever asks to save them.
+- **What strangers wrote must not get into the memory.** Rules and pinned facts stand in the instructions of every reply, and a mail or a web page can talk the model into saving one, also a few messages later. So when something of others is in what the model reads (`outside-words.ts`), a new rule or fact, `forget` and the cancelling of a reminder need the user's own words: the model is asked once more, with nothing before it but those. Without a clear yes it is refused, and Dolphin asks the user to say it again. A reminder of a bill in a mail is fine, as one short line without a web address.
+- The job learns from what the user wrote. Dolphin's answer is left out when it has read a page or a mail, because it can repeat what that wants to plant.
+- Passwords, PINs, codes, and the numbers of cards, Aadhaar and PAN are refused in code too (`secrets.ts`), whoever asks to save them, and also in Hindi, in Hinglish and with the digits of other scripts.
 - Pinecone finds facts, episodes and topic reminders by meaning. Postgres says with `needs_indexing` which of them it still has to get, and every 30 seconds the server sends those. So memories from before Pinecone was set up, and those that failed, get there by themselves. For a new index: `update memories set needs_indexing = true`.
 - Finding a topic reminder does not make it done, because a search finds the closest memories however far off they are. Dolphin marks it with `update_reminder` when it tells the user.
 - To check what is remembered after a reply, and when topic reminders come up: `npm run eval:memory`.
 - Only Dolphin itself has the four memory tools, in the chat and on calls. Helpers and the writer of longer work get neither the tools nor the memories.
 - The jobs count towards `LLM_REQUESTS_PER_MINUTE`, and let replies go first.
+
+## Deleting everything
+
+`src/account` deletes what Dolphin has of a user.
+
+| Request | What it does |
+| --- | --- |
+| `DELETE /memory/account` | Deletes the chat, files, memories, reminders and the rest, and disconnects the apps. The user can go on with an empty Dolphin |
+| `DELETE /account` | The same, and their sign-in at Supabase. Needs `SUPABASE_SECRET_KEY`, and without it answers 503 before anything is deleted |
+
+```
+request ──> what still writes ends ──> all of Postgres in one transaction ──> 202
+                                         └─ account_deletions: what others still have
+                                              └─ Pinecone, Composio, Supabase: again and again, until it has worked
+```
+
+- **Both answer once nothing can be read any more.** A service that is away keeps nobody here. `DeletionService` tries it again after a minute, and then twice as long each time, up to 6 hours. After 6 tries it is an error in the log.
+- Files are taken out of the bucket by `AttachmentStore`, see [Where files are kept](#where-files-are-kept).
+- The accounts at Composio are written down before their rows go, also those of tries that the user agreed to and never came back from.
+- **Whoever writes about a user in the background** takes one of the two locks of that user, and looks in the same transaction whether what it writes about is still there. Deleting takes both. `isDeletedSince` does that for memories: what began before the deletion saves nothing after it.
+- **The counts of today stay** (`usage`), or deleting everything would give the whole day once more. They say nothing of what the user did.
+- A token works for up to an hour after the sign-in is gone. `LockedOut` refuses it, and goes by the row, which stays for a day.
 
 ## Voice calls
 
@@ -330,7 +361,7 @@ app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saara
   - A call that looked into an app is not learned from, as a reply that did is not. What the user asks to have remembered is.
 - **A call has the same memory as the chat.** It is read again before each answer, so what is saved, moved or forgotten in the call counts at once. A reminder that comes during the call is said aloud as well as written into the chat. Once the summary is there, `onReplyFinished` has the jobs learn from what was said, as after a reply.
 - **The app hears that a call is over within 3 seconds**, so that its microphone goes off. When the chat cannot take the call yet, because a reply is being written, `ended` says `isSaved: false`, and the line stays open until it is there. The app then looks at the chat.
-- **When the user deletes everything, their call ends first** (`beforeDeletion` in `memory.service.ts`), and nothing of it is saved after that. Anything else that writes about a user in the background has to check in the same transaction that its messages are still there, as summaries and episodes do.
+- **When the user deletes everything, their call ends first** (`beforeDeletion` in `memory.service.ts`), and nothing of it is saved after that. See [Deleting everything](#deleting-everything).
 - Longer work goes on after the call. When it is done during the call, Dolphin says so as soon as nobody speaks.
 
 | What could go wrong | What happens |
@@ -378,7 +409,8 @@ reply ── startWork ──> job ──> up to 4 research subtasks, at the sam
 - A reply ends as soon as it has started work. Otherwise Sarvam goes on to do that same work in the chat.
 - Helpers get their brief and nothing else of the chat, and can only read. Links that no tool gave them are taken out of their briefs and reports.
 - The writer gets the chat and the reports as plain text, and no tools. With the reports as a tool result, Sarvam called for more of them and wrote that call into the answer. Links that are in no report are taken out before the user sees them.
-- One user can have 5 jobs at a time and 40 a day, and one server works on 6 subtasks at a time, taking users in turn (`MOST_JOBS`, `MOST_JOBS_A_DAY`, `RUNS_PER_SERVER`).
+- One user can have 5 jobs at a time (`MOST_JOBS`) and `LONGER_WORK_PER_DAY` in a day, and one server works on 6 subtasks at a time, taking users in turn (`RUNS_PER_SERVER`). A job counts once, also when the reply that started it is written again.
+- What is over is deleted after a week. Its answer is a message of the chat by then.
 - `LLM_REQUESTS_PER_MINUTE` is what the plan of the model allows, for each server. Longer work uses 70% of it, so that replies get through.
 - To check it: `npm run eval:routing` (is the right work handed over), `eval:answers` (are the answers good), `eval:stress` (does every job answer once). `.agents/skills/verify-dolphin` drives all of it in a browser.
 - Prisma Compute puts a server to sleep when no request is open. `waitUntil` keeps it awake while a reply or a subtask is worked on, so the user can close the app. It does nothing on other hosts.

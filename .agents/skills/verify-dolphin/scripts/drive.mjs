@@ -301,8 +301,8 @@ const FLOWS = {
 
     await page.goto(`http://127.0.0.1:${WEB_PORT}/settings`);
     must(await until(async () => (await page.getByRole('radio', { name: /Rahul/ }).getAttribute('aria-checked')) === 'true', 10), 'the voice is kept');
-    await press('Delete');
-    await press('Delete all');
+    await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+    await press('Yes, delete all');
     must(await until(async () => page.url().endsWith('/login'), 15), 'they can delete everything, and are signed out');
     const { access_token: token } = JSON.parse(session);
     const left = await (await fetch(`http://127.0.0.1:${PORT}/chat/messages`, { headers: { authorization: `Bearer ${token}` } })).json();

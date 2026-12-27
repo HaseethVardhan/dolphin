@@ -8,6 +8,7 @@ export function updateReminderSubjectOf({ action }: { action?: unknown }): strin
   const labels: Record<string, string> = {
     complete: "marking done",
     cancel: "cancelling",
+    // No longer there, but in messages from before.
     approve: "approving",
     skip: "skipping",
     reschedule: "moving",
@@ -16,10 +17,10 @@ export function updateReminderSubjectOf({ action }: { action?: unknown }): strin
 }
 
 export const updateReminder = tool({
-  description: "Complete, cancel, approve, skip, or reschedule an existing reminder or task. Completing or skipping one that repeats is for this time only. Skipping leaves out the one at its `dueAt`, so one that has just come needs no skipping. To end it for good, cancel it.",
+  description: "Complete, cancel, skip, or reschedule an existing reminder or task. Completing or skipping one that repeats is for this time only. Skipping leaves out the one at its `dueAt`, so one that has just come needs no skipping. To end it for good, cancel it.",
   inputSchema: z.object({
     id: z.string().uuid().describe("The reminder's memory ID."),
-    action: z.enum(["complete", "cancel", "approve", "skip", "reschedule"]),
+    action: z.enum(["complete", "cancel", "skip", "reschedule"]),
     dueAt: z
       .string()
       .optional()

@@ -5,8 +5,6 @@ import { type ExaPage, readWithExa } from "../providers/exa.ts";
 import { type Origin, Sources, toAddress } from "./known-addresses.ts";
 import { type WebAccess, webAccessSchema } from "./web-access.ts";
 
-export { withoutUnknownLinks } from "./known-addresses.ts";
-
 const MOST_PAGES = 5;
 /** All pages of one call share this, so that none is cut off later. */
 const CHARACTERS = 15_000;

@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { VoiceList } from '@/components/call/voice-picker';
+import { DeleteAccount } from '@/components/delete-account';
 import { DeleteData } from '@/components/delete-data';
 import { KeyboardCard } from '@/components/keyboard-card';
 import { NotificationsCard } from '@/components/notifications/notifications-card';
@@ -77,6 +78,7 @@ export default function SettingsScreen() {
       </Card>
       <KeyboardCard />
       {user ? <DeleteData userId={user.id} /> : null}
+      {user ? <DeleteAccount userId={user.id} /> : null}
     </SectionScreen>
   );
 }

@@ -14,7 +14,6 @@ export interface RememberToolInput {
   triggerType?: "time" | "topic";
   dueAt?: string;
   repeatRule?: string;
-  needsApproval?: boolean;
 }
 
 export interface SearchMemoryToolInput {
@@ -31,7 +30,7 @@ export interface ForgetToolInput {
 
 export interface UpdateReminderToolInput {
   id: string;
-  action: "complete" | "cancel" | "approve" | "skip" | "reschedule";
+  action: "complete" | "cancel" | "skip" | "reschedule";
   dueAt?: string;
   repeatRule?: string;
 }

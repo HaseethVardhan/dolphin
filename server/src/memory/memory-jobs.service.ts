@@ -22,14 +22,30 @@ import { describeFiles, filesOf } from "../files/attached-file.ts";
 import type { Models } from "../prisma/contract.d.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
 import { runBackgroundJson, runBackgroundText } from "./memory-llm.ts";
-import { type DueReminder, type ForgottenRow, MemoryStore, saidIn } from "./memory.store.ts";
-import { estimateTextTokens, MEMORY_LIMITS, type MemoryItem, SEMANTIC_CATEGORIES } from "./memory.types.ts";
+import { formatLocalDateTime } from "./memory-prompt.ts";
+import { type DueReminder, type ForgottenRow, MemoryStore, type Place, saidIn } from "./memory.store.ts";
+import {
+  estimateTextTokens,
+  MEMORY_LIMITS,
+  type MemoryItem,
+  normalizeMemoryKey,
+  PINNED_SEMANTIC_KEYS,
+  SEMANTIC_CATEGORIES,
+} from "./memory.types.ts";
 import { holdsSecret } from "./secrets.ts";
 
 const EXTRACT_QUEUE = "dolphin-memory-extract";
 const EPISODES_QUEUE = "dolphin-memory-episodes";
 /** How late a reminder can be. */
 const CATCH_UP_EVERY_MS = 30_000;
+/** Later than this, it says what time it was for. */
+const LATE_MS = 10 * 60_000;
+const REMINDERS_AT_ONCE = 8;
+const CATCH_UP_AT_ONCE = 3;
+const DAY_MS = 24 * 60 * 60_000;
+const TIDY_EVERY_MS = DAY_MS / 4;
+const KEEP_REMINDERS_MS = 90 * DAY_MS;
+const SUMMARIES_AT_ONCE = 5;
 /** What was said matters more than all of a long answer. */
 const LONGEST_SAID = 6_000;
 /** All that is said in an hour, both sides. */
@@ -118,6 +134,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   /** What is being done now, so that a slow one is not started again, and does not hold up the others. */
   private readonly underWay = new Set<string>();
   private caughtUpAt = 0;
+  private tidiedAt = 0;
   /** The messages that were read for what a user has had forgotten, while the chat went on. */
   private readonly readFor = new Map<string, { what: string; isRead: Set<string>; isSummaryDone: boolean }>();
   private readonly localChains = new Map<string, Promise<unknown>>();
@@ -140,7 +157,10 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     }
 
     // Postgres holds the truth, so looking there shortly after boot and at intervals survives restarts reliably.
-    this.firstTimer = setTimeout(() => void this.catchUp(), 2_000);
+    this.firstTimer = setTimeout(() => {
+      void this.catchUp();
+      void this.catchUpFacts();
+    }, 2_000);
     this.firstTimer.unref();
     this.timer = setInterval(() => void this.catchUp(), CATCH_UP_EVERY_MS);
     this.timer.unref();
@@ -153,7 +173,31 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       this.processDueReminders(),
       this.once("forget", () => this.forgetAll()),
       this.once("index", () => this.indexMissing()),
+      this.tidy(),
     ]);
+  }
+
+  /**
+   * Looks for facts in what the last server did not get to. Without Redis its jobs were only in its memory, and each
+   * deployment ends some.
+   */
+  async catchUpFacts(): Promise<void> {
+    if (this.extractQueue) return;
+    try {
+      const unread = await this.store.unreadForFacts(new Date(Date.now() - DAY_MS));
+      if (unread.length > 0) this.logger.log(`Looks for facts in ${unread.length} answers of the last server`);
+      await each(unread, CATCH_UP_AT_ONCE, (payload) => this.runInProcess(payload.userId, () => this.runExtract(payload)));
+    } catch (error) {
+      this.logger.warn(`Could not look for facts of before: ${String(error)}`);
+    }
+  }
+
+  private async tidy(): Promise<void> {
+    if (Date.now() - this.tidiedAt < TIDY_EVERY_MS) return;
+    this.tidiedAt = Date.now();
+    await this.store
+      .deleteOldReminders(new Date(Date.now() - KEEP_REMINDERS_MS))
+      .catch((error) => this.logger.warn(`Could not take away old reminders: ${String(error)}`));
   }
 
   /** The same for a caller that we do not know, and who may call as often as they like. */
@@ -376,9 +420,10 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   /** Post-reply job: extract semantic facts & procedural corrections from the latest exchange, or from a call. */
   async runExtract({ userId, replyId }: ExtractPayload): Promise<void> {
     if (!process.env.LLM_API_KEY) return;
+    const begunAt = new Date();
     const exchange = await this.store.getExchange(userId, replyId);
     if (!exchange) return;
-    const { userMessages, assistantMessage } = exchange;
+    const { userMessages, assistantMessage, isAnswerRead } = exchange;
     // A call is not hidden when something in it is forgotten, but rewritten, and only then can it be read.
     const waitForForgetting = async () => {
       if (!assistantMessage && (await this.store.hasForgotten(userId))) throw new Error("Something may still have to be forgotten in the call.");
@@ -403,14 +448,15 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       "You extract durable long-term memories from a user-assistant exchange for Dolphin.",
       "Rules:",
       "1. Save ONLY what will help in future conversations (facts, identity, preferences, goals, behavioural rules/corrections).",
-      "2. Facts and rules MUST come from what the USER said, NOT from Dolphin's suggestions. What they ask, or that they asked it, is not a fact about them.",
+      "2. Facts and rules MUST come from what the USER said, NOT from Dolphin's suggestions. What they ask, or that they asked it, is not a fact about them. Nor is what stands in a text that they pasted from somewhere else, such as a mail.",
       "3. Write `content` in the user's OWN language and script (e.g. Hinglish stays Hinglish, English stays English, Telugu stays Telugu).",
       "4. Use fixed short English `key` labels (e.g. diet, name, city, job, allergies, friend_rohan) so updates match across languages.",
       "5. If a fact replaces an existing key with a new value, output action='replace' with the SAME key.",
       "   When the user adds to one that is still true, such as another allergy, `content` and `value` have the old and the new.",
+      "   Another fact of the same kind beside it, such as a second goal, is new: action='add' with a key of its own, such as goal_fitness.",
       "6. If already saved identically (including by a tool call during this reply), output action='skip' or omit it.",
       "7. NEVER create reminders or tasks here (reminders are only saved by the `remember` tool). What the user asks to be reminded of is not a fact either.",
-      "8. NEVER save passwords, OTPs, PINs, CVVs, or card numbers.",
+      "8. NEVER save passwords, OTPs, PINs, CVVs, or the numbers of cards, Aadhaar, PAN or passports.",
       "   When the user asks to forget something, NEVER save it, or that they asked.",
       "9. For procedural rules, if a new rule conflicts with an existing rule, set action='replace' and include `replaceId`.",
       "Return ONLY valid JSON in this shape, with every field unless it is marked optional:",
@@ -425,7 +471,8 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       ...(assistantMessage
         ? [
             `User ${userMessages.length > 1 ? "messages, oldest first" : "message"}:\n${userMessages.map(saidIn).join("\n\n").slice(-LONGEST_SAID)}`,
-            `Dolphin reply:\n${saidIn(assistantMessage).slice(0, LONGEST_SAID)}`,
+            // It can repeat what a mail or a page wants Dolphin to believe.
+            ...(isAnswerRead ? [`Dolphin reply:\n${saidIn(assistantMessage).slice(0, LONGEST_SAID)}`] : []),
           ]
         : [
             `A voice call between them, oldest first. The words come from speech recognition, so correct what is plainly misheard, and leave out what you cannot make sense of. Write \`content\` in the letters they are written in here:\n${userMessages.map((call) => transcriptOf(progressOf(call).steps) || call.text).join("\n").slice(-LONGEST_CALL)}`,
@@ -434,6 +481,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
 
     try {
       const parsed = await runBackgroundJson(system, prompt, extractionSchema, {
+        userId,
         signal: this.shutdown.signal,
       });
       const facts = this.readEntries(parsed.semantic, factSchema);
@@ -446,17 +494,20 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       const now = await this.store.getExchange(userId, replyId);
       if (now?.userMessages.length !== userMessages.length) return;
       const sourceMessageIds = [...userMessages, ...(assistantMessage ? [assistantMessage] : [])].map(({ id }) => id);
-      const origin = { saidAt: userMessages.at(-1)?.createdAt };
+      const origin = { saidAt: userMessages.at(-1)?.createdAt, begunAt };
+      const known = new Map(existing.semantic.map(({ data, content }) => [normalizeMemoryKey(String(data.key ?? "")), content]));
 
       for (const item of facts) {
         if (item.action === "skip") continue;
-        await this.store.saveMemory(
+        const key = item.action === "add" ? ownKey(item.key, item.content, known) : item.key;
+        known.set(normalizeMemoryKey(key), item.content);
+        const { warning } = await this.store.saveMemory(
           userId,
           {
             type: "semantic",
             content: item.content,
             category: item.category,
-            key: item.key,
+            key,
             value: item.value,
             importance: item.importance,
             pinned: item.pinned,
@@ -465,14 +516,15 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
           sourceMessageIds,
           origin,
         );
+        if (warning) this.logger.warn(`A fact of ${userId} was not saved: ${warning}`);
       }
 
       for (const rule of rules) {
         if (rule.action === "skip") continue;
-        if (holdsSecret(rule.content)) continue;
+        if (holdsSecret(`${rule.content} ${rule.trigger}`)) continue;
         const replaced =
           rule.action === "replace" && rule.replaceId
-            ? await this.store.replaceProcedural(userId, rule.replaceId, rule.content, rule.trigger, sourceMessageIds)
+            ? await this.store.replaceProcedural(userId, rule.replaceId, rule.content, rule.trigger, sourceMessageIds, origin)
             : null;
         // Also when the model names a rule that is not there.
         if (!replaced) {
@@ -485,10 +537,12 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
               importance: rule.importance,
             },
             sourceMessageIds,
+            origin,
           );
-          if (warning) this.logger.warn(`A rule of ${userId} was not saved: they have the most there can be`);
+          if (warning) this.logger.warn(`A rule of ${userId} was not saved: ${warning.split("\n", 1)}`);
         }
       }
+      await this.store.markFactsRead(userId, exchange.position, begunAt);
     } catch (error) {
       this.logger.warn(
         `Memory extract failed for reply ${replyId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -538,7 +592,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       "2. Write episodes in the SAME language and style the user used (e.g. Hinglish stays Hinglish).",
       "3. From this batch, extract zero, one, or several episodic memories for meaningful events, plans, or discussions.",
       "4. If a topic directly continues the latest existing episode, set `extendEpisodeId` to that episode's ID and update its summary/endedAt/outcome.",
-      "5. NEVER include passwords, OTPs, or card numbers.",
+      "5. NEVER include passwords, OTPs, PINs, or the numbers of cards, Aadhaar, PAN or passports.",
       'Return ONLY valid JSON: {"episodes": [{"title": "...", "summary": "...", "startedAt": "ISO", "endedAt": "ISO", "outcome": "...", "importance": 1-5, "extendEpisodeId": "optional uuid"}]}.',
     ].join("\n");
 
@@ -558,6 +612,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
 
     try {
       const parsed = await runBackgroundJson(system, prompt, episodesSchema, {
+        userId,
         timeoutMs: 90_000,
         signal: this.shutdown.signal,
       });
@@ -621,10 +676,10 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       // Those that came meanwhile were perhaps written from what is hidden by now.
       const unread = messages.filter((row) => !isOpen(row) && !isRead.has(row.id));
       if (unread.length === 0) break;
-      const mentions = await this.findMentions(forgotten, unread);
+      const mentions = await this.findMentions(userId, forgotten, unread);
       // A call is about much else too, so it is not hidden as a message is, unless there is no summary to keep.
       for (const { id, text } of unread.filter((row) => row.callSeconds !== null && row.text && mentions.delete(row.id))) {
-        await this.store.rewriteCall(userId, id, await this.withoutForgotten(forgotten, "notes of a voice call", text));
+        await this.store.rewriteCall(userId, id, await this.withoutForgotten(userId, forgotten, "notes of a voice call", text));
       }
       await this.store.hideExchanges(userId, messages, mentions);
       for (const { id } of unread) isRead.add(id);
@@ -645,7 +700,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     this.logger.log(`Forgot ${ids.length} memories of ${userId} everywhere`);
   }
 
-  private async findMentions(forgotten: ForgottenRow[], messages: MessageRow[]): Promise<Set<string>> {
+  private async findMentions(userId: string, forgotten: ForgottenRow[], messages: MessageRow[]): Promise<Set<string>> {
     const system = [
       "The user asked to permanently forget some information. You get messages of their chat with Dolphin.",
       "Find EVERY message that says any of it: that tells it, repeats it, answers with it or gives it away, also in other words, in part, or in another language.",
@@ -659,7 +714,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
         system,
         `Forgotten:\n${listOf(forgotten)}\n\nMessages:\n${batch.map(({ row, text }, index) => `[${index + 1}] ${speakerOf(row)}: ${text}`).join("\n\n")}`,
         mentionsSchema,
-        { signal: this.shutdown.signal },
+        { userId, signal: this.shutdown.signal },
       );
       for (const number of numbers) {
         const mention = batch[number - 1];
@@ -672,7 +727,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   private async forgetInSummary(userId: string, forgotten: ForgottenRow[], tries = 1): Promise<void> {
     const summary = await this.store.getSummary(userId);
     if (!summary?.text) return;
-    const text = await this.withoutForgotten(forgotten, "summary of the chat", summary.text);
+    const text = await this.withoutForgotten(userId, forgotten, "summary of the chat", summary.text);
     if (text === summary.text) return;
     if (await this.store.replaceSummaryText(userId, summary.text, text)) return;
     // The chat was summarized further from what it said before, so it has to be taken out of that too.
@@ -681,7 +736,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   }
 
   /** The same text, but for what was forgotten. `what` says what kind of text it is. */
-  private async withoutForgotten(forgotten: ForgottenRow[], what: string, text: string): Promise<string> {
+  private async withoutForgotten(userId: string, forgotten: ForgottenRow[], what: string, text: string): Promise<string> {
     const system = [
       "The user asked to permanently forget specific information.",
       `Remove EVERY reference to it from the ${what}, also that they asked to forget it.`,
@@ -692,7 +747,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
       system,
       `Forgotten:\n${listOf(forgotten)}\n\nCurrent ${what}:\n${text}`,
       summarySchema,
-      { signal: this.shutdown.signal },
+      { userId, signal: this.shutdown.signal },
     );
     return summary;
   }
@@ -712,7 +767,7 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
         system,
         `Forgotten:\n${listOf(forgotten)}\n\nMemories:\n${JSON.stringify(batch.map(toEpisodeText))}`,
         rewrittenSchema,
-        { signal: this.shutdown.signal },
+        { userId, signal: this.shutdown.signal },
       );
       const changed = this.readEntries(parsed.episodes, rewrittenEpisodeSchema);
       if (changed.length < parsed.episodes.length) throw new Error("An episode cannot be read.");
@@ -727,12 +782,19 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
   async processDueReminders(): Promise<void> {
     if (this.isStopping) return;
     try {
-      let isPosted: (boolean | undefined)[];
+      await this.store.releaseWaiting();
+      const now = new Date();
+      const summaries: DueReminder[] = [];
+      let after: Place | null = null;
       // It gets some at a time, and at eight in the morning there are more.
       do {
-        const due = await this.store.dueReminders();
-        isPosted = await Promise.all(due.map((reminder) => this.once(reminder.memoryId, () => this.remind(reminder))));
-      } while (isPosted.includes(true) && !this.isStopping);
+        const { due, last } = await this.store.dueReminders(now, after);
+        summaries.push(...due.filter(isSummaryTask));
+        await each(due.filter((reminder) => !isSummaryTask(reminder)), REMINDERS_AT_ONCE, (reminder) => this.remind(reminder));
+        after = last;
+      } while (after && !this.isStopping);
+      // The model writes these, and nobody else should have to wait for that.
+      await this.once("summaries", () => each(summaries, SUMMARIES_AT_ONCE, (reminder) => this.remind(reminder)));
     } catch (error) {
       this.logger.warn(
         `Could not process due reminders: ${error instanceof Error ? error.message : String(error)}`,
@@ -740,74 +802,85 @@ export class MemoryJobsService implements OnApplicationBootstrap, BeforeApplicat
     }
   }
 
-  /** Whether the user was told. What does not work now stays due, and does not keep the others back. */
-  private async remind(reminder: DueReminder): Promise<boolean> {
-    const { userId, memoryId, content, needsApproval } = reminder;
-    try {
-      if (!(await this.store.isChatFree(userId))) return false;
-      const text = await this.reminderText(reminder);
-      if (!(await this.store.postReminder(reminder, text))) return false;
-      this.notifications.tell(userId, {
-        kind: "reminders",
-        title: titleOf(reminder),
-        body: withoutRequest(content),
-        // There it has a button to approve it with.
-        url: needsApproval ? "/tasks" : "/chat",
-        tag: memoryId,
-      });
-      return true;
-    } catch (error) {
-      this.logger.warn(`Could not remind ${userId}: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
-    }
+  /** What does not work now stays due, and does not keep the others back. */
+  private async remind(reminder: DueReminder): Promise<void> {
+    if (this.isStopping) return;
+    const { userId, memoryId, content, kind, dueAt } = reminder;
+    await this.once(memoryId, async () => {
+      try {
+        if (!(await this.store.isChatFree(userId))) return;
+        const summary = isSummaryTask(reminder) ? await this.summaryFor(reminder) : null;
+        const isLate = Date.now() - dueAt.getTime() > LATE_MS;
+        const when = isLate ? ` (this was for ${formatLocalDateTime(dueAt, await this.store.getUserTimezone(userId))})` : "";
+        const what = `${withoutRequest(content)}${when}`;
+        const text = summary ?? (kind === "task" ? `It is time for this: ${what}\n\nShall I do it now?` : `Reminder: ${what}`);
+        if (!(await this.store.postReminder(reminder, text))) return;
+        this.notifications.tell(userId, {
+          kind: "reminders",
+          title: summary ? "Your summary is ready" : kind === "task" ? "Task due" : isLate ? "Missed reminder" : "Reminder",
+          body: what,
+          url: "/chat",
+          tag: memoryId,
+        });
+      } catch (error) {
+        this.logger.warn(`Could not remind ${userId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   }
 
-  private async reminderText({ userId, content, kind, needsApproval, isRepeating }: DueReminder): Promise<string> {
-    const what = withoutRequest(content);
-    if (needsApproval) return `Approval needed for task: ${what}\n\nSay "approve" to proceed or "${isRepeating ? "skip" : "cancel"}" to leave it${isRepeating ? " out this time" : ""}.`;
-    if (kind === "task") return isSummaryTask(content) ? this.runSummaryTask(userId, content) : `Task due: ${what}`;
-    return `Reminder: ${what}`;
-  }
-
-  private async runSummaryTask(userId: string, instruction: string): Promise<string> {
-    if (!process.env.LLM_API_KEY) {
-      return `Scheduled summary task: ${instruction}`;
-    }
+  /** What was said in the last day. Null when it cannot be written, and then it is brought up like any other task. */
+  private async summaryFor({ userId, content }: DueReminder): Promise<string | null> {
+    if (!process.env.LLM_API_KEY) return null;
     const now = new Date();
-    const yesterday = new Date(now.getTime() - 24 * 3_600_000);
-    const messages = await this.store.getMessagesBetween(userId, yesterday, now);
-    if (messages.length === 0) {
-      return "There were no messages in the last 24 hours to summarise.";
-    }
+    const messages = await this.store.getMessagesBetween(userId, new Date(now.getTime() - 24 * 3_600_000), now);
+    if (messages.length === 0) return "There were no messages in the last 24 hours to summarise.";
     const transcript = messages
       .map((m) => `${speakerOf(m)}: ${saidIn(m).slice(0, LONGEST_SAID)}`)
       .join("\n");
-    const withoutSummary = `Scheduled summary task: ${instruction}`;
     try {
       const summary = await runBackgroundText(
         "Summarise the user's recent chat concisely in the same language they used. Only answer the task instruction.",
-        `Task: ${instruction}\n\nChat:\n${transcript}`,
-        { signal: this.shutdown.signal },
+        `Task: ${content}\n\nChat:\n${transcript}`,
+        { userId, signal: this.shutdown.signal },
       );
-      return summary || withoutSummary;
+      return summary || null;
     } catch (error) {
       // It stays due, and the next server writes it.
       if (this.isStopping) throw error;
       this.logger.warn(`Summary task failed: ${error instanceof Error ? error.message : String(error)}`);
-      return withoutSummary;
+      return null;
     }
   }
 }
 
-/** Above what it is about, in a notification. */
-function titleOf({ content, kind, needsApproval }: DueReminder): string {
-  if (needsApproval) return "Approve this task?";
-  if (kind === "remind") return "Reminder";
-  return isSummaryTask(content) ? "Your summary is ready" : "Task due";
+/**
+ * A new fact must not push out one that is still true, only because the model gives both the same label. Of what is
+ * pinned there is only one, such as a name or a city, and there the new one counts.
+ */
+function ownKey(key: string, content: string, known: Map<string, string>): string {
+  const label = normalizeMemoryKey(key);
+  const isTaken = (other: string) => known.has(other) && known.get(other) !== content;
+  if (PINNED_SEMANTIC_KEYS.has(label) || !isTaken(label)) return key;
+  let number = 2;
+  while (isTaken(`${label}_${number}`)) number += 1;
+  return `${label}_${number}`;
 }
 
-function isSummaryTask(content: string): boolean {
-  return /\b(summari[sz]e|summary|saaransh|recap)\b/i.test(content);
+/** Works on some at the same time, so that a thousand of them leave the database to others too. */
+async function each<T>(items: T[], atOnce: number, work: (item: T) => Promise<unknown>): Promise<void> {
+  const left = [...items];
+  await Promise.all(
+    Array.from({ length: atOnce }, async () => {
+      for (let item = left.shift(); item !== undefined; item = left.shift()) await work(item);
+    }),
+  );
+}
+
+/** Only of the chat. "Summarise my mails" has to look into them, which the user is asked about like any other task. */
+export function isSummaryTask({ kind, content }: Pick<DueReminder, "kind" | "content">): boolean {
+  const isSummary = /\b(?:summari[sz]e|summary|saaransh|recap)\b|सारांश/i.test(content);
+  const isOfChat = /\b(?:chats?|conversations?|baa?t[ -]?cheet|my (?:day|week)|we (?:talked|discussed|spoke|said))\b|बातचीत/i.test(content);
+  return kind === "task" && isSummary && isOfChat;
 }
 
 /** The host sleeps when nobody is connected, and does not see that we are still at it. */

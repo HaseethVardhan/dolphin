@@ -21,6 +21,7 @@ import { toWriterInput } from "../jobs/reports.ts";
 import { Buckets } from "../gate/buckets.ts";
 import { MemoryService } from "../memory/memory.service.ts";
 import { saidIn } from "../memory/memory.store.ts";
+import { whatWasRead } from "../memory/outside-words.ts";
 import { NotificationService } from "../notifications/notification.service.ts";
 import {
   type AssistantMessage,
@@ -274,6 +275,7 @@ export class ChatService implements OnApplicationBootstrap, BeforeApplicationShu
           saidAt: userRows.at(-1)?.createdAt,
           previousUserMessage: userRows.at(-2)?.text,
           replyId: run.id,
+          whatWasRead: () => whatWasRead(rows, run.progress.steps),
         }),
         this.plugins.connectedTo(userId),
       ]);

@@ -585,7 +585,7 @@ describe("chat", { timeout: 60_000 }, () => {
     };
 
     assert.equal(await remove(randomUUID()), 404);
-    assert.equal(await remove("account"), 200);
+    assert.equal(await remove("account"), 202);
     assert.deepEqual((await list()).messages, []);
   });
 
