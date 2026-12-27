@@ -28,10 +28,23 @@ apps. The landing page is `src/components/home-screen.web.tsx` and `src/componen
 
 - The tasks and replies it shows are real ones, only cut shorter (`tasks.ts`). To change one, give the
   task to Dolphin and copy what it says.
+- The examples in the hero are in `examples.ts`: tasks in Gmail, LinkedIn, Calendar, GitHub and Sheets that Dolphin did in
+  pretend accounts, with `npm run eval:examples` in `server`. To change one, run it again and copy what it made. Show only
+  apps that Dolphin can connect. The next one starts when Dolphin starts its leaps again (`onRound` of `task-sea.tsx`),
+  and waits while the mouse is on the phone.
+- They run on a phone that lies in the sea (`hero-phone.tsx`), which is made of the parts of the app itself. The sea
+  lifts it, hides its lower end behind the waves, and says how much of it is dry (`floatAt` in `sea.ts`).
 - A task typed there stays in the browser (`src/lib/first-task.ts`) and waits in the message box after
   the visitor has signed in.
+- The page is one place, drawn in dots. `halftone.ts` turns shapes into dots, `shapes.ts` has the shapes, `water.ts`
+  the colours and the waves, and `swimmer.ts` puts Dolphin into a picture. Draw anything new with these.
 - The sea in the hero is `sea.ts`, and what stands behind it is `scenery.ts`: a sun by day, and a moon
-  and a lighthouse beam in the dark theme. All of it rests while it is paused, off the screen, or not wanted.
+  and a lighthouse beam in the dark theme. Beside the phone there is only the light, so that nothing competes with it. The page ends with the same sea at night (`night-shore.tsx`).
+- `nightfall.ts` is the night that passes while the page is scrolled past `overnight.tsx`. Its words are blended with
+  the picture, so they are dark by day and light by night.
+- `dome.ts` shows the voices, and moves with how loud the one that plays is. `plates.ts` has the four small pictures.
+- `use-scene.ts` runs a picture while it can be seen. With less motion, each shows one still
+  moment. Boats move with `rideAt` in `water.ts`.
 - Its headlines are set in Newsreader, which is only for large sizes. Everything else is Instrument Sans.
 
 `npx expo export --platform web` writes each page as HTML to `dist`. Set `EXPO_PUBLIC_SITE_URL` first, so
@@ -172,6 +185,6 @@ the new SDK.
 
 ## Landing page
 
-It claims only what Dolphin does today. When the agent learns something new, move it from `NEXT` to
-`TODAY` in `what-is-next.tsx`. The paintings are CC0 from the Cleveland Museum of Art, and the footer
-credits them. The font is Instrument Sans, under the licence in `public/fonts/OFL.txt`.
+It claims only what Dolphin does today. When the agent learns something new, add it to `what-it-has.tsx`
+or `in-charge.tsx`, and take it out of the answer to “What can it not do yet?” in `questions.tsx`. The
+painting beside the sign-in form is CC0 from the Cleveland Museum of Art, and the footer credits it. The font is Instrument Sans, under the licence in `public/fonts/OFL.txt`.

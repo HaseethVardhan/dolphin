@@ -1,5 +1,7 @@
-import { DOT_SIZES, drawDolphin, type Pose } from '@/components/dolphin/body';
-import { Scenery } from '@/components/landing/scenery';
+import { Boat, bowOf } from '@/components/landing/boat';
+import { type Float, Scenery } from '@/components/landing/scenery';
+import { COVER, swimmerAt } from '@/components/landing/swimmer';
+import { COLOURS, DAY, hash, NIGHT, rideAt, SCALE, SHADES, shadesOf, smooth, type Theme, waveAt } from '@/components/landing/water';
 
 /** Tasks that people hand over. The sea is made of them. */
 const TASKS = [
@@ -25,8 +27,6 @@ const TASKS = [
   'Find a quiet hill station for May',
 ];
 const FONT = '"Instrument Sans", "Kohinoor Devanagari", "Noto Sans Devanagari", system-ui, sans-serif';
-/** How big a word is for each pixel that it is below the horizon. */
-const SCALE = 0.132;
 /** Words smaller than this are only dots. */
 const LEAST_SIZE = 9;
 /** From this size on, a wave bends a word instead of tilting it. */
@@ -36,26 +36,9 @@ const BENDS_FROM = 20;
  * seen, and with an angle for every letter the page fell to 20 frames a second.
  */
 const TILT = 0.07;
-const SHADES = 20;
+/** How far the paper boat is below the horizon. */
+const BOAT_DEPTH = 26;
 const SPRAY = [...'aeknrst', 'क', 'म', 'र', 'ल', 'आ'];
-
-const COLOURS = {
-  light: {
-    ground: '#f8f7f4',
-    dolphin: '#292925',
-    under: '#2c5f8a',
-    glint: '#c0923a',
-    sea: ['#cfdbe2', '#a3c1d4', '#6a9abb', '#2c5f8a', '#1e3e5c'],
-  },
-  dark: {
-    ground: '#171614',
-    dolphin: '#eeece6',
-    under: '#6e9ec2',
-    glint: '#eeece6',
-    sea: ['#1f3547', '#2c5272', '#4a7ca4', '#92b6ce', '#eeece6'],
-  },
-};
-type Theme = keyof typeof COLOURS;
 
 interface Piece {
   text: string;
@@ -79,26 +62,9 @@ export interface Pointer {
   strength: number;
 }
 
-/** The same number for the same input, between 0 and 1. */
-function hash(value: number): number {
-  let mixed = Math.imul(value | 0, 374761393) + 668265263;
-  mixed = Math.imul(mixed ^ (mixed >>> 13), 1274126177);
-  return ((mixed ^ (mixed >>> 16)) >>> 0) / 4294967296;
-}
-
-function smooth(from: number, to: number, value: number): number {
-  const part = Math.max(0, Math.min(1, (value - from) / (to - from)));
-  return part * part * (3 - 2 * part);
-}
-
-function shadesOf(stops: string[]): string[] {
-  const parse = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-  return Array.from({ length: SHADES }, (_, index) => {
-    const along = (index / (SHADES - 1)) * (stops.length - 1);
-    const first = Math.min(stops.length - 2, Math.floor(along));
-    const [from, to] = [parse(stops[first]), parse(stops[first + 1])];
-    return `rgb(${from.map((value, i) => Math.round(value + (to[i] - value) * (along - first))).join(' ')})`;
-  });
+/** How high the calm water stands along something that floats, in the picture. */
+export function floatLineOf(width: number, horizon: number): number {
+  return horizon + (width >= 1024 ? 62 : 46);
 }
 
 /** Each leap: when it starts and ends, how high it is, and where, as shares of the height and width. */
@@ -108,17 +74,22 @@ const LEAPS = [
   { from: 6.9, to: 8.15, height: 0.86, start: 0.9, end: 0.52 },
   { from: 8.8, to: 9.75, height: 0.48, start: 0.38, end: 0.1 },
 ];
-const ROUND = 12.5;
+/** Beside something that floats there is one, in the open water, and it is over before the work comes out. */
+const LEAPS_BESIDE_FLOAT = [{ from: 1.5, to: 2.75, height: 0.8, start: 0.12, end: 0.88 }];
+/** After this many seconds Dolphin starts its leaps again. */
+export const ROUND = 12.5;
 /** The sky moves less often than the sea, as slow things do, and costs less that way. */
 const SKY_EVERY = 1 / 20;
 /** In the middle of the highest leap. Shown to everyone who wants less motion. */
 export const STILL_AT = 3.2;
+/** When Dolphin is below, and only the finished work is to be seen. */
+export const STILL_BESIDE_FLOAT_AT = 6;
 
 /** Where Dolphin is at a moment. Between two leaps it swims below in one smooth curve. */
-function placeAt(time: number): { x: number; y: number } {
+function placeAt(time: number, leaps: typeof LEAPS): { x: number; y: number } {
   const now = ((time % ROUND) + ROUND) % ROUND;
-  const next = LEAPS.findIndex(({ to }) => now < to);
-  const leap = LEAPS[next];
+  const next = leaps.findIndex(({ to }) => now < to);
+  const leap = leaps[next];
   if (leap && now >= leap.from) {
     const part = (now - leap.from) / (leap.to - leap.from);
     return {
@@ -126,8 +97,8 @@ function placeAt(time: number): { x: number; y: number } {
       y: 4 * leap.height * part * (1 - part),
     };
   }
-  const after = LEAPS[next === -1 ? 0 : next];
-  const before = LEAPS[(next === -1 ? LEAPS.length : next) - 1] ?? LEAPS[LEAPS.length - 1];
+  const after = leaps[next === -1 ? 0 : next];
+  const before = leaps[(next === -1 ? leaps.length : next) - 1] ?? leaps[leaps.length - 1];
   const start = next === 0 ? before.to - ROUND : before.to;
   const end = next === -1 ? after.from + ROUND : after.from;
   const length = end - start;
@@ -163,6 +134,7 @@ export class Sea {
   private theme: Theme = 'light';
   private shades: string[] = [];
   private readonly scenery = new Scenery();
+  private readonly boat = new Boat();
   private skyDrawnAt = -1;
 
   constructor(private readonly context: CanvasRenderingContext2D) {}
@@ -170,6 +142,7 @@ export class Sea {
   resize(width: number, height: number, horizon: number, ceiling: number, sharpness: number): void {
     Object.assign(this, { width, height, horizon, ceiling, skyDrawnAt: -1 });
     this.scenery.resize(width, horizon, ceiling, sharpness);
+    this.boat.resize(width >= 1024 ? 4.5 : 3.5, sharpness);
     this.rows = [];
     for (let depth = height - horizon + 40; depth > 3; ) {
       const size = SCALE * depth;
@@ -184,6 +157,60 @@ export class Sea {
       depth -= Math.max(4.6, size * 0.9);
     }
     this.rows.reverse();
+  }
+
+  /** Something from the page that lies in the water, at these places in the picture. */
+  setFloat(float: Float | null): void {
+    this.scenery.float = float;
+  }
+
+  /** How the water moves it, and where the water reaches along it: `surfaceAt` is a height in the picture. */
+  floatAt(time: number): { heave: number; tilt: number; surfaceAt: (x: number) => number } {
+    const { heave, tilt } = rideAt(0, time * 0.8, 3);
+    const water = floatLineOf(this.width, this.horizon);
+    return {
+      heave: heave * 5,
+      tilt: tilt * 0.09,
+      surfaceAt: (x) => water - 3.4 * waveAt(x * 2.2, 0.5, time * 1.3),
+    };
+  }
+
+  /** What of it is below the water is only a shade, as Dolphin is there. */
+  private drawFloatBelow(time: number): void {
+    const { context, theme, scenery } = this;
+    if (!scenery.float) return;
+    const { surfaceAt } = this.floatAt(time);
+    const { left, right } = scenery.float;
+    context.fillStyle = COLOURS[theme].under;
+    for (let down = 6; down < 150; down += 6) {
+      context.globalAlpha = 0.3 * (1 - down / 150);
+      context.beginPath();
+      for (const x of [left + 2, left + 8, right - 8, right - 2]) {
+        const y = surfaceAt(x) + down;
+        context.moveTo(x + 2.3, y);
+        context.arc(x, y, 2.3, 0, 7);
+      }
+      context.fill();
+    }
+    context.globalAlpha = 1;
+  }
+
+  /** Small waves break where it comes out of the water. */
+  private drawFoam(time: number): void {
+    const { context, scenery } = this;
+    if (!scenery.float) return;
+    const { surfaceAt } = this.floatAt(time);
+    const { left, right } = scenery.float;
+    context.fillStyle = this.shades[12];
+    context.beginPath();
+    for (let x = left - 18; x <= right + 18; x += 7) {
+      const end = Math.min(1, (x - left + 26) / 26, (right + 26 - x) / 26);
+      const radius = (2.7 + 0.9 * Math.sin(x * 0.4 + time * 2.4)) * end;
+      const y = surfaceAt(x) + 2.5;
+      context.moveTo(x + radius, y);
+      context.arc(x, y, radius, 0, 7);
+    }
+    context.fill();
   }
 
   setTheme(theme: Theme): void {
@@ -234,22 +261,22 @@ export class Sea {
       context.drawImage(canvas, 0, 0, width, (canvas.height / canvas.width) * width);
     }
     let isDolphinShown = false;
+    let isBoatShown = false;
+    const bow = bowOf(BOAT_DEPTH, this.boatSize);
     for (const row of this.rows) {
+      if (!isBoatShown && row.depth > bow && this.hasBoat) {
+        this.drawBoat(time);
+        isBoatShown = true;
+      }
       if (!isDolphinShown && row.near > 1) {
         this.drawDolphin(time);
         isDolphinShown = true;
       }
       this.drawRow(row, time, pointer);
     }
+    this.drawFloatBelow(time);
+    this.drawFoam(time);
     this.drawSpray(time);
-  }
-
-  private wave(x: number, near: number, time: number): number {
-    return (
-      0.5 * Math.sin(x * 0.0056 + near * 5.2 + time * 0.95) +
-      0.32 * Math.sin(x * 0.0121 - near * 8.3 + time * 1.45 + 1.3) +
-      0.2 * Math.sin(x * 0.0033 + near * 13 - time * 0.6 + 4)
-    );
   }
 
   /** Rings around the places where Dolphin came out or went in. */
@@ -266,14 +293,22 @@ export class Sea {
 
   private splashes(time: number): { age: number; x: number; force: number; seed: number }[] {
     const now = ((time % ROUND) + ROUND) % ROUND;
-    return LEAPS.flatMap(({ from, to, height, start, end }, index) => [
+    return this.leaps.flatMap(({ from, to, height, start, end }, index) => [
       { age: now - from, x: this.across(start), force: 0.5 + height * 0.4, seed: index * 211 + 7 },
       { age: now - to, x: this.across(end), force: 0.5 + height * 0.6, seed: index * 211 + 101 },
     ]).filter(({ age }) => age >= 0 && age < 2.2);
   }
 
+  /** On a phone what floats takes the whole width, and Dolphin is in it. */
+  private get leaps(): typeof LEAPS {
+    if (!this.scenery.float) return LEAPS;
+    return this.width >= 1024 ? LEAPS_BESIDE_FLOAT : [];
+  }
+
   /** On a wide screen Dolphin stays beside the words, and on a narrow one it has the whole width. */
   private across(share: number): number {
+    const { float } = this.scenery;
+    if (float) return this.width * 0.47 + share * (float.left - this.width * 0.47);
     const from = this.width >= 1024 ? 0.46 : 0.08;
     return (from + share * (0.95 - from)) * this.width;
   }
@@ -289,7 +324,7 @@ export class Sea {
         pointer.strength *
         1.5 *
         Math.exp(-(((x - pointer.x) / 130) ** 2) - ((base - pointer.y) / 70) ** 2);
-      return this.wave((x + drift) / near, near, time) + this.ripple(x, near, time) + lift;
+      return waveAt((x + drift) / near, near, time) + this.ripple(x, near, time) + lift;
     };
     const colour = (rise: number, x: number, id: number) => {
       const grain = hash(id * 13 + Math.round(depth));
@@ -337,18 +372,41 @@ export class Sea {
     context.globalAlpha = 1;
   }
 
+  /** On a phone there is no room for it beside what floats there. */
+  private get hasBoat(): boolean {
+    return this.width >= 1024 || this.scenery.float === null;
+  }
+
+  private get boatSize(): number {
+    return this.width >= 1024 ? 0.86 : Math.min(0.7, this.scenery.gap / 130);
+  }
+
+  private drawBoat(time: number): void {
+    const { context, width, horizon, theme, boatSize: size } = this;
+    const x = width * (width >= 1024 ? 0.415 : 0.2);
+    const { heave, tilt, surge } = rideAt(x, time);
+    const { ink } = theme === 'dark' ? NIGHT : DAY;
+    this.boat.draw(
+      context,
+      { x: x + surge * size, y: horizon + BOAT_DEPTH, size, heave: heave * 6 * size, tilt },
+      { ink, ground: COLOURS[theme].ground, foam: this.shades[theme === 'dark' ? 13 : 9] },
+      time,
+    );
+  }
+
   private drawDolphin(time: number): void {
+    if (this.leaps.length === 0) return;
     const { context, width, height } = this;
     const { ground, dolphin, under } = COLOURS[this.theme];
     const water = this.horizon + this.waterline;
-    const length = Math.max(170, Math.min(310, width * 0.21));
+    const length = Math.max(170, Math.min(this.scenery.float ? 220 : 310, width * 0.21));
     // On a narrow screen the words above have the whole width, and Dolphin stays under them.
     const reach =
       width >= 1024
         ? Math.min(260, this.horizon * 0.42)
         : Math.min(125, water - this.ceiling - length * 0.38);
     const at = (moment: number) => {
-      const { x, y } = placeAt(moment);
+      const { x, y } = placeAt(moment, this.leaps);
       return { x: this.across(x), y: y * reach };
     };
     const here = at(time);
@@ -357,60 +415,39 @@ export class Sea {
     const speedY = (after.y - before.y) / 0.04;
     const inAir = smooth(-90, 130, here.y);
     const facing = speedX >= 0 ? 1 : -1;
-    const dot = 0.6;
-    // One unit of a pose, and one dot, in pixels.
-    const unit = length / 28;
-    const cell = unit * dot;
-    // The dots stand on a grid that does not move with Dolphin, as on a screen of lamps.
-    const left = Math.floor((here.x - 22 * unit) / cell) * cell;
-    const top = Math.floor((water - here.y - 17 * unit) / cell) * cell;
-    const pose: Pose = {
-      x: (here.x - left) / unit,
-      y: (water - here.y - top) / unit,
-      length: 28,
-      angle: Math.max(-1.2, Math.min(1.2, Math.atan2(-speedY, Math.max(260, Math.abs(speedX))))),
-      bend: -0.35 - 1.35 * inAir,
-      beat: 0.36 - 0.16 * inAir,
-      phase: time * 8,
-      facing,
-      isEyeOpen: true,
-    };
-    const dots = drawDolphin(pose, [], dot).map((path) => new Path2D(path));
+    const show = swimmerAt(
+      { x: here.x, y: water - here.y, length },
+      {
+        angle: Math.max(-1.2, Math.min(1.2, Math.atan2(-speedY, Math.max(260, Math.abs(speedX))))),
+        bend: -0.35 - 1.35 * inAir,
+        beat: 0.36 - 0.16 * inAir,
+        phase: time * 8,
+        facing,
+      },
+    );
 
     const surface = new Path2D();
     surface.moveTo(0, 0);
     for (let x = 0; x <= width; x += 24) {
-      const rise = this.wave(x + time * 9, 1, time) + this.ripple(x, 1, time);
+      const rise = waveAt(x + time * 9, 1, time) + this.ripple(x, 1, time);
       surface.lineTo(x, water - rise * SCALE * this.waterline * 0.6);
     }
     surface.lineTo(width, 0);
     surface.closePath();
 
-    const show = (colour: string, grow: number) => {
-      context.save();
-      context.translate(left, top);
-      context.scale(cell, cell);
-      context.lineCap = 'round';
-      context.strokeStyle = colour;
-      dots.forEach((path, index) => {
-        context.lineWidth = grow || DOT_SIZES[index];
-        context.stroke(path);
-      });
-      context.restore();
-    };
     // Below the water it is only a shade.
     context.save();
     context.beginPath();
     context.rect(0, water - 30, width, height);
     context.clip();
     context.globalAlpha = 0.3 * smooth(-reach * 0.75, 0, here.y);
-    show(under, 0);
+    show(context, under);
     context.restore();
     context.save();
     context.clip(surface);
     // The words behind it do not show between its dots.
-    show(ground, 1.7);
-    show(dolphin, 0);
+    show(context, ground, COVER);
+    show(context, dolphin);
     context.restore();
   }
 
