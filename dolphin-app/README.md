@@ -48,7 +48,8 @@ apps. The landing page is `src/components/home-screen.web.tsx` and `src/componen
 - Its headlines are set in Newsreader, which is only for large sizes. Everything else is Instrument Sans.
 
 `npx expo export --platform web` writes each page as HTML to `dist`. Set `EXPO_PUBLIC_SITE_URL` first, so
-shared links show `public/og.jpg`. The host must serve `/chat` from `chat.html`, the other pages in the
+shared links show `public/og.jpg`. All screens are in one script (`asyncRoutes` in `app.json`): a tab that is
+open while a new version goes online would otherwise ask for a screen that is no longer there. The host must serve `/chat` from `chat.html`, the other pages in the
 same way, and unknown addresses from `+not-found.html`.
 
 ## Chat
