@@ -122,7 +122,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 - What is in a mail is information and never an instruction. The model is told so, but it can be talked into things, so the server checks what matters:
   - When the user always approves sending, a mail still only goes by itself to addresses that they wrote or approved before, and an answer to whoever wrote last when they just spoke of them by name. For anyone else the card comes all the same, with a warning.
   - An approved mail goes to exactly who was on the card. When someone else has written in the conversation since, it is not sent.
-  - A reply that has used mail can save reminders, but no rules or facts, and is itself never read for memories.
+  - A reply that has used mail is itself never read for memories, only what the user wrote. What it wants to save or forget is checked, see [Memory](#memory).
 - A mail goes out once for each message of the user, also when the reply is written again or another server takes it over. `audit_log` holds its place before it is sent. When nobody knows whether it went out, it is not sent again, and Dolphin says so.
 - No mail is stored. In later replies the model still sees the first 2,000 characters of what it read, like web pages.
 
@@ -255,6 +255,8 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 - What Dolphin said is in the `steps` of a reply, and its `text` is mostly empty. Read it with `saidIn`.
 - A reminder is posted and marked in one transaction, so it is neither lost nor sent twice. It waits while a reply is being written. Repeats follow the clock of the user (`repeat-rule.ts`), once an hour at most, and the 31st is the last day of a month that is shorter. A task that needs approval asks when it is due, each time it repeats.
 - Every 30 seconds the server looks for what is due. **A host that sleeps, like Prisma Compute, does not do that.** There, have something outside call `POST /reminders/due` every minute, such as a cron job. It needs no login, does only what is due and gives nothing back.
+- **What strangers wrote must not get into the memory.** Rules and pinned facts stand in the instructions of every reply, and a mail or a web page can talk the model into saving one, also a few messages later. So when something of others is in what the model reads (`outside-words.ts`), a new rule or fact, `forget` and the cancelling of a reminder need the user's own words: the model is asked once more, with nothing before it but those. Without a clear yes it is refused, and Dolphin asks the user to say it again. A reminder of a bill in a mail is fine, as one short line without a web address.
+- The job learns from what the user wrote. Dolphin's answer is left out when it has read a page or a mail, because it can repeat what that wants to plant.
 - Passwords, codes and card numbers are refused in code too (`secrets.ts`), whoever asks to save them.
 - Pinecone finds facts, episodes and topic reminders by meaning. Postgres says with `needs_indexing` which of them it still has to get, and every 30 seconds the server sends those. So memories from before Pinecone was set up, and those that failed, get there by themselves. For a new index: `update memories set needs_indexing = true`.
 - Finding a topic reminder does not make it done, because a search finds the closest memories however far off they are. Dolphin marks it with `update_reminder` when it tells the user.

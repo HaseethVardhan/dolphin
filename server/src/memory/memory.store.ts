@@ -29,6 +29,7 @@ import {
 } from "./memory.types.ts";
 import { PineconeService } from "./pinecone.service.ts";
 import { isRepeatRule, movedRule, nextOccurrence } from "./repeat-rule.ts";
+import { hasOutsideWords } from "./outside-words.ts";
 import { holdsSecret } from "./secrets.ts";
 
 type MemoryRow = Models.public_Memory;
@@ -43,6 +44,7 @@ const FORGET_AGAIN_MS = 3 * 60_000;
 const LONGEST_FORGET_AGAIN_MS = 6 * 60 * 60_000;
 /** More than anyone sends before a reply is done. */
 const MOST_EARLIER_MESSAGES = 20;
+const SHORT_ANSWER = 30;
 /** "In a minute" can be over by the time Dolphin has saved it. What is older than this was never meant to be due. */
 const LATEST_DUE_MS = 5 * 60_000;
 const HAS_PASSED = "That time has already passed. Look up what time it is now, and ask the user when they mean if it is not clear.";
@@ -69,7 +71,10 @@ interface SavedMemory {
 export interface Exchange {
   /** Also those that got no answer, because the user went on writing. Or a call, which has both sides in it. */
   userMessages: MessageRow[];
+  /** Null for a call. */
   assistantMessage: MessageRow | null;
+  /** Whether what Dolphin said may be read too. Not when a stranger had a say in it, and the words of the user stand alone. */
+  isAnswerRead: boolean;
 }
 
 export interface DueReminder {
@@ -1365,8 +1370,11 @@ export class MemoryStore {
    */
   async getExchange(userId: string, replyId: string): Promise<Exchange | null> {
     const assistantMessage = await this.prisma.db.orm.public.ChatMessage.first({ id: replyId, userId });
-    if (!assistantMessage || assistantMessage.hiddenFromAi || assistantMessage.sourceConnectionId !== null) return null;
-    if (assistantMessage.callSeconds !== null) return { userMessages: [assistantMessage], assistantMessage: null };
+    if (!assistantMessage || assistantMessage.hiddenFromAi) return null;
+    if (assistantMessage.callSeconds !== null) {
+      // What was said of a mail stands between the words of the user, and cannot be told from them.
+      return assistantMessage.sourceConnectionId === null ? { userMessages: [assistantMessage], assistantMessage: null, isAnswerRead: true } : null;
+    }
     if (assistantMessage.role !== "assistant") return null;
     const earlier = await this.prisma.db.orm.public.ChatMessage.where({ userId })
       .where((m) => m.position.lt(assistantMessage.position))
@@ -1380,13 +1388,17 @@ export class MemoryStore {
     const userMessages = (lastRead === -1 ? earlier : earlier.slice(0, lastRead))
       .filter((row) => row.role === "user" && row.callSeconds === null && !row.hiddenFromAi)
       .reverse();
-    return userMessages.length > 0 ? { userMessages, assistantMessage } : null;
+    if (userMessages.length === 0) return null;
+    // "Yes, both" means nothing without what it answers. A mail is never read for that.
+    const isShort = userMessages.reduce((sum, { text }) => sum + text.length, 0) < SHORT_ANSWER;
+    const isAnswerRead = !hasOutsideWords(assistantMessage) || (isShort && assistantMessage.sourceConnectionId === null);
+    return { userMessages, assistantMessage, isAnswerRead };
   }
 
-  /** Whether the reply has read or changed something in another app of the user, such as a mail. */
-  async hasUsedConnection(userId: string, replyId: string): Promise<boolean> {
-    const reply = await this.prisma.db.orm.public.ChatMessage.first({ id: replyId, userId });
-    return (reply?.sourceConnectionId ?? null) !== null;
+  /** What these memories say. Those that are not there, or not of this user, are left out. */
+  async contentsOf(userId: string, ids: string[]): Promise<string[]> {
+    const rows = await this.prisma.db.orm.public.Memory.where({ userId }).where((m) => m.id.in(ids)).select("content").all();
+    return rows.map(({ content }) => content);
   }
 
   /** Gets the latest messages between two timestamps, oldest first (for auto-run summary tasks). */

@@ -37,6 +37,7 @@ import { JobService } from "../jobs/job.service.ts";
 import { lastTextOf } from "../jobs/reports.ts";
 import { MemoryService } from "../memory/memory.service.ts";
 import type { MemoryItem } from "../memory/memory.types.ts";
+import { type WhatWasRead, whatWasRead } from "../memory/outside-words.ts";
 import { uuidOf } from "../uuid-of.ts";
 import { answersTo, describeCards, nameOf } from "./call-cards.ts";
 import { EARLIER_MESSAGES, toCallContext, toChatNote } from "./call-context.ts";
@@ -326,7 +327,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
 
   private async *think(call: LiveCall, said: ModelMessage[], style: SpeakingStyle, signal: AbortSignal): AsyncGenerator<Thought> {
     const { userId } = call;
-    let hasUsedApps = false;
+    let progress: ReplyProgress = { steps: [], text: "" };
     // All of it anew each time, because something may have been saved or forgotten since. A call goes on without it.
     const [before, typed, memory, connected, cards] = await Promise.all([
       this.store.chatBefore(userId, call.calledAt, EARLIER_MESSAGES).catch(() => ({ summary: null, rows: [] })),
@@ -336,7 +337,7 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
         currentUserMessageId: call.id,
         replyId: call.id,
         previousUserMessage: said.filter(isWordsOfUser).map(({ content }) => String(content)).at(-2),
-        hasUsedApps: () => hasUsedApps,
+        whatWasRead: (): WhatWasRead => whatWasRead([...before.rows, ...typed], [...said, ...progress.steps]),
       }),
       this.plugins.connectedTo(userId).catch(() => ({})),
       this.cardsOf(call).catch(() => []),
@@ -357,7 +358,6 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
         .flatMap(({ status, recipients }) => (status === "approved" ? recipients : [])),
       signal,
       onUse: async (connectionId) => {
-        hasUsedApps = true;
         call.sourceConnectionId = connectionId;
       },
     });
@@ -366,7 +366,6 @@ export class CallService implements OnApplicationBootstrap, BeforeApplicationShu
     let isWithdrawn = false;
     signal.addEventListener("abort", () => (isWithdrawn = this.calls.get(userId) === call), { once: true });
 
-    let progress: ReplyProgress = { steps: [], text: "" };
     let jobsBeforeStep = call.jobs;
     // Once around for each time that it wants to do something, and has more to say than that.
     while (true) {

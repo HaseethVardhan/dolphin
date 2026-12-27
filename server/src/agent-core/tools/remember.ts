@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { memoryAccessSchema } from "./memory-access.ts";
+import { withoutUnknownLinks } from "./read-web-pages.ts";
 
 export function rememberSubjectOf({ content }: { content?: unknown }): string | null {
   if (typeof content !== "string") return null;
@@ -95,5 +96,10 @@ export const remember = tool({
       .describe("For tasks: false for reading/summarising chats or memories; true for sending, changing, deleting, or spending."),
   }),
   contextSchema: memoryAccessSchema,
-  execute: async (input, { context }) => context.remember(input),
+  execute: async ({ content, value, ...input }, { context, messages }) => {
+    // Or an address that the model made up, with words of the user in it, would come back as one that a tool gave.
+    const known = withoutUnknownLinks(content, messages).trim();
+    if (!known) throw new Error("Not saved. It was only a web address, and neither the user nor a tool gave it.");
+    return context.remember({ ...input, content: known, value: value && withoutUnknownLinks(value, messages) });
+  },
 });
