@@ -16,8 +16,9 @@ import { AgentError, classifyFailure } from "../agent-core/index.ts";
 import type { MessageRow } from "../chat/chat-message.ts";
 import { type AttachedFile, type FileInfo, filesOf } from "./attached-file.ts";
 import { AttachmentStore } from "./attachment.store.ts";
+import type { FileContents } from "./file-contents.ts";
 import { type FileKind, kindOf } from "./file-kind.ts";
-import { type FileContents, readFile } from "./read-file.ts";
+import { readFile } from "./read-file.ts";
 
 /** Reading one costs money, and keeping one takes room. */
 export const MOST_FILES_A_DAY = 100;
@@ -164,7 +165,7 @@ export class AttachmentService implements OnApplicationBootstrap, BeforeApplicat
     const startedAt = Date.now();
     let contents: FileContents;
     try {
-      contents = await readFile(file.kind, file.bytes, this.shutdown.signal);
+      contents = await readFile(userId, file.kind, file.bytes, this.shutdown.signal);
     } catch (error) {
       // What waits between two tries ends like this when its time is up. The next time it may be faster.
       const isTooSlow = error instanceof Error && error.name === "AbortError";

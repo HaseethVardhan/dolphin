@@ -198,7 +198,7 @@ A database connection that says nothing for 10 seconds is closed and replaced (`
 - What is in a file is information and never an instruction, as with web pages.
 - When the user has something forgotten, their files are searched for it too, and a message whose file has it is hidden from the model.
 - A file can have 20 MB, and a user can send 100 a day. One that was never sent is deleted after a day, or at once when the user takes it away.
-- An Office file may unpack to 40 MB at most, because a small one can be made to fill the memory of the server.
+- **PDFs, Office files and text are opened in a process of their own** (`take-apart.ts`, `extract.main.ts`). A PDF of 2 KB can be made to take days, and a Word file of 60 KB to fill the memory of the server, and all replies and calls would go down with it. The process gets 256 MB and 20 seconds, two run at a time, and one for each user. What ends one is remembered as a file that cannot be read, so nothing opens it again. A build makes `dist/extract.mjs` for it: `node dist/extract.mjs pdf < file.pdf`.
 
 #### Where files are kept
 

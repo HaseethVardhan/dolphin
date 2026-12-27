@@ -60,6 +60,8 @@ RestartSec=2
 # Replies save what they have before they end.
 TimeoutStopSec=30
 MemoryMax=1400M
+# A file that takes too much memory ends only the process that opens it.
+OOMPolicy=continue
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

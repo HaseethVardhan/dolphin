@@ -33,7 +33,7 @@
     "eval:routing": "tsx evals/routing.eval.ts",
     "eval:stress": "tsx evals/stress.eval.ts",
     "eval:talk": "tsx evals/talk.eval.ts",
-    "dev": "tsdown --watch --on-success \"node dist/server.mjs\"",
+    "dev": "tsdown --watch",
     "dev:composer": "npm run build && npm run composer:dev",
     "migrate": "prisma db migrate",
     "migration:plan": "prisma migration plan",

@@ -1,6 +1,6 @@
 import { contextWindow, estimateTokens } from "../agent-core/index.ts";
+import { CUT_SHORT, type FileContents } from "./file-contents.ts";
 import type { FileKind } from "./file-kind.ts";
-import type { FileContents } from "./read-file.ts";
 
 /** What the app sees of a file. What is in it stays here. */
 export interface FileInfo {
@@ -21,7 +21,6 @@ export interface AttachedFile extends FileInfo {
 
 /** The files of one message take at most this much of what the model can read. The chat needs the rest. */
 const SHARE_OF_WINDOW = 1 / 4;
-export const CUT_SHORT = "[The file goes on, but only this much of it could be opened. Say so when it matters.]";
 
 export function filesOf({ attachments }: { attachments?: unknown }): AttachedFile[] {
   return (attachments ?? []) as AttachedFile[];

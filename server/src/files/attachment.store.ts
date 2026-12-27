@@ -5,7 +5,7 @@ import { PrismaService } from "../prisma.service.ts";
 import type { Orm } from "../prisma/user-lock.ts";
 import { type AttachedFile, type FileInfo, toFileInfo } from "./attached-file.ts";
 import { asBuffer, type Bucket, LONGEST_REQUEST_MS, openBucket } from "./bucket.ts";
-import type { FileContents } from "./read-file.ts";
+import type { FileContents } from "./file-contents.ts";
 
 type AttachmentRow = Models.public_Attachment;
 
