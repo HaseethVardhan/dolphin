@@ -99,7 +99,7 @@ const onCall = (
         history: said,
         userId,
         ...(await memory.prepareReplyContext(userId, { currentUserMessageId: callId, replyId: callId })),
-        line: { sendToChat: async () => {}, endCall: () => {} },
+        line: { sendToChat: async () => {}, endCall: () => {}, dropCard: async () => [], cards: { isWaiting: false, isDone: false } },
         desk: () => ({ describe: async () => "Nothing is under way right now.", start: async () => {}, stop: async () => [] }),
         style: { language: languageToSpeak(says.slice(0, answers.length + 1)), isWoman: true },
         signal: AbortSignal.timeout(60_000),

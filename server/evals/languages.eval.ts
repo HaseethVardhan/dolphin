@@ -98,7 +98,7 @@ function hear(sound: Buffer): Promise<string> {
 
 async function answer(said: string, isCall: boolean): Promise<string> {
   let text = "";
-  const line = { sendToChat: async () => {}, endCall: () => {} };
+  const line = { sendToChat: async () => {}, endCall: () => {}, dropCard: async () => [], cards: { isWaiting: false, isDone: false } };
   const events = runAgent({
     history: [{ role: "user", content: said }],
     ...(isCall && { role: "caller", line, style: { language: languageToSpeak([said]), isWoman: VOICE.isWoman } }),

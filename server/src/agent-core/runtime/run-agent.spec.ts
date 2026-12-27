@@ -576,7 +576,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
 
   it("says next to the last words on a call to answer in English, when there was Hindi just before", async () => {
     replies = Array.from({ length: 4 }, () => replyWithText(["Eggs."]));
-    const line = { sendToChat: async () => {}, endCall: () => {} };
+    const line = { sendToChat: async () => {}, endCall: () => {}, dropCard: async () => [], cards: { isWaiting: false, isDone: false } };
     const style = { language: "English", isWoman: false };
     const after = (answer: string): AgentInput["history"] => [
       { role: "user", content: "यार, थक गया हूँ" },
@@ -606,7 +606,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
     it(`carries out a call that comes ${how}`, async () => {
       replies = [replyWithToolCall(name, args), replyWithText(["Done."])];
       const sent: string[] = [];
-      const line = { sendToChat: async (text: string) => void sent.push(text), endCall: () => assert.fail("It hung up") };
+      const line = { sendToChat: async (text: string) => void sent.push(text), endCall: () => assert.fail("It hung up"), dropCard: async () => [], cards: { isWaiting: false, isDone: false } };
       const events = await collect(runAgent({ role: "caller", history: question, line, limits: FAST }));
 
       assert.deepEqual(sent, ["My name is Dolphin."]);
@@ -802,7 +802,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
 
     it("has it on a call too, and says that it has none without one", async () => {
       replies = [replyWithText(["Hey."]), replyWithText(["Hey."])];
-      const line = { sendToChat: async () => {}, endCall: () => {} };
+      const line = { sendToChat: async () => {}, endCall: () => {}, dropCard: async () => [], cards: { isWaiting: false, isDone: false } };
 
       await collect(runAgent({ role: "caller", history: question, line, ...memory }));
       await collect(runAgent({ role: "caller", history: question, line }));
@@ -818,7 +818,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
     it("is asked to keep its word on a call, but not when we told it of something", async () => {
       const promise = "It's in your chat, and I'll remember that.";
       replies = [replyWithText([promise]), replyWithToolCall("remember", JSON.stringify({ type: "semantic", content: "Likes tea" })), replyWithText(["Okay."]), replyWithText([promise])];
-      const line = { sendToChat: async () => {}, endCall: () => {} };
+      const line = { sendToChat: async () => {}, endCall: () => {}, dropCard: async () => [], cards: { isWaiting: false, isDone: false } };
       saved.length = 0;
 
       await collect(runAgent({ role: "caller", history: question, line, ...memory }));

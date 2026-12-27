@@ -22,7 +22,7 @@ import { mailChangeOf, mailTools, recipientsOf } from "./mail.ts";
 import { remember, rememberSubjectOf } from "./remember.ts";
 import { searchMemory, searchMemorySubjectOf } from "./search-memory.ts";
 import { queryOf, searchWeb } from "./search-web.ts";
-import { endCall, sendToChat } from "./call.ts";
+import { dropCard, endCall, sendToChat } from "./call.ts";
 import { updateReminder, updateReminderSubjectOf } from "./update-reminder.ts";
 import { startWork, stopWork } from "./work.ts";
 
@@ -33,6 +33,7 @@ export const agentTools = {
   startWork,
   stopWork,
   sendToChat,
+  dropCard,
   endCall,
   remember,
   search_memory: searchMemory,
@@ -72,7 +73,49 @@ export const GITHUB_TOOLS = Object.keys(githubTools) as (keyof typeof githubTool
 /** Only while the user has their LinkedIn connected. */
 export const LINKEDIN_TOOLS = Object.keys(linkedinTools) as (keyof typeof linkedinTools)[];
 /** Only while the user is on a voice call. */
-export const LINE_TOOLS: ToolName[] = ["sendToChat", "endCall"];
+export const LINE_TOOLS: ToolName[] = ["sendToChat", "dropCard", "endCall"];
+/**
+ * What Dolphin may use of the user's apps on a call. All of them would be some 200, and with that many it takes longer
+ * to answer and picks the wrong one more often. These are what people ask for on the phone, and the chat has the rest.
+ */
+export const LOOKING_ON_A_CALL: ToolName[] = [
+  "search_mail",
+  "read_mail",
+  "list_events",
+  "find_free_slots",
+  "drive_find_file",
+  "docs_search_documents",
+  "docs_get_document_plaintext",
+  "sheets_search_spreadsheets",
+  "sheets_get_sheet_names",
+  "sheets_get_values",
+  "maps_text_search",
+  "maps_get_route",
+  "github_find_repositories",
+  "github_list_pull_requests",
+  "github_get_issue",
+  "linkedin_get_my_info",
+];
+/** The user approves these on their screen. */
+export const CHANGING_ON_A_CALL: ToolName[] = [
+  "send_mail",
+  "reply_mail",
+  "forward_mail",
+  "organize_mail",
+  "create_event",
+  "patch_event",
+  "delete_event",
+  "drive_create_permission",
+  "docs_create_document_markdown",
+  "sheets_append_values",
+  "github_create_issue",
+  "linkedin_create_post",
+];
+export const APP_TOOLS_ON_A_CALL = [...LOOKING_ON_A_CALL, ...CHANGING_ON_A_CALL];
+/** The names of tools that Dolphin may write on a call when it means to use one. `remember` and `forget` are also just words. */
+export const NAMES_ON_A_CALL = [...READING_TOOLS, ...WORK_TOOLS, ...MEMORY_TOOLS, ...LINE_TOOLS, ...APP_TOOLS_ON_A_CALL].filter(
+  (name) => /[A-Z_]/.test(name),
+);
 
 /**
  * What each tool call is about, in a few words that the user may see. Leave out anything private: the

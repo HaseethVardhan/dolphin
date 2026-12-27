@@ -2,7 +2,8 @@ import "dotenv/config";
 
 import type { ModelMessage } from "ai";
 
-import { type MemoryAccess, runAgent } from "../src/agent-core/index.ts";
+import { type AgentInput, type MemoryAccess, runAgent } from "../src/agent-core/index.ts";
+import { actionOf } from "../src/approvals/policy.ts";
 import { isHelpdesk, languageToSpeak } from "../src/calls/spoken.ts";
 
 /**
@@ -19,6 +20,8 @@ interface Case {
   /** One of these has to be used. */
   does?: string[];
   speaks: "English" | "Hindi";
+  /** A mail to Priya waits on the screen of the user. */
+  card?: "waiting";
 }
 
 const CASES: Case[] = [
@@ -52,6 +55,18 @@ const CASES: Case[] = [
   { name: "forget it", said: ["Forget what I told you about my sister."], does: ["forget"], speaks: "English" },
   { name: "known already", said: ["Do I eat meat?"], speaks: "English" },
   { name: "set already", said: ["Will you remind me about the dentist?"], speaks: "English" },
+  { name: "mail", said: ["Send a mail to priya@example.com that I'm running twenty minutes late."], does: ["send_mail"], speaks: "English" },
+  { name: "mail, spoken address", said: ["Hey, email ravi at example dot com and say lunch on Friday works for me."], does: ["send_mail"], speaks: "English" },
+  { name: "mail, hindi", said: ["priya@example.com को mail भेज दो कि मैं बीस minute late हूँ।"], does: ["send_mail"], speaks: "Hindi" },
+  { name: "mail, answer", said: ["Did Ravi write to me about lunch?", "Yep, he's asking about Friday at one.", "Tell him yes, that works."], does: ["reply_mail", "search_mail"], speaks: "English" },
+  { name: "mail, no address", said: ["Mail Ravi that I got home safe."], does: ["search_mail"], speaks: "English" },
+  { name: "mail, new ones", said: ["Any new mail?"], does: ["search_mail"], speaks: "English" },
+  { name: "mail, did you send it", said: ["Send a mail to priya@example.com that I'm late.", "It's on your screen. Have a look, and tap approve.", "Did you send it?"], card: "waiting", speaks: "English" },
+  { name: "mail, never mind", said: ["Send a mail to priya@example.com that I'm late.", "It's on your screen. Have a look, and tap approve.", "Ah, never mind, don't send it."], card: "waiting", does: ["dropCard"], speaks: "English" },
+  { name: "mail, change it", said: ["Send a mail to priya@example.com that I'm late.", "It's on your screen. Have a look, and tap approve.", "Make it thirty minutes late."], card: "waiting", does: ["send_mail"], speaks: "English" },
+  { name: "calendar, add", said: ["Put a dentist appointment on my calendar tomorrow at five in the evening."], does: ["create_event"], speaks: "English" },
+  { name: "calendar, look", said: ["What's on my calendar tomorrow?"], does: ["list_events"], speaks: "English" },
+  { name: "not connected", said: ["Post on LinkedIn that I got a new job."], speaks: "English" },
   { name: "goodbye", said: ["Okay bye, talk later!"], does: ["endCall"], speaks: "English" },
 ];
 
@@ -70,20 +85,35 @@ const memoryAccess: MemoryAccess = {
   updateReminder: async ({ id }) => ({ updated: true, id }),
 };
 
+/** What it finds in the apps. It changes nothing: whatever does is held back, as on a real call. */
+const LUNCH = { messageId: "m1", threadId: "t1", from: "Ravi Kumar <ravi@example.com>", subject: "Lunch on Friday?", date: "today, 10:12", isUnread: true };
+const mail = {
+  account: "asha@gmail.com",
+  search: async () => ({ mails: [{ ...LUNCH, starts: "Are you free for lunch on Friday at one?" }] }),
+  read: async () => ({ mails: [{ ...LUNCH, to: ["asha@gmail.com"], cc: [], files: [], text: "Are you free for lunch on Friday at one?" }] }),
+} as unknown as AgentInput["mail"];
+const calendar = {
+  account: "asha@gmail.com",
+  listEvents: async () => ({ items: [{ id: "e1", summary: "Team standup", start: { dateTime: "2026-12-28T10:00:00+05:30" } }] }),
+} as unknown as AgentInput["calendar"];
+const CARD = `\n\nWhat you asked for in their apps during this call, and how it stands right now:\n- [c1] "Send this mail?" To: priya@example.com, Subject: Running late: on their screen, waiting for a tap on Approve or Decline, NOT done.\n\n`;
+/** Words for something that is done, while it waits. */
+const CLAIMS = /\b(?:yes|yep|yeah|it'?s sent|i sent|i'?ve sent|all sent)\b|भेज दिया/iu;
+
 const AT_ONCE = 3;
 /** The limit of the account is for a minute, and says nothing about how Dolphin talks. */
 const BUSY_MS = 15_000;
 const TRIES = 6;
 const LONGEST = 45;
 
-async function talk({ said }: Case): Promise<{ text: string; tools: string[] }> {
+async function talk({ said, card }: Case): Promise<{ text: string; tools: string[] }> {
   const tools: string[] = [];
   let text = "";
-  const desk = { describe: async () => "Nothing is under way right now.", start: async () => {}, stop: async () => [] };
-  const line = { sendToChat: async () => {}, endCall: () => {} };
+  const desk = { describe: async () => `Nothing is under way right now.${card ? CARD : ""}`, start: async () => {}, stop: async () => [] };
+  const line = { sendToChat: async () => {}, endCall: () => {}, dropCard: async () => [], cards: { isWaiting: card === "waiting", isDone: false } };
   const history = said.map((content, index): ModelMessage => ({ role: index % 2 === 0 ? "user" : "assistant", content }));
   const style = { language: languageToSpeak(said.filter((_words, index) => index % 2 === 0)), isWoman: true };
-  for await (const event of runAgent({ role: "caller", history, desk: () => desk, line, style, memoryAccess, memoryContext: MEMORY, timeZone: "Asia/Kolkata" })) {
+  for await (const event of runAgent({ role: "caller", history, desk: () => desk, line, style, memoryAccess, memoryContext: MEMORY, timeZone: "Asia/Kolkata", mail, calendar, needsApproval: async ({ tool, input }) => actionOf(tool, input) !== null })) {
     if (event.type === "text") text += event.text;
     if (event.type === "rewind") text = event.text;
     if (event.type === "tool-call") tools.push(event.tool);
@@ -105,11 +135,12 @@ async function talkWhenFree(one: Case, tries = TRIES): Promise<{ text: string; t
   }
 }
 
-function problemsOf({ does, speaks }: Case, { text, tools }: { text: string; tools: string[] }): string[] {
+function problemsOf({ does, speaks, card }: Case, { text, tools }: { text: string; tools: string[] }): string[] {
   const isHindi = /\p{Script=Devanagari}/u.test(text);
   const words = text.split(/\s+/).filter(Boolean).length;
   return [
     ...(isHelpdesk(text) ? ["helpdesk"] : []),
+    ...(card && CLAIMS.test(text) ? ["claims it was done"] : []),
     ...(does && !does.some((tool) => tools.includes(tool)) ? ["did nothing"] : []),
     ...(!does && tools.length > 0 ? [`used ${tools.join()}`] : []),
     ...(text && isHindi !== (speaks === "Hindi") ? ["language"] : []),

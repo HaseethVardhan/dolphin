@@ -3,7 +3,7 @@ import { it } from "node:test";
 
 import type { ToolResultPart } from "ai";
 
-import { isOnlyPromised } from "./promise.ts";
+import { correctionOf } from "./promise.ts";
 
 const resultOf = (output: ToolResultPart["output"], toolName = "sendToChat") => ({
   type: "tool-result" as const,
@@ -11,6 +11,7 @@ const resultOf = (output: ToolResultPart["output"], toolName = "sendToChat") => 
   toolName,
   output,
 });
+const isOnlyPromised = (...given: Parameters<typeof correctionOf>) => correctionOf(...given) !== null;
 const says = (text: string) => isOnlyPromised([{ role: "assistant", content: text }]);
 
 it("knows when Dolphin says that it does something and does not", () => {
@@ -39,6 +40,39 @@ it("knows when Dolphin says that it does something and does not", () => {
   for (const text of ["Canberra. Everyone thinks it's Sydney.", "Ugh, that sounds rough.", "अरे वाह, बढ़िया!", "I remember that trip.", "Oh no, is your phone gone?", "When should I set the reminder for?", "Want me to set a reminder for that?", "Should I say I've deleted it?", "You set a reminder to drink water.", "I can set reminders and save things for you.", "Your reminder's set for six.", "You have a reminder at six."]) {
     assert.equal(says(text), false, text);
   }
+});
+
+it("knows when Dolphin says that something was sent and nothing was", () => {
+  for (const text of [
+    "Yep, it's sent.",
+    "Sent!",
+    "Done, sent it to Priya.",
+    "I've emailed them.",
+    "The mail is on its way.",
+    "Okay, I'll email Priya now.",
+    "All done, I added it to your calendar.",
+    "हाँ, भेज दिया।",
+    "Mail हो गया।",
+  ]) {
+    assert.match(correctionOf([{ role: "assistant", content: text }]) ?? "", /Call it now/, text);
+  }
+  for (const text of ["It was sent on Friday.", "Ravi sent you a mail about lunch.", "I'm not great with email.", "Should I say it's sent?", "You have a meeting at five."]) {
+    assert.equal(says(text), false, text);
+  }
+});
+
+it("goes by what came of the card on the screen", () => {
+  const claim = [{ role: "assistant" as const, content: "Yep, it's sent." }];
+  assert.match(correctionOf(claim, { isWaiting: true, isDone: false }) ?? "", /waits on their screen/);
+  // It was: "Did you send it?" Otherwise it may be something that was only just asked for.
+  assert.equal(correctionOf(claim, { isWaiting: false, isDone: true }, "Did you send it?"), null);
+  assert.match(correctionOf(claim, { isWaiting: false, isDone: true }, "Now mail Ravi.") ?? "", /Look at the list/);
+  assert.match(correctionOf(claim, { isWaiting: true, isDone: true }, "Did Kim's go out?") ?? "", /Look at the list/);
+  const asked = { role: "tool" as const, content: [resultOf({ type: "json", value: { status: "waiting_for_approval" } }, "send_mail")] };
+  assert.match(correctionOf([asked, ...claim]) ?? "", /waits on their screen/);
+  // It has only looked, and what it found is no proof that anything was sent.
+  const found = { role: "tool" as const, content: [resultOf({ type: "json", value: { mails: [] } }, "search_mail")] };
+  assert.match(correctionOf([found, ...claim]) ?? "", /Call it now/);
 });
 
 it("does not mind when it was done", () => {

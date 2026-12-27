@@ -15,6 +15,7 @@ import { GOOGLE_MAPS_ENABLED } from "../../connectors/catalog.ts";
 import { resolveModel } from "../providers/resolve-model.ts";
 import {
   agentTools,
+  APP_TOOLS_ON_A_CALL,
   CALENDAR_TOOLS,
   DOCS_TOOLS,
   DRIVE_TOOLS,
@@ -39,7 +40,7 @@ import { openCalls, pluginContexts } from "../tools/plugins.ts";
 import type { WorkDesk } from "../tools/work.ts";
 import { contextRoom } from "./context-window.ts";
 import { CONTINUE_INSTRUCTION, withoutLastWord } from "./continuation.ts";
-import { DO_IT_NOW, isOnlyPromised } from "./promise.ts";
+import { correctionOf } from "./promise.ts";
 import { repairToolCall } from "./repair.ts";
 import { AgentError, classifyFailure, errorMessage, isTooLong } from "./failure.ts";
 import { instructionsFor, type PromptRole } from "./instructions.ts";
@@ -146,9 +147,10 @@ export async function* runAgent({
         }
         if (step.toolCalls.length === 0) {
           // Without thinking, Sarvam now and then says that it does something and leaves it at that.
-          if (input.line && !isReminded && !isTold(history) && isOnlyPromised(progress.steps)) {
+          const content = input.line && !isReminded && !isTold(history) ? correctionOf(progress.steps, input.line.cards, String(history.at(-1)?.content)) : null;
+          if (content) {
             isReminded = true;
-            progress = { ...progress, steps: [...progress.steps, { role: "user", content: DO_IT_NOW }] };
+            progress = { ...progress, steps: [...progress.steps, { role: "user", content }] };
             continue;
           }
           yield { type: "finished" };
@@ -261,6 +263,7 @@ function toolsFor(
     mustAnswer,
     hasDesk,
     hasLine,
+    hasCard,
     hasMemory,
     hasMail,
     hasCalendar,
@@ -274,6 +277,8 @@ function toolsFor(
     mustAnswer: boolean;
     hasDesk: boolean;
     hasLine: boolean;
+    /** Something waits on the screen of the user. */
+    hasCard: boolean;
     hasMemory: boolean;
     hasMail: boolean;
     hasCalendar: boolean;
@@ -288,19 +293,22 @@ function toolsFor(
   if (ROLES_WITHOUT_TOOLS.includes(role)) return [];
   if (mustAnswer) return ["getCurrentTime"];
   if (role !== "dolphin" && role !== "caller") return READING_TOOLS;
+  const apps: ToolName[] = [
+    ...(hasMail ? MAIL_TOOLS : []),
+    ...(hasCalendar ? CALENDAR_TOOLS : []),
+    ...(hasDrive ? DRIVE_TOOLS : []),
+    ...(hasDocs ? DOCS_TOOLS : []),
+    ...(hasSheets ? SHEETS_TOOLS : []),
+    ...(GOOGLE_MAPS_ENABLED && hasMaps ? MAPS_TOOLS : []),
+    ...(hasGithub ? GITHUB_TOOLS : []),
+    ...(hasLinkedin ? LINKEDIN_TOOLS : []),
+  ];
   return [
     ...READING_TOOLS,
     ...(hasDesk ? WORK_TOOLS : []),
     ...(hasMemory ? MEMORY_TOOLS : []),
-    ...(hasMail && role === "dolphin" ? MAIL_TOOLS : []),
-    ...(hasCalendar && role === "dolphin" ? CALENDAR_TOOLS : []),
-    ...(hasDrive && role === "dolphin" ? DRIVE_TOOLS : []),
-    ...(hasDocs && role === "dolphin" ? DOCS_TOOLS : []),
-    ...(hasSheets && role === "dolphin" ? SHEETS_TOOLS : []),
-    ...(GOOGLE_MAPS_ENABLED && hasMaps && role === "dolphin" ? MAPS_TOOLS : []),
-    ...(hasGithub && role === "dolphin" ? GITHUB_TOOLS : []),
-    ...(hasLinkedin && role === "dolphin" ? LINKEDIN_TOOLS : []),
-    ...(hasLine ? LINE_TOOLS : []),
+    ...(role === "caller" ? apps.filter((name) => APP_TOOLS_ON_A_CALL.includes(name)) : apps),
+    ...(hasLine ? LINE_TOOLS.filter((name) => name !== "dropCard" || hasCard) : []),
   ];
 }
 
@@ -413,6 +421,7 @@ async function* streamStep({
       mustAnswer,
       hasDesk: desk !== undefined,
       hasLine: line !== undefined,
+      hasCard: line?.cards.isWaiting ?? false,
       hasMemory: memoryAccess !== undefined,
       hasMail: mail !== undefined,
       hasCalendar: calendar !== undefined,
@@ -429,8 +438,9 @@ async function* streamStep({
       // Without a desk these two are not offered.
       startWork: desk as WorkDesk,
       stopWork: desk as WorkDesk,
-      // Nor these without a call.
+      // Nor these three without a call.
       sendToChat: line as CallLine,
+      dropCard: line as CallLine,
       endCall: line as CallLine,
       // Without memory these four are not offered either.
       remember: memoryAccess as MemoryAccess,
