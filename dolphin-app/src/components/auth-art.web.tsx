@@ -17,9 +17,12 @@ export function AuthArt() {
   const firstTask = useSyncExternalStore(neverChanges, readFirstTask, () => null);
 
   return (
-    <div className="relative isolate m-3 ml-0 hidden flex-[1.15] items-end justify-center overflow-clip rounded-[28px] p-10 lg:flex">
+    <div
+      // Nobody who signs in has asked for an example. Their own task is worth hearing.
+      aria-hidden={!firstTask}
+      className="relative isolate m-3 ml-0 hidden flex-[1.15] items-end justify-center overflow-clip rounded-[28px] bg-muted p-10 lg:flex">
       <div aria-hidden="true" className="absolute inset-0 -z-10">
-        <Painting name="pourville" isFirst sizes="110vh" className="object-[64%_50%]" />
+        <Painting name="pourville" sizes="110vh" className="object-[64%_50%]" />
         <div className="absolute inset-0 dark:bg-black/25" />
       </div>
       {firstTask === null ? null : (
