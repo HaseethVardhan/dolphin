@@ -4,6 +4,7 @@ import { ConflictException, Inject, Injectable, NotFoundException } from "@nestj
 import { or } from "@prisma/orm-postgres/orm-client";
 
 import type { ReplyProgress } from "../agent-core/index.ts";
+import { type Approval, approvalsOf, cancelled, isPending } from "../approvals/approval.ts";
 import { takeFiles } from "../files/attachment.store.ts";
 import { type JobRow, stopJobsOf, takeAnswers } from "../jobs/job.store.ts";
 import { reportsIn } from "../jobs/reports.ts";
@@ -17,7 +18,7 @@ import {
   toStorable,
   withoutReasoning,
 } from "./chat-message.ts";
-import { leaseEnd, type RunKey, type RunOutcome, toColumns } from "./run-lease.ts";
+import { leaseEnd, type ReplyOutcome, type RunKey, toColumns, toStored } from "./run-lease.ts";
 
 const MAX_RECOVERIES = 5;
 /** Hardly any chat has this many before it is too long for the model. */
@@ -150,6 +151,14 @@ export class ChatStore {
     return latestMessage(this.prisma.db, userId);
   }
 
+  /** The reply that has asked the user something. There is one at most. */
+  async waitingId(userId: string): Promise<string | null> {
+    const waiting = await this.prisma.db.orm.public.ChatMessage.where({ userId, status: "waiting" })
+      .select("id", "approvals")
+      .first();
+    return waiting && approvalsOf(waiting).some(isPending) ? waiting.id : null;
+  }
+
   find(userId: string, id: string): Promise<MessageRow | null> {
     return this.prisma.db.orm.public.ChatMessage.first({ id, userId });
   }
@@ -172,6 +181,9 @@ export class ChatStore {
       if (latest?.status === "working" || latest?.status === "paused") {
         await stopReply(tx, latest);
       }
+      // One that waits for the user can stand further up: a reminder does not wait for them.
+      const waiting = await tx.orm.public.ChatMessage.where({ userId, status: "waiting" }).all();
+      for (const reply of waiting) await closeWaiting(tx, reply);
       const attachments = await takeFiles(tx, userId, id, attachmentIds);
       const message = await tx.orm.public.ChatMessage.create({
         id,
@@ -232,7 +244,8 @@ export class ChatStore {
 
   /**
    * Puts the answers of finished jobs at the end of the chat, unless a reply is open there: only the
-   * latest message can be an open reply. The message has the id of its job, so it cannot come twice.
+   * latest message can be an open reply. One that waits for the user is not open. It goes to the end once
+   * they decide. The message has the id of its job, so it cannot come twice.
    */
   deliver(userId: string): Promise<JobRow[]> {
     return this.change(userId, async (tx) => {
@@ -273,12 +286,14 @@ export class ChatStore {
   finish(
     { id, runId }: RunKey,
     { steps, text }: ReplyProgress,
-    outcome: RunOutcome,
+    outcome: ReplyOutcome,
+    approvals: Approval[] = [],
   ): Promise<boolean> {
     const isFinished = outcome.status === "finished";
     return this.write(isFinished ? { id, runId } : { id, runId, status: "working" }, {
       ...toColumns({ steps: isFinished ? withoutReasoning(steps) : steps, text }),
       ...outcome,
+      ...(approvals.length > 0 && { approvals: toStored(approvals) }),
       ...NOT_RUNNING,
     });
   }
@@ -359,6 +374,12 @@ export function stopReply({ orm }: Orm, { id, status }: LatestMessage): Promise<
     status: "stopped",
     leaseExpiresAt: null,
   });
+}
+
+/** The user went on with something else, or did not answer in time, so nothing of it is done any more. */
+export async function closeWaiting({ orm }: Orm, reply: MessageRow): Promise<MessageRow> {
+  const approvals = toStored(cancelled(approvalsOf(reply)));
+  return (await orm.public.ChatMessage.where({ id: reply.id }).updateFirst({ status: "stopped", approvals })) ?? reply;
 }
 
 function createReply(

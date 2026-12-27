@@ -110,7 +110,13 @@ async function doTask(name: string, text: string) {
   do {
     await new Promise((resolve) => setTimeout(resolve, 250));
     ({ reply } = await ask("GET", `/chat/replies/${replyId}`));
-  } while (reply.status === "working" && Date.now() - startedAt < 90_000);
+    // The user would read these. Here they are printed below, with what was asked of the apps.
+    const asked = reply.approvals?.find(({ status }: { status: string }) => status === "pending");
+    if (asked) {
+      console.log(`  approves "${asked.card.title}" ${JSON.stringify(asked.card.details)}`);
+      ({ reply } = await ask("POST", `/chat/replies/${replyId}/approvals/${asked.id}`, { decision: "approve" }));
+    }
+  } while ((reply.status === "working" || reply.status === "waiting") && Date.now() - startedAt < 90_000);
   console.log(`\n=== ${name}: ${text}\n${reply.status} in ${((Date.now() - startedAt) / 1000).toFixed(1)} s`);
   for (const { tool, subject, status } of reply.steps) console.log(`  step ${tool} ${subject ?? ""} ${status}`);
   for (const { tool, arguments: input } of composio.requests.slice(before)) {

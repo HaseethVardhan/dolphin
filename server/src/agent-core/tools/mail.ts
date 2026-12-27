@@ -58,7 +58,7 @@ const readMail = tool({
 
 const sendMail = tool({
   description:
-    "Send a new mail from the user's Gmail, at once. Only when the user asked for it. To answer a mail, use `reply_mail` instead.",
+    "Send a new mail from the user's Gmail. The user sees it and approves it first. Only when the user asked for it. To answer a mail, use `reply_mail` instead.",
   inputSchema: z.object(newMail),
   contextSchema: mailAccessSchema,
   execute: (input, { context }) => context.send(input),
@@ -66,7 +66,7 @@ const sendMail = tool({
 
 const replyMail = tool({
   description:
-    "Answer in a conversation from the user's Gmail, at once. Only when the user asked for it. It goes to whoever wrote last, or to everyone in it with `toAll`.",
+    "Answer in a conversation from the user's Gmail. The user sees it and approves it first. Only when the user asked for it. It goes to whoever wrote last, or to everyone in it with `toAll`.",
   inputSchema: z.object({
     threadId,
     body,
@@ -77,7 +77,7 @@ const replyMail = tool({
 });
 
 const forwardMail = tool({
-  description: "Forward one mail with its files from the user's Gmail, at once. Only when the user asked for it.",
+  description: "Forward one mail with its files from the user's Gmail. The user approves it first. Only when the user asked for it.",
   inputSchema: z.object({
     messageId: z.string().trim().min(1).max(40).describe("The messageId of a mail that you read."),
     to: recipients,
@@ -100,7 +100,7 @@ const draftMail = tool({
 });
 
 const sendDraft = tool({
-  description: "Send a draft that you saved with `draft_mail`, at once. Only when the user asked for it.",
+  description: "Send a draft that you saved with `draft_mail`. The user sees it and approves it first. Only when the user asked for it.",
   inputSchema: z.object({ draftId }),
   contextSchema: mailAccessSchema,
   execute: (input, { context }) => context.sendDraft(input),

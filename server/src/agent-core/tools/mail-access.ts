@@ -45,6 +45,17 @@ export interface MailDraft extends NewMail {
   draftId?: string;
 }
 
+/** Who a mail goes to and what is in it, looked up before it is sent. */
+export interface MailPreview {
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string | null;
+  text: string | null;
+  /** Those of them that the user has not named, in words or by agreeing to a mail to them. */
+  strangers: string[];
+}
+
 /** The mail of the user, for one reply. What the tools give the model is what these return. */
 export type MailAccess = {
   /** The address of the user. */
@@ -56,6 +67,8 @@ export type MailAccess = {
   forward: (input: MailForward) => Promise<unknown>;
   draft: (input: MailDraft) => Promise<unknown>;
   sendDraft: (input: { draftId: string }) => Promise<unknown>;
+  /** Null for a call that sends nothing. */
+  preview: (tool: string, input: unknown) => Promise<MailPreview | null>;
   organize: (input: { change: MailChange; threadIds: string[]; label?: string }) => Promise<unknown>;
 };
 

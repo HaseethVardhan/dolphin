@@ -7,6 +7,7 @@ import { PrismaService } from "../../prisma.service.ts";
 import { uuidOf } from "../../uuid-of.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
 import { ConnectorError } from "../connector-error.ts";
+import { takeEntry } from "../workspace-runner.ts";
 import { type CalendarAccount, CalendarClient } from "./calendar-client.ts";
 
 export interface CalendarReplyInfo {
@@ -16,6 +17,8 @@ export interface CalendarReplyInfo {
   signal: AbortSignal;
   /** Called before the model reads or writes calendar data, so nothing from it goes into memory. */
   onUse: (connectionId: string) => Promise<void>;
+  /** Set when the user has agreed to exactly this, so it is done even when something like it was done before. */
+  approval?: { id: string };
 }
 
 const ALREADY_DONE = {
@@ -23,7 +26,7 @@ const ALREADY_DONE = {
   note: "This was already created for this message of the user, so nothing new was created.",
 };
 
-/** What Dolphin may do in the Google Calendar of a user. Executes directly when requested. */
+/** What Dolphin may do in the Google Calendar of a user. Whether the user has to agree first is decided before it gets here. */
 @Injectable()
 export class CalendarService {
   private readonly logger = new Logger(CalendarService.name);
@@ -33,12 +36,6 @@ export class CalendarService {
     @Inject(ConnectionService) private readonly connections: ConnectionService,
     @Inject(CalendarClient) private readonly calendar: CalendarClient,
   ) {}
-
-  /** Undefined when the user has not connected it, or has to connect it again. */
-  async connectionOf(userId: string): Promise<ConnectionRow | undefined> {
-    const row = await this.connections.find(userId, "google_calendar");
-    return row?.status === "active" ? row : undefined;
-  }
 
   open(row: ConnectionRow, info: CalendarReplyInfo): CalendarAccess {
     const account: CalendarAccount = { userId: row.userId, accountId: row.vendorConnectionId };
@@ -220,22 +217,20 @@ export class CalendarService {
    */
   private async createOnce<T>(
     { id: connectionId, userId }: ConnectionRow,
-    { requestId, signal }: CalendarReplyInfo,
+    { requestId, signal, approval }: CalendarReplyInfo,
     action: string,
     about: string,
     work: () => Promise<T>,
   ): Promise<T | typeof ALREADY_DONE> {
     signal.throwIfAborted();
     const { AuditLogEntry } = this.prisma.db.orm.public;
-    const id = uuidOf(JSON.stringify(["google_calendar", requestId, action, about]));
-    const isOurs = await this.take(id, {
-      userId,
-      connectionId,
-      connectorId: "google_calendar",
-      action,
-      targetIds: [],
-      result: "started",
-    });
+    const entry = { userId, connectionId, connectorId: "google_calendar", action, targetIds: [], result: "started" };
+    let id = uuidOf(JSON.stringify(["google_calendar", requestId, action, about]));
+    let isOurs = await takeEntry(this.prisma, id, entry);
+    if (!isOurs && approval) {
+      id = uuidOf(JSON.stringify(["google_calendar", approval.id]));
+      isOurs = await takeEntry(this.prisma, id, entry);
+    }
     if (!isOurs) {
       const before = await AuditLogEntry.first({ id });
       if (before?.result === "completed") return ALREADY_DONE;
@@ -253,27 +248,6 @@ export class CalendarService {
       await AuditLogEntry.where({ id }).updateAndCount({ result: isUncertain ? "uncertain" : "failed" });
       if (isUncertain) throw uncertain(error);
       throw error;
-    }
-  }
-
-  private async take(
-    id: string,
-    entry: {
-      userId: string;
-      connectionId: string;
-      connectorId: string;
-      action: string;
-      targetIds: string[];
-      result: string;
-    },
-  ): Promise<boolean> {
-    const { AuditLogEntry } = this.prisma.db.orm.public;
-    try {
-      await AuditLogEntry.create({ id, ...entry });
-      return true;
-    } catch (error) {
-      if (!(await AuditLogEntry.first({ id }))) throw error;
-      return (await AuditLogEntry.where({ id, result: "failed" }).updateAndCount({ result: "started" })) > 0;
     }
   }
 }

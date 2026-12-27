@@ -23,7 +23,7 @@ const exportPdfSchema = z
   })
   .loose();
 
-/** What Dolphin may do in the Google Docs of a user. Executes directly when requested. */
+/** What Dolphin may do in the Google Docs of a user. Whether the user has to agree first is decided before it gets here. */
 @Injectable()
 export class DocsService {
   private readonly logger = new Logger(DocsService.name);
@@ -34,11 +34,6 @@ export class DocsService {
     @Inject(DocsClient) private readonly docs: DocsClient,
     @Inject(AttachmentService) private readonly attachments: AttachmentService,
   ) {}
-
-  async connectionOf(userId: string): Promise<ConnectionRow | undefined> {
-    const row = await this.connections.find(userId, "google_docs");
-    return row?.status === "active" ? row : undefined;
-  }
 
   open(row: ConnectionRow, info: WorkspaceReplyInfo): DocsAccess {
     const account: DocsAccount = { userId: row.userId, accountId: row.vendorConnectionId };

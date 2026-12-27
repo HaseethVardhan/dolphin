@@ -9,6 +9,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { INestApplication } from "@nestjs/common";
 
 import { LINKEDIN_TOOLS } from "../../agent-core/tools/index.ts";
+import { ACTIONS, actionsOf } from "../../approvals/policy.ts";
+import { allowAll } from "../../testing/allow.ts";
 import { startChatApp } from "../../testing/chat-app.ts";
 import { startComposio } from "../../testing/composio-server.ts";
 import { replyWithText, replyWithToolCalls, type Respond } from "../../testing/model-server.ts";
@@ -76,6 +78,7 @@ async function connect() {
   const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
   const { status, body } = await ask("POST", "/connectors/complete", { attempt });
   assert.equal(status, 200, JSON.stringify(body));
+  await allowAll(ask, "linkedin", body.connector.actions);
 }
 
 async function say(text: string, ...steps: Respond[]) {
@@ -102,6 +105,7 @@ describe("connecting LinkedIn", () => {
       status: "not_connected",
       account: null,
       newMailAlerts: false,
+      actions: actionsOf("linkedin", []),
     });
     await connect();
     assert.deepEqual(await linkedin(), {
@@ -110,6 +114,7 @@ describe("connecting LinkedIn", () => {
       status: "active",
       account: "Asha Rao",
       newMailAlerts: false,
+      actions: actionsOf("linkedin", Object.keys(ACTIONS.linkedin)),
     });
     assert.equal(did("LINKEDIN_WHO_AM_I").length, 1);
   });
@@ -239,7 +244,7 @@ describe("LinkedIn tools in chat", () => {
     const row = await chat.db.orm.public.ChatMessage.first({ id: reply.id });
     assert.notEqual(row?.sourceConnectionId, null);
 
-    const audits = await chat.db.orm.public.AuditLogEntry.where({ userId, connectorId: "linkedin" }).all();
+    const audits = (await chat.db.orm.public.AuditLogEntry.where({ userId, connectorId: "linkedin" }).all()).filter(({ action }) => action !== "always_approve");
     assert.equal(audits.length, 9);
     const videoAudit = audits.find((entry) => entry.action === "create_video_post");
     assert.deepEqual(videoAudit?.targetIds, ["urn:li:ugcPost:7003"]);

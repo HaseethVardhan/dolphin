@@ -4,10 +4,13 @@ import {
   type FailureReason,
   isHidden,
   type ReplyProgress,
+  resultsOf,
   shortenToolResults,
   subjectOf,
+  type ToolOutput,
   visibleTextOf,
 } from "../agent-core/index.ts";
+import { type Approval, approvalFor, type ApprovalView, approvalsOf, closed, isPending, outcomeOf, statusOf, toView } from "../approvals/approval.ts";
 import { transcriptOf } from "../calls/transcript.ts";
 import { describeFiles, type FileInfo, filesOf, toFileInfo } from "../files/attached-file.ts";
 import { GOOGLE_MAPS_ENABLED } from "../connectors/catalog.ts";
@@ -22,7 +25,8 @@ export type ChatSummary = Pick<Models.public_ChatSummary, "text" | "upTo">;
 export interface ToolStep {
   id: string;
   tool: string;
-  status: "running" | "done" | "failed";
+  /** `waiting`: the user has to agree to it first. `declined`: they did not, so it was not done. */
+  status: "running" | "done" | "failed" | "waiting" | "declined";
   /** What it was about, such as the place whose time was checked. */
   subject: string | null;
   /** How much of the reply's text was there before it. */
@@ -36,8 +40,11 @@ export type ReplyFailure = FailureReason | "interrupted";
 export interface AssistantMessage {
   id: string;
   role: "assistant";
-  status: "working" | "paused" | "finished" | "stopped" | "failed";
+  /** `waiting`: one of the `approvals` is pending. */
+  status: "working" | "paused" | "waiting" | "finished" | "stopped" | "failed";
   steps: ToolStep[];
+  /** What Dolphin has asked the user about in this reply, and what came of it. */
+  approvals?: ApprovalView[];
   text: string;
   failure: ReplyFailure | null;
   /** The model could not be reached, and we are about to ask it again. */
@@ -74,10 +81,14 @@ export function toChatMessage(row: MessageRow): ChatMessage {
 }
 
 export function toReply(
-  { id, status, failure, createdAt }: MessageRow,
+  row: MessageRow,
   progress: ReplyProgress,
+  approvals: Approval[] = approvalsOf(row),
 ): AssistantMessage {
-  const { steps, text } = describeProgress(progress);
+  const { id, failure, createdAt } = row;
+  const { steps, text, asked } = describeProgress(progress, approvals);
+  // Nobody notes when the time to answer is over. The next message of the user does.
+  const status = row.status === "waiting" && !approvals.some(isPending) ? "stopped" : row.status;
   const maps = GOOGLE_MAPS_ENABLED ? extractMapsPreview(progress.steps) : { places: [], route: null };
   return {
     id,
@@ -90,6 +101,7 @@ export function toReply(
     failure: failure as ReplyFailure | null,
     isRetrying: false,
     createdAt: createdAt.toISOString(),
+    ...(asked.length > 0 && { approvals: asked }),
     ...(maps.places.length > 0 && { places: maps.places }),
     ...(maps.route && { route: maps.route }),
   };
@@ -99,32 +111,30 @@ export function progressOf({ steps, text }: Pick<MessageRow, "steps" | "text">):
   return { steps: (steps ?? []) as unknown as ModelMessage[], text };
 }
 
-/** The tools a reply has used and everything it says so far. */
-function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage, "steps" | "text"> {
-  const failedCalls = new Set<string>();
-  for (const message of steps) {
-    if (message.role !== "tool") continue;
-    for (const part of message.content) {
-      if (part.type === "tool-result" && part.output.type.startsWith("error")) {
-        failedCalls.add(part.toolCallId);
-      }
-    }
-  }
-
+/** The tools a reply has used, what it asked the user about, and everything it says so far. */
+function describeProgress(
+  { steps, text }: ReplyProgress,
+  approvals: Approval[],
+): Pick<AssistantMessage, "steps" | "text"> & { asked: ApprovalView[] } {
+  const asked: ApprovalView[] = [];
   const tools: ToolStep[] = [];
   let written = "";
   const write = (more: string) => {
     if (more) written += written ? `\n\n${more}` : more;
   };
-  for (const message of steps) {
+  for (const [step, message] of steps.entries()) {
     write(visibleTextOf(message));
     if (message.role !== "assistant" || typeof message.content === "string") continue;
+    const results = resultsOf(steps, step);
     for (const part of message.content) {
       if (part.type !== "tool-call" || isHidden(part.toolName)) continue;
+      const approval = approvalFor(approvals, { callId: part.toolCallId, step });
+      if (approval) asked.push(toView(approval, written.length));
+      const output = results.get(part.toolCallId);
       tools.push({
         id: String(tools.length),
         tool: part.toolName,
-        status: failedCalls.has(part.toolCallId) ? "failed" : "done",
+        status: output ? statusAfter(output) : statusOfOpen(approval),
         subject: subjectOf(part.toolName, part.input),
         at: written.length,
       });
@@ -132,7 +142,20 @@ function describeProgress({ steps, text }: ReplyProgress): Pick<AssistantMessage
   }
   write(text);
 
-  return { steps: tools, text: written };
+  return { steps: tools, text: written, asked };
+}
+
+function statusAfter({ type }: ToolOutput): ToolStep["status"] {
+  if (type === "execution-denied") return "declined";
+  return type.startsWith("error") ? "failed" : "done";
+}
+
+/** Of a call without a result. */
+function statusOfOpen(approval: Approval | undefined): ToolStep["status"] {
+  if (!approval) return "waiting";
+  const status = statusOf(approval);
+  if (status === "approved") return outcomeOf(approval) ?? "running";
+  return status === "pending" ? "waiting" : "declined";
 }
 
 /**
@@ -172,8 +195,10 @@ export function toModelMessages(row: MessageRow): ModelMessage[] {
   if (row.role === "user") {
     return [{ role: "user", content: [text, describeFiles(filesOf(row))].filter(Boolean).join("\n\n") }];
   }
+  // A call that the user has not answered, or not yet, has no result, and the model cannot read that.
+  const known = closed(steps.slice(reportsIn(steps).length), approvalsOf(row));
   return withoutReasoning([
-    ...shortenToolResults(steps.slice(reportsIn(steps).length), EARLIER_TOOL_RESULT),
+    ...shortenToolResults(known, EARLIER_TOOL_RESULT),
     ...(text ? [{ role: "assistant" as const, content: text }] : []),
   ]);
 }

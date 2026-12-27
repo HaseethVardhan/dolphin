@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'b3020ff95e721a3e3490bde6fbd938b49e5fff2429437d272d37316e5b898fc2'>;
+  StorageHashBase<'45a22aa4e69f85ee915d8bc49fa0911271779f7522352b64ee7c08c802c1024b'>;
 export type ExecutionHash =
   ExecutionHashBase<'20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b'>;
 export type ProfileHash =
@@ -305,8 +305,10 @@ type FieldTypeOverrides = {
           readonly input: 'user' | 'assistant';
         };
         readonly status: {
-          readonly output: 'working' | 'paused' | 'finished' | 'stopped' | 'failed' | 'replaced';
-          readonly input: 'working' | 'paused' | 'finished' | 'stopped' | 'failed' | 'replaced';
+          readonly output:
+            'working' | 'paused' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'replaced';
+          readonly input:
+            'working' | 'paused' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'replaced';
         };
       };
       readonly Job: {
@@ -379,8 +381,10 @@ type ColumnTypeOverrides = {
         readonly input: 'user' | 'assistant';
       };
       readonly status: {
-        readonly output: 'working' | 'paused' | 'finished' | 'stopped' | 'failed' | 'replaced';
-        readonly input: 'working' | 'paused' | 'finished' | 'stopped' | 'failed' | 'replaced';
+        readonly output:
+          'working' | 'paused' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'replaced';
+        readonly input:
+          'working' | 'paused' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'replaced';
       };
     };
     readonly jobs: {
@@ -466,6 +470,7 @@ export namespace Models {
     readonly [RelationKeys]?: never;
   };
   export type public_ChatMessage = {
+    approvals: FieldOutputTypes['public']['ChatMessage']['approvals'];
     attachments: FieldOutputTypes['public']['ChatMessage']['attachments'];
     callSeconds: FieldOutputTypes['public']['ChatMessage']['callSeconds'];
     createdAt: FieldOutputTypes['public']['ChatMessage']['createdAt'];
@@ -503,6 +508,7 @@ export namespace Models {
     readonly [RelationKeys]?: never;
   };
   export type public_ConnectorConnection = {
+    alwaysApproved: FieldOutputTypes['public']['ConnectorConnection']['alwaysApproved'];
     connectorId: FieldOutputTypes['public']['ConnectorConnection']['connectorId'];
     createdAt: FieldOutputTypes['public']['ConnectorConnection']['createdAt'];
     externalAccount: FieldOutputTypes['public']['ConnectorConnection']['externalAccount'];
@@ -844,6 +850,12 @@ type ContractBase = Omit<
             };
             readonly chat_messages: {
               columns: {
+                readonly approvals: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly attachments: {
                   readonly dataType: 'pg/jsonb';
                   readonly codecId: 'pg/jsonb@1';
@@ -986,6 +998,13 @@ type ContractBase = Omit<
                   ];
                   readonly unique: false;
                 },
+                {
+                  readonly name: 'chat_messages_waiting_4249343a';
+                  readonly prefix: 'chat_messages_waiting';
+                  readonly columns: readonly ['user_id'];
+                  readonly where: "(status = 'waiting')";
+                  readonly unique: false;
+                },
               ];
               foreignKeys: readonly [];
             };
@@ -1086,6 +1105,16 @@ type ContractBase = Omit<
             };
             readonly connections: {
               columns: {
+                readonly always_approved: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/text@1', readonly []>;
+                  };
+                  readonly many: { readonly elementNullable: false };
+                };
                 readonly connector_id: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -1876,6 +1905,7 @@ type ContractBase = Omit<
               readonly values: readonly [
                 'working',
                 'paused',
+                'waiting',
                 'finished',
                 'stopped',
                 'failed',
@@ -2092,6 +2122,10 @@ type ContractBase = Omit<
           };
           readonly ChatMessage: {
             readonly fields: {
+              readonly approvals: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
               readonly attachments: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
@@ -2178,6 +2212,7 @@ type ContractBase = Omit<
               readonly table: 'chat_messages';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly approvals: { readonly column: 'approvals' };
                 readonly attachments: { readonly column: 'attachments' };
                 readonly callSeconds: { readonly column: 'call_seconds' };
                 readonly createdAt: { readonly column: 'created_at' };
@@ -2293,6 +2328,11 @@ type ContractBase = Omit<
           };
           readonly ConnectorConnection: {
             readonly fields: {
+              readonly alwaysApproved: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+                readonly many: { readonly elementNullable: false };
+              };
               readonly connectorId: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -2351,6 +2391,7 @@ type ContractBase = Omit<
               readonly table: 'connections';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly alwaysApproved: { readonly column: 'always_approved' };
                 readonly connectorId: { readonly column: 'connector_id' };
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly externalAccount: { readonly column: 'external_account' };
@@ -2975,6 +3016,7 @@ type ContractBase = Omit<
             readonly members: readonly [
               { readonly name: 'working'; readonly value: 'working' },
               { readonly name: 'paused'; readonly value: 'paused' },
+              { readonly name: 'waiting'; readonly value: 'waiting' },
               { readonly name: 'finished'; readonly value: 'finished' },
               { readonly name: 'stopped'; readonly value: 'stopped' },
               { readonly name: 'failed'; readonly value: 'failed' },
@@ -3040,6 +3082,7 @@ type ContractBase = Omit<
           readonly ReplyStatus: readonly [
             { readonly name: 'working'; readonly value: 'working' },
             { readonly name: 'paused'; readonly value: 'paused' },
+            { readonly name: 'waiting'; readonly value: 'waiting' },
             { readonly name: 'finished'; readonly value: 'finished' },
             { readonly name: 'stopped'; readonly value: 'stopped' },
             { readonly name: 'failed'; readonly value: 'failed' },

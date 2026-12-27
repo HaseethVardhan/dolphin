@@ -7,7 +7,7 @@ import { ConnectorError } from "../connector-error.ts";
 import { aboutKey, createWorkspaceRunner, idsOf, type WorkspaceReplyInfo } from "../workspace-runner.ts";
 import { type LinkedinAccount, LinkedinClient, type LinkedinTool } from "./linkedin-client.ts";
 
-/** What Dolphin may do in the LinkedIn account of a user. Executes directly when requested. */
+/** What Dolphin may do in the LinkedIn account of a user. Whether the user has to agree first is decided before it gets here. */
 @Injectable()
 export class LinkedinService {
   private readonly logger = new Logger(LinkedinService.name);
@@ -17,11 +17,6 @@ export class LinkedinService {
     @Inject(ConnectionService) private readonly connections: ConnectionService,
     @Inject(LinkedinClient) private readonly linkedin: LinkedinClient,
   ) {}
-
-  async connectionOf(userId: string): Promise<ConnectionRow | undefined> {
-    const row = await this.connections.find(userId, "linkedin");
-    return row?.status === "active" ? row : undefined;
-  }
 
   open(row: ConnectionRow, info: WorkspaceReplyInfo): LinkedinAccess {
     const account: LinkedinAccount = { userId: row.userId, accountId: row.vendorConnectionId };
