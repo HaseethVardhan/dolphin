@@ -46,8 +46,9 @@ describe("deleting everything", () => {
     process.env.SUPABASE_SECRET_KEY = "sb_secret_test";
     userId = randomUUID();
     token = await chat.signToken(userId);
-    composio.isDown = false;
+    composio.isAway = false;
     composio.accounts.clear();
+    composio.revoked.length = 0;
     chat.signInAdmin.isDown = false;
     chat.signInAdmin.requests.length = 0;
   });
@@ -116,6 +117,7 @@ describe("deleting everything", () => {
     assert.deepEqual(await left(), []);
     await deletion.whenDone();
     assert.equal(composio.accounts.size, 0);
+    assert.equal(composio.revoked.length, 2);
     assert.notEqual((await rowOf())?.doneAt, null);
     assert.deepEqual(chat.signInAdmin.requests, []);
     // They can go on with an empty Dolphin, and with what is left of the day.
@@ -126,7 +128,7 @@ describe("deleting everything", () => {
 
   it("does not wait for a service that is away, and tries again until it has worked", TEST, async () => {
     await fill();
-    composio.isDown = true;
+    composio.isAway = true;
     assert.equal((await ask("DELETE", "/memory/account")).status, 202);
     assert.deepEqual(await left(), []);
     await deletion.whenDone();
@@ -137,7 +139,7 @@ describe("deleting everything", () => {
     await deletion.look();
     assert.equal((await rowOf())?.tries, 1);
 
-    composio.isDown = false;
+    composio.isAway = false;
     await deletion.look(new Date(Date.now() + 2 * 60_000));
     assert.equal(composio.accounts.size, 0);
     assert.notEqual((await rowOf())?.doneAt, null);
@@ -156,7 +158,7 @@ describe("deleting everything", () => {
       emptied += 1;
       return answers.shift() ?? true;
     };
-    composio.isDown = true;
+    composio.isAway = true;
     await ask("DELETE", "/memory/account");
     await deletion.whenDone();
     // They go on at once, and this is in the index by now.

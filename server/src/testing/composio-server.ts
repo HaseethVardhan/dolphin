@@ -59,8 +59,10 @@ export async function startComposio(address = "asha@gmail.com") {
     mails,
     accounts,
     requests,
-    /** Knows nothing of any account for now. */
-    isDown: false,
+    /** Those that were taken off the list at Google or GitHub too. */
+    revoked: [] as string[],
+    /** Nothing gets through to it. */
+    isAway: false,
     url: "",
     stop: () => {},
   };
@@ -495,6 +497,7 @@ export async function startComposio(address = "asha@gmail.com") {
       response.end(JSON.stringify(value));
     };
 
+    if (state.isAway) return send({}, 503);
     if (kind === "download") {
       if (state.downloadContentLength !== undefined) {
         response.writeHead(200, {
@@ -522,7 +525,6 @@ export async function startComposio(address = "asha@gmail.com") {
       return send({ items: [config], next_cursor: null, total_pages: 1, current_page: 1, total_items: 1 });
     }
     if (kind === "connected_accounts") {
-      if (state.isDown) return send({}, 503);
       if (id === "link") {
         const accountId = `ca_${randomUUID()}`;
         accounts.set(accountId, { id: accountId, user_id: input.user_id, status: "INITIATED", callback: input.callback_url });
@@ -539,6 +541,7 @@ export async function startComposio(address = "asha@gmail.com") {
       const account = accounts.get(id);
       if (!account) return send(NOT_FOUND, 404);
       if (incoming.method === "DELETE") accounts.delete(id);
+      if (action === "revoke") state.revoked.push(id);
       if (action === "revoke") return send({ revoked_tokens: [], connected_account: { id, status: "REVOKED" } });
       if (incoming.method === "DELETE") return send({ success: true });
       return send({
