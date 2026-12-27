@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
+  "installCommand": "npm ci",
+  "buildCommand": "npx expo export --platform web && node -e \"require('fs').copyFileSync('dist/+not-found.html','dist/404.html')\"",
+  "outputDirectory": "dist"
+}
