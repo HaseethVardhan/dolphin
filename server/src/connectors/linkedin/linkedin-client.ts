@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 
-import { ComposioService } from "../composio.service.ts";
+import { type Account, ComposioService } from "../composio.service.ts";
 
 /**
  * Composio changes what its tools take and give, so we name the version that this file was written for. Before
@@ -8,31 +8,17 @@ import { ComposioService } from "../composio.service.ts";
  */
 export const LINKEDIN_VERSION = "20261210_00";
 
-/** All 18 LinkedIn operations offered to Dolphin. */
+/** All that we ever do at LinkedIn. */
 export const LINKEDIN_TOOLS = {
   LINKEDIN_WHO_AM_I: [],
   LINKEDIN_GET_MY_INFO: [],
   LINKEDIN_GET_PERSON: ["person_id"],
   LINKEDIN_GET_COMPANY_INFO: ["role", "count", "start", "state"],
-  LINKEDIN_CREATE_LINKED_IN_POST: [
-    "author",
-    "commentary",
-    "images",
-    "container",
-    "visibility",
-    "distribution",
-    "lifecycleState",
-    "reshareContext",
-    "contentLandingPage",
-    "contentCallToActionLabel",
-    "isReshareDisabledByAuthor",
-  ],
-  LINKEDIN_CREATE_ARTICLE_OR_URL_SHARE: ["author", "visibility", "lifecycleState", "specificContent"],
+  LINKEDIN_CREATE_LINKED_IN_POST: ["author", "commentary", "visibility", "reshareContext"],
+  LINKEDIN_CREATE_ARTICLE_OR_URL_SHARE: ["author", "visibility", "specificContent"],
   LINKEDIN_CREATE_VIDEO_POST: ["video_urn", "commentary", "title", "visibility"],
-  LINKEDIN_UPLOAD_IMAGE: ["file"],
-  LINKEDIN_UPLOAD_VIDEO: ["file", "video_url"],
-  LINKEDIN_UPLOAD_DOCUMENT: ["file", "document_url"],
-  LINKEDIN_CREATE_COMMENT_ON_POST: ["actor", "object", "target_urn", "message", "content", "parent_comment"],
+  LINKEDIN_UPLOAD_VIDEO: ["video_url"],
+  LINKEDIN_CREATE_COMMENT_ON_POST: ["actor", "object", "target_urn", "message", "parent_comment"],
   LINKEDIN_DELETE_COMMENT: ["actor", "comment_id", "entity_urn"],
   LINKEDIN_DELETE_LINKED_IN_POST: ["share_id"],
   LINKEDIN_GET_POST_CONTENT: ["post_id"],
@@ -44,18 +30,12 @@ export const LINKEDIN_TOOLS = {
 
 export type LinkedinTool = keyof typeof LINKEDIN_TOOLS;
 
-/** Whose LinkedIn account it is, with the id that Composio gave the account. */
-export interface LinkedinAccount {
-  userId: string;
-  accountId: string;
-}
-
 /** LinkedIn as Composio offers it. Access tracking, audit logging, and idempotency live in `LinkedinService`. */
 @Injectable()
 export class LinkedinClient {
   constructor(@Inject(ComposioService) private readonly composio: ComposioService) {}
 
-  async accountOf(account: LinkedinAccount): Promise<string> {
+  async accountOf(account: Account): Promise<string> {
     const raw = await this.composio.run({
       ...account,
       tool: "LINKEDIN_WHO_AM_I",
@@ -79,7 +59,7 @@ export class LinkedinClient {
   }
 
   call<T extends LinkedinTool>(
-    account: LinkedinAccount,
+    account: Account,
     tool: T,
     input: Record<string, unknown>,
     isWrite = false,

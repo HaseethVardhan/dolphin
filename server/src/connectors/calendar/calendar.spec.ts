@@ -129,7 +129,7 @@ describe("connecting Google Calendar", () => {
 });
 
 describe("Google Calendar tools in the chat", () => {
-  it("offers no calendar tools until connected, then offers all 19 custom tools", async () => {
+  it("offers no calendar tools until connected, then offers all custom tools", async () => {
     await say("What is on my calendar today?");
     assert.doesNotMatch(asked[0], /"list_events"/);
     assert.match(asked[0], /connect Google Calendar under Connections/);
@@ -144,7 +144,6 @@ describe("Google Calendar tools in the chat", () => {
       "get_event",
       "create_event",
       "quick_add_event",
-      "update_event",
       "patch_event",
       "delete_event",
       "list_event_instances",
@@ -162,10 +161,10 @@ describe("Google Calendar tools in the chat", () => {
     }
   });
 
-  it("executes all 12 event management tools directly when the user allows them for good", async () => {
+  it("executes all event management tools directly when the user allows them for good", async () => {
     await connect();
     const reply = await say(
-      "Manage my events",
+      "Manage my events with ravi@example.com",
       call("list_events", {
         timeMin: "2026-12-26T00:00:00Z",
         timeMax: "2026-12-28T00:00:00Z",
@@ -183,7 +182,6 @@ describe("Google Calendar tools in the chat", () => {
         recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=MO"],
       }),
       call("quick_add_event", { text: "Coffee tomorrow at 4pm" }),
-      call("update_event", { eventId: "evt-1", startDatetime: "2026-12-27T12:00:00", summary: "Updated Sync" }),
       call("patch_event", { eventId: "evt-1", summary: "Patched Sync", rsvpResponse: "accepted" }),
       call("delete_event", { eventId: "evt-1" }),
       call("list_event_instances", { eventId: "evt-1" }),
@@ -194,12 +192,10 @@ describe("Google Calendar tools in the chat", () => {
     assert.equal(did("GOOGLECALENDAR_EVENTS_LIST").length, 1);
     assert.equal(did("GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS").length, 1);
     assert.equal(did("GOOGLECALENDAR_FIND_EVENT").length, 1);
-    assert.equal(did("GOOGLECALENDAR_EVENTS_GET").length, 1);
+    assert.equal(did("GOOGLECALENDAR_EVENTS_GET").length, 2); // Also to see who hears of the new name.
     assert.equal(did("GOOGLECALENDAR_CREATE_EVENT").length, 1);
     assert.equal(did("GOOGLECALENDAR_CREATE_EVENT")[0].arguments.create_meeting_room, false);
     assert.equal(did("GOOGLECALENDAR_QUICK_ADD").length, 1);
-    assert.equal(did("GOOGLECALENDAR_UPDATE_EVENT").length, 1);
-    assert.equal(did("GOOGLECALENDAR_UPDATE_EVENT")[0].arguments.create_meeting_room, false);
     assert.equal(did("GOOGLECALENDAR_PATCH_EVENT").length, 1);
     assert.equal(did("GOOGLECALENDAR_PATCH_EVENT")[0].arguments.timezone, undefined);
     assert.equal(did("GOOGLECALENDAR_DELETE_EVENT").length, 1);
@@ -237,6 +233,22 @@ describe("Google Calendar tools in the chat", () => {
     assert.equal(did("GOOGLECALENDAR_CREATE_CALENDAR").length, 1);
     assert.equal(did("GOOGLECALENDAR_PATCH_CALENDAR").length, 1);
     assert.equal(did("GOOGLECALENDAR_CALENDARS_DELETE").length, 1);
+  });
+
+  it("lists each time that something comes, so that deleting one leaves the others", async () => {
+    await connect();
+    const timeMin = "2026-12-26T00:00:00+05:30";
+    await say(
+      "What is on?",
+      call("list_events", { timeMin }),
+      call("find_events", { query: "Standup", timeMin }),
+      call("list_all_calendar_events", { timeMin, timeMax: "2026-12-28T00:00:00+05:30" }),
+      call("list_events", { query: "Dentist" }),
+      call("list_events", { timeMin, singleEvents: false }),
+    );
+    const [today, search, series] = did("GOOGLECALENDAR_EVENTS_LIST").map(({ arguments: input }) => [input.singleEvents, input.orderBy]);
+    assert.deepEqual([today, search, series], [[true, "startTime"], [undefined, undefined], [false, undefined]]);
+    assert.deepEqual([did("GOOGLECALENDAR_FIND_EVENT")[0].arguments.single_events, did("GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS")[0].arguments.single_events], [true, true]);
   });
 
   it("creates an event once when the model repeats the same create call in one request", async () => {

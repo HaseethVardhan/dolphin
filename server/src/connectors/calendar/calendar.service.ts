@@ -1,30 +1,11 @@
-import { randomUUID } from "node:crypto";
-
 import { Inject, Injectable, Logger } from "@nestjs/common";
 
 import type { CalendarAccess } from "../../agent-core/tools/calendar-access.ts";
 import { PrismaService } from "../../prisma.service.ts";
-import { uuidOf } from "../../uuid-of.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
-import { ConnectorError } from "../connector-error.ts";
-import { takeEntry } from "../workspace-runner.ts";
-import { type CalendarAccount, CalendarClient } from "./calendar-client.ts";
-
-export interface CalendarReplyInfo {
-  /** What the user asked for. Duplicate retries of the same create do not make a second event. */
-  requestId: string;
-  timeZone?: string;
-  signal: AbortSignal;
-  /** Called before the model reads or writes calendar data, so nothing from it goes into memory. */
-  onUse: (connectionId: string) => Promise<void>;
-  /** Set when the user has agreed to exactly this, so it is done even when something like it was done before. */
-  approval?: { id: string };
-}
-
-const ALREADY_DONE = {
-  status: "already_done",
-  note: "This was already created for this message of the user, so nothing new was created.",
-};
+import { accountOf, type ReplyInfo } from "../reply-info.ts";
+import { createWorkspaceRunner } from "../workspace-runner.ts";
+import { CalendarClient } from "./calendar-client.ts";
 
 /** What Dolphin may do in the Google Calendar of a user. Whether the user has to agree first is decided before it gets here. */
 @Injectable()
@@ -37,252 +18,58 @@ export class CalendarService {
     @Inject(CalendarClient) private readonly calendar: CalendarClient,
   ) {}
 
-  open(row: ConnectionRow, info: CalendarReplyInfo): CalendarAccess {
-    const account: CalendarAccount = { userId: row.userId, accountId: row.vendorConnectionId };
-    let isMarked = false;
-
-    const use = async <T>(work: () => Promise<T>): Promise<T> => {
-      if (!isMarked) await info.onUse(row.id);
-      isMarked = true;
-      try {
-        return await work();
-      } catch (error) {
-        if (error instanceof ConnectorError && error.reason === "reconnect") await this.connections.markEnded(row);
-        throw error;
-      }
-    };
-
-    const write = <T extends Record<string, unknown>>(
-      action: string,
-      targetIds: string[],
-      work: () => Promise<T>,
-    ) => use(() => this.runWrite(row, info, action, targetIds, work));
-
-    const createOnce = <T extends Record<string, unknown>>(
-      action: string,
-      about: string,
-      work: () => Promise<T>,
-    ) => use(() => this.createOnce(row, info, action, about, work));
+  open(row: ConnectionRow, info: ReplyInfo): CalendarAccess {
+    const account = accountOf(row, info);
+    const { read, write, createOnce } = createWorkspaceRunner({
+      connectorId: "google_calendar",
+      serviceName: "Google Calendar",
+      prisma: this.prisma,
+      connections: this.connections,
+      logger: this.logger,
+      row,
+      info,
+    });
+    const timeZone = info.timeZone;
 
     return {
       account: row.externalAccount,
-      listEvents: (input) =>
-        use(async () =>
-          stripNoise(await this.calendar.listEvents(account, { ...input, timeZone: input.timeZone ?? info.timeZone })),
-        ),
-      listAllCalendarEvents: (input) =>
-        use(async () => stripNoise(await this.calendar.listAllCalendarEvents(account, input))),
-      findEvents: (input) => use(async () => stripNoise(await this.calendar.findEvents(account, input))),
-      getEvent: (input) =>
-        use(async () =>
-          stripNoise(await this.calendar.getEvent(account, { ...input, timeZone: input.timeZone ?? info.timeZone })),
-        ),
+      listEvents: (input) => read(() => this.calendar.listEvents(account, eachTime({ timeZone, ...input }))),
+      listAllCalendarEvents: (input) => read(() => this.calendar.listAllCalendarEvents(account, { singleEvents: true, ...input })),
+      findEvents: (input) => read(() => this.calendar.findEvents(account, eachTime(input))),
+      getEvent: (input) => read(() => this.calendar.getEvent(account, { timeZone, ...input })),
       createEvent: (input) =>
-        createOnce(
-          "create_event",
-          JSON.stringify([
-            input.calendarId ?? "primary",
-            input.summary ?? "",
-            input.startDatetime ?? input.startDate ?? "",
-          ]),
-          async () => {
-            const created = await this.calendar.createEvent(account, {
-              ...input,
-              timezone: input.timezone ?? info.timeZone,
-            });
-            return { status: "created", ...stripNoise(created) };
-          },
+        createOnce("create_event", { calendarId: "primary", ...input }, ["calendarId", "summary", input.startDatetime ? "startDatetime" : "startDate"], () =>
+          this.calendar.createEvent(account, { timezone: timeZone, ...input }),
         ),
       quickAddEvent: (input) =>
-        createOnce(
-          "quick_add_event",
-          JSON.stringify([input.calendarId ?? "primary", input.text]),
-          async () => {
-            const created = await this.calendar.quickAddEvent(account, input);
-            return { status: "created", ...stripNoise(created) };
-          },
-        ),
-      updateEvent: (input) =>
-        write("update_event", [input.eventId], async () => {
-          const updated = await this.calendar.updateEvent(account, {
-            ...input,
-            timezone: input.timezone ?? info.timeZone,
-          });
-          return { status: "updated", ...stripNoise(updated) };
-        }),
+        createOnce("quick_add_event", { calendarId: "primary", ...input }, ["calendarId", "text"], () => this.calendar.quickAddEvent(account, input)),
       patchEvent: (input) =>
-        write("patch_event", [input.eventId], async () => {
-          const needsTimeZone = input.startTime !== undefined || input.endTime !== undefined;
-          const updated = await this.calendar.patchEvent(account, {
-            ...input,
-            timezone: input.timezone ?? (needsTimeZone ? info.timeZone : undefined),
-          });
-          return { status: "updated", ...stripNoise(updated) };
+        write("patch_event", [input.eventId], () => {
+          const isMoved = input.startTime !== undefined || input.endTime !== undefined;
+          return this.calendar.patchEvent(account, { ...(isMoved && { timezone: timeZone }), ...input });
         }),
-      deleteEvent: (input) =>
-        write("delete_event", [input.eventId], async () => {
-          const deleted = await this.calendar.deleteEvent(account, input);
-          return { status: "deleted", ...stripNoise(deleted) };
-        }),
-      listEventInstances: (input) =>
-        use(async () =>
-          stripNoise(
-            await this.calendar.listEventInstances(account, { ...input, timeZone: input.timeZone ?? info.timeZone }),
-          ),
-        ),
-      moveEvent: (input) =>
-        write("move_event", [input.eventId, input.destination], async () => {
-          const moved = await this.calendar.moveEvent(account, input);
-          return { status: "moved", ...stripNoise(moved) };
-        }),
-      removeAttendee: (input) =>
-        write("remove_attendee", [input.eventId], async () => {
-          const updated = await this.calendar.removeAttendee(account, input);
-          return { status: "updated", ...stripNoise(updated) };
-        }),
-      freeBusyQuery: (input) =>
-        use(async () =>
-          stripNoise(
-            await this.calendar.freeBusyQuery(account, { ...input, timeZone: input.timeZone ?? info.timeZone }),
-          ),
-        ),
-      findFreeSlots: (input) =>
-        use(async () =>
-          stripNoise(
-            await this.calendar.findFreeSlots(account, { ...input, timezone: input.timezone ?? info.timeZone }),
-          ),
-        ),
-      listCalendars: (input) => use(async () => stripNoise(await this.calendar.listCalendars(account, input))),
-      getCalendar: (input) => use(async () => stripNoise(await this.calendar.getCalendar(account, input))),
+      deleteEvent: (input) => write("delete_event", [input.eventId], () => this.calendar.deleteEvent(account, input)),
+      listEventInstances: (input) => read(() => this.calendar.listEventInstances(account, { timeZone, ...input })),
+      moveEvent: (input) => write("move_event", [input.eventId, input.destination], () => this.calendar.moveEvent(account, input)),
+      removeAttendee: (input) => write("remove_attendee", [input.eventId], () => this.calendar.removeAttendee(account, input)),
+      freeBusyQuery: (input) => read(() => this.calendar.freeBusyQuery(account, { timeZone, ...input })),
+      findFreeSlots: (input) => read(() => this.calendar.findFreeSlots(account, { timezone: timeZone, ...input })),
+      listCalendars: (input) => read(() => this.calendar.listCalendars(account, input)),
+      getCalendar: (input) => read(() => this.calendar.getCalendar(account, input)),
       createCalendar: (input) =>
-        createOnce("create_calendar", JSON.stringify([input.summary]), async () => {
-          const created = await this.calendar.createCalendar(account, {
-            ...input,
-            timezone: input.timezone ?? info.timeZone,
-          });
-          return { status: "created", ...stripNoise(created) };
-        }),
-      patchCalendar: (input) =>
-        write("update_calendar", [input.calendarId], async () => {
-          const updated = await this.calendar.patchCalendar(account, input);
-          return { status: "updated", ...stripNoise(updated) };
-        }),
-      deleteCalendar: (input) =>
-        write("delete_calendar", [input.calendarId], async () => {
-          const deleted = await this.calendar.deleteCalendar(account, input);
-          return { status: "deleted", ...stripNoise(deleted) };
-        }),
+        createOnce("create_calendar", { ...input }, ["summary"], () => this.calendar.createCalendar(account, { timezone: timeZone, ...input })),
+      patchCalendar: (input) => write("update_calendar", [input.calendarId], () => this.calendar.patchCalendar(account, input)),
+      deleteCalendar: (input) => write("delete_calendar", [input.calendarId], () => this.calendar.deleteCalendar(account, input)),
     };
   }
-
-  private async runWrite<T>(
-    row: ConnectionRow,
-    { signal }: CalendarReplyInfo,
-    action: string,
-    targetIds: string[],
-    work: () => Promise<T>,
-  ): Promise<T> {
-    signal.throwIfAborted();
-    try {
-      const result = await work();
-      await this.prisma.db.orm.public.AuditLogEntry.create({
-        id: randomUUID(),
-        userId: row.userId,
-        connectionId: row.id,
-        connectorId: "google_calendar",
-        action,
-        targetIds,
-        result: "completed",
-      }).catch(() => this.logger.warn(`Calendar ${action} succeeded, but audit log could not be written`));
-      return result;
-    } catch (error) {
-      const isUncertain = !(error instanceof ConnectorError) || error.reason === "uncertain";
-      await this.prisma.db.orm.public.AuditLogEntry.create({
-        id: randomUUID(),
-        userId: row.userId,
-        connectionId: row.id,
-        connectorId: "google_calendar",
-        action,
-        targetIds,
-        result: isUncertain ? "uncertain" : "failed",
-      }).catch(() => {});
-      if (isUncertain) throw uncertain(error);
-      throw error;
-    }
-  }
-
-  /**
-   * A reply that is written again, or taken over by another server, runs its last tools again.
-   * Keying creates by requestId + action + summary/start keeps retries from duplicating the same event or calendar.
-   */
-  private async createOnce<T>(
-    { id: connectionId, userId }: ConnectionRow,
-    { requestId, signal, approval }: CalendarReplyInfo,
-    action: string,
-    about: string,
-    work: () => Promise<T>,
-  ): Promise<T | typeof ALREADY_DONE> {
-    signal.throwIfAborted();
-    const { AuditLogEntry } = this.prisma.db.orm.public;
-    const entry = { userId, connectionId, connectorId: "google_calendar", action, targetIds: [], result: "started" };
-    let id = uuidOf(JSON.stringify(["google_calendar", requestId, action, about]));
-    let isOurs = await takeEntry(this.prisma, id, entry);
-    if (!isOurs && approval) {
-      id = uuidOf(JSON.stringify(["google_calendar", approval.id]));
-      isOurs = await takeEntry(this.prisma, id, entry);
-    }
-    if (!isOurs) {
-      const before = await AuditLogEntry.first({ id });
-      if (before?.result === "completed") return ALREADY_DONE;
-      throw uncertain();
-    }
-    try {
-      const result = await work();
-      const targetId = targetIdOf(result);
-      await AuditLogEntry.where({ id })
-        .updateAndCount({ result: "completed", targetIds: targetId ? [targetId] : [] })
-        .catch(() => this.logger.warn(`Calendar ${action} succeeded, but the log could not be updated`));
-      return result;
-    } catch (error) {
-      const isUncertain = !(error instanceof ConnectorError) || error.reason === "uncertain";
-      await AuditLogEntry.where({ id }).updateAndCount({ result: isUncertain ? "uncertain" : "failed" });
-      if (isUncertain) throw uncertain(error);
-      throw error;
-    }
-  }
 }
 
-const NOISE_KEYS = new Set(["etag", "kind", "display_url", "composio_execution_message"]);
-
-/** Strips redundant Google/Composio metadata recursively so tool output stays compact for the model. */
-function stripNoise<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(stripNoise) as T;
-  if (typeof value !== "object" || value === null) return value;
-  const cleaned: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (NOISE_KEYS.has(key) || entry === undefined || entry === null) continue;
-    cleaned[key] = stripNoise(entry);
-  }
-  return cleaned as T;
-}
-
-function targetIdOf(result: unknown): string | null {
-  if (typeof result !== "object" || result === null) return null;
-  const record = result as Record<string, unknown>;
-  if (typeof record.id === "string") return record.id;
-  for (const key of ["response_data", "event"]) {
-    const nested = record[key];
-    if (typeof nested === "object" && nested !== null && typeof (nested as Record<string, unknown>).id === "string") {
-      return (nested as Record<string, unknown>).id as string;
-    }
-  }
-  return null;
-}
-
-function uncertain(cause?: unknown): ConnectorError {
-  return new ConnectorError(
-    "uncertain",
-    "It is not known whether this calendar change went through. Do not repeat it automatically. Tell the user to check Google Calendar.",
-    { cause },
-  );
+/**
+ * Each time that something comes, as people mean it. Without this Google gives a whole series once, with the date of its
+ * first time, and deleting that deletes all of it.
+ */
+function eachTime<T extends { timeMin?: string; singleEvents?: boolean; orderBy?: "startTime" | "updated" }>(input: T): T {
+  if (input.timeMin === undefined) return input;
+  const singleEvents = input.singleEvents ?? true;
+  return { ...input, singleEvents, ...(singleEvents && !input.orderBy && { orderBy: "startTime" }) };
 }

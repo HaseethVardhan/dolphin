@@ -133,7 +133,7 @@ describe("connecting GitHub", () => {
     const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
     const { status, body } = await ask("POST", "/connectors/complete", { attempt });
     assert.equal(status, 403);
-    assert.match(body.message, /callback verification/);
+    assert.match(body.message, /GitHub cannot be connected yet/);
   });
 
   it("disconnects cleanly", async () => {
@@ -144,9 +144,7 @@ describe("connecting GitHub", () => {
 });
 
 describe("GitHub tools in chat", () => {
-  it("gates all 30 GitHub custom tools until connected", async () => {
-    assert.equal(GITHUB_TOOLS.length, 30);
-
+  it("gates all GitHub custom tools until connected", async () => {
     await say("List my GitHub repos");
     assert.doesNotMatch(asked[0], /"github_list_repositories"/);
     assert.match(asked[0], /connect GitHub under Connections/);
@@ -260,6 +258,29 @@ describe("GitHub tools in chat", () => {
 
     const audits = await chat.db.orm.public.AuditLogEntry.where({ userId, connectorId: "github" }).all();
     assert.ok(audits.length >= 10);
+  });
+
+  it("commits only to a branch that is there, or makes it when the user wants a new one", async () => {
+    await connect();
+    const branches = new Set(["main", "dev"]);
+    composio.answer = ({ tool, arguments: input }, response: ServerResponse) => {
+      if (tool !== "GITHUB_LIST_COMMITS") return false;
+      const isThere = input.sha === undefined || branches.has(String(input.sha));
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ data: isThere ? { commits: [{ sha: "head-of-main" }] } : {}, successful: isThere, error: isThere ? null : "Not Found", log_id: "l" }));
+      return true;
+    };
+    const commit = (input: object) => call("github_create_or_update_file", { owner: "octoasha", repo: "dolphin", path: "a.md", message: "m", content: "hello", ...input });
+    await say("Commit it", commit({ branch: "fix-typo" }));
+    assert.match(asked.at(-1) ?? "", /There is no branch/);
+    assert.equal(did("GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS").length, 0);
+
+    await say("Commit it", commit({ branch: "dev" }), commit({ branch: "fix-typo", isNewBranch: true }));
+    assert.deepEqual(did("GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS").map(({ arguments: input }) => [input.branch, input.content, input.isNewBranch]), [
+      ["dev", Buffer.from("hello").toString("base64"), undefined],
+      ["fix-typo", Buffer.from("hello").toString("base64"), undefined],
+    ]);
+    assert.deepEqual(did("GITHUB_CREATE_A_REFERENCE").map(({ arguments: input }) => [input.ref, input.sha]), [["refs/heads/fix-typo", "head-of-main"]]);
   });
 
   it("marks GitHub for reconnect when Composio reports the account ended", async () => {

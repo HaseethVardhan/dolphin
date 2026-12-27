@@ -12,7 +12,6 @@ export type DriveAccess = {
   createFile: (input: Record<string, unknown>) => Promise<unknown>;
   createFileFromText: (input: Record<string, unknown>) => Promise<unknown>;
   createFolder: (input: Record<string, unknown>) => Promise<unknown>;
-  uploadFile: (input: Record<string, unknown>) => Promise<unknown>;
   copyFileAdvanced: (input: Record<string, unknown>) => Promise<unknown>;
   createShortcut: (input: Record<string, unknown>) => Promise<unknown>;
   moveFile: (input: Record<string, unknown>) => Promise<unknown>;
