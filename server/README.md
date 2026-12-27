@@ -90,8 +90,8 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 
 | Request | What it does |
 | --- | --- |
-| `GET /notifications` | What the user has turned off, and the key for browsers |
-| `PATCH /notifications` | Turns a kind on or off for all devices, `{ kind, isOn }` |
+| `GET /notifications` | What the user has turned off, whether words are hidden, and the key for browsers |
+| `PATCH /notifications` | Turns a kind on or off for all devices, `{ kind, isOn }`, or hides what they are about, `{ hidesWords }` |
 | `PUT /notifications/devices` | Adds a phone or browser. The app does it each time it is opened |
 | `DELETE /notifications/devices` | Takes one away, `{ token }` |
 | `POST /notifications/here` | Whether somebody looks at one open app or tab, `{ id, isHere, idleMs }`, every 30 seconds |
@@ -102,6 +102,7 @@ Lines like `search failed on try 1: status 402, NO_MORE_CREDITS` mean the [credi
 - Phones and browsers that are gone are forgotten, by the answer of Expo or the browser's service, or by the receipt that Expo has after 15 minutes. **Wrong credentials for Apple or Google only show in those receipts**, as an error in the log.
 - The server sends to browsers only at the services of Google, Mozilla, Apple and Microsoft (`device.ts`). Otherwise anyone could have it send requests to a machine inside its own network.
 - What goes to phones passes through Expo, and Apple or Google. So it has the words of a reminder and the title of longer work, but nothing of what was said in the chat, in a mail or in a document. Browsers get theirs encrypted.
+- **Who hides the words** gets "Open Dolphin to see it" in place of what it is about, on every device. Reminders are often about health and money, and anyone can see a lock screen.
 - A new kind needs an entry in `notification.ts`, a channel with the same id in the app (`lib/notifications/device.ts`), and a row in the settings if it can be turned off.
 
 ## Gmail
