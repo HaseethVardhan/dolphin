@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Uses the web app the way a user does, with the real model, and fails when it does not do what it should.
-//   drive.mjs <work|several|stop|change|away|call|files|mail>
+//   drive.mjs <work|several|stop|change|away|call|files|mail|welcome>
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -60,7 +60,14 @@ if (name === 'call') {
   });
 }
 const session = await (await fetch(`http://127.0.0.1:${Number(PORT) + 1}`)).text();
-await context.addInitScript((value) => localStorage.setItem('sb-127-auth-token', value), session);
+await context.addInitScript(([value, hasMet]) => {
+  localStorage.setItem('sb-127-auth-token', value);
+  // Everyone here is a new user, and only one flow is about meeting Dolphin.
+  const welcomed = { userId: JSON.parse(value).user.id, name: '' };
+  // This runs with each page, and what the flow has chosen since then has to stay.
+  const isNew = localStorage.getItem('dolphin-preferences') === null;
+  if (hasMet && isNew) localStorage.setItem('dolphin-preferences', JSON.stringify({ welcomed }));
+}, [session, name !== 'welcome']);
 const page = await context.newPage();
 page.on('pageerror', (error) => must(false, `the page broke: ${error.message}`));
 await page.goto(`http://127.0.0.1:${WEB_PORT}/chat`);
@@ -128,6 +135,40 @@ async function dragFiles(paths, { x = 200, y = 200, isDropped = true } = {}) {
 }
 
 const FLOWS = {
+  async welcome() {
+    const shows = (title) => until(() => page.getByRole('heading', { name: title }).isVisible(), 10);
+    const press = (title) => page.getByRole('button', { name: title, exact: true }).click();
+    must(await shows('Meet Dolphin'), 'a new user meets Dolphin first');
+    await shot('hello');
+    await press('Get started');
+    must(await shows('What’s your name?'), 'it asks for a name');
+    must(await page.getByRole('button', { name: 'Continue' }).isDisabled(), 'and does not go on without one, unless it is skipped');
+    await page.keyboard.type('Asha');
+    await shot('name');
+    await page.keyboard.press('Enter');
+    must(await shows('Pick a voice'), 'then for a voice');
+    await page.getByRole('radio', { name: /Rahul/ }).click();
+    await page.waitForTimeout(700);
+    await shot('voice');
+    await press('Continue');
+    must(await shows(/^Good \w+, Asha\.$/), 'and greets them by name in the chat');
+    must(await until(() => page.getByRole('button', { name: /Connect Gmail/ }).isVisible(), 5), 'which offers to connect Gmail');
+    await page.waitForTimeout(700);
+    await shot('chat');
+    await page.reload();
+    must(await shows(/^Good \w+, Asha\.$/), 'it does not come twice');
+    await send('What is my name? One word.');
+    await answers(0, 'Dolphin knows the name', [/Asha/]);
+
+    await page.goto(`http://127.0.0.1:${WEB_PORT}/settings`);
+    must(await until(async () => (await page.getByRole('radio', { name: /Rahul/ }).getAttribute('aria-checked')) === 'true', 10), 'the voice is kept');
+    await press('Delete');
+    await press('Delete all');
+    must(await until(async () => page.url().endsWith('/login'), 15), 'they can delete everything, and are signed out');
+    const { access_token: token } = JSON.parse(session);
+    const left = await (await fetch(`http://127.0.0.1:${PORT}/chat/messages`, { headers: { authorization: `Bearer ${token}` } })).json();
+    must(left.messages.length === 0, 'and nothing of the chat is left');
+  },
   async work() {
     await send('Research software internships in Bangalore for summer 2027');
     must(await showsWork(true), 'one line says what Dolphin is doing');
@@ -296,7 +337,8 @@ const FLOWS = {
     await send('Do I have any new mail?');
     await tells(0, 'without Gmail it says where to connect it', /connect/i);
     await page.goto(`http://127.0.0.1:${WEB_PORT}/connections`);
-    const connect = page.getByRole('button', { name: 'Connect', exact: true });
+    // Gmail is the first of the apps.
+    const connect = page.getByRole('button', { name: 'Connect', exact: true }).first();
     must(await until(() => connect.isVisible(), 20), 'Gmail can be connected');
     await page.waitForTimeout(700);
     await shot('before');
@@ -336,7 +378,7 @@ const FLOWS = {
     await page.waitForTimeout(400);
     await shot('sure');
     await page.getByRole('button', { name: 'Disconnect' }).click();
-    must(await until(() => connect.isVisible(), 15), 'and it can be disconnected');
+    must(await until(async () => (await page.getByRole('button', { name: 'Manage' }).count()) === 0, 15), 'and it can be disconnected');
     await shot('disconnected');
   },
   async call() {

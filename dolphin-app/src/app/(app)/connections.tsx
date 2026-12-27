@@ -2,7 +2,7 @@ import * as Linking from 'expo-linking';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
 import * as WebBrowser from 'expo-web-browser';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { ConnectorRow, type ShownConnector } from '@/components/connections/connector-row';
@@ -18,7 +18,7 @@ import {
   setNewMailAlerts,
   startConnector,
 } from '@/lib/connectors/api';
-import type { Message } from '@/lib/message';
+import { type Message, messageOf } from '@/lib/message';
 import { useAuth } from '@/providers/auth-provider';
 
 /** What is shown until the server has said how it is. */
@@ -73,19 +73,28 @@ export default function ConnectionsScreen() {
   );
   const [error, setError] = useState<{ message: Message; canReload: boolean } | null>(null);
 
+  // What was asked for before the last change is out of date when it comes.
+  const latestRef = useRef(0);
+
   const load = useCallback(async () => {
     if (!userId) return;
+    const turn = ++latestRef.current;
     try {
-      setConnectors(await listConnectors(userId));
+      const next = await listConnectors(userId);
+      if (turn !== latestRef.current) return;
+      setConnectors(next);
       setError((current) => (current?.canReload ? null : current));
     } catch (cause) {
+      if (turn !== latestRef.current) return;
       setError({ message: messageOf('Could not load your connections', cause), canReload: true });
     }
   }, [userId]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!isReturning) void load();
+      if (isReturning) return;
+      void load();
+      return () => setError(null);
     }, [isReturning, load]),
   );
 
@@ -116,6 +125,7 @@ export default function ConnectionsScreen() {
   }, []);
 
   function replace(next: ShownConnector) {
+    latestRef.current++;
     setConnectors((all) => all.map((one) => (one.id === next.id ? next : one)));
   }
 
@@ -219,8 +229,4 @@ function paramsIn(url: string): ReturnParams {
 
 function notConnected(cause: unknown, name?: string) {
   return { message: messageOf(name ? `${name} is not connected` : 'Could not connect', cause), canReload: false };
-}
-
-function messageOf(title: string, cause: unknown): Message {
-  return { title, advice: cause instanceof Error ? cause.message : undefined };
 }

@@ -26,7 +26,8 @@ export function CopyButton({ getText, label }: CopyButtonProps) {
       label={isCopied ? 'Copied' : label}
       size="sm"
       onPress={async () => {
-        setIsCopied(await Clipboard.setStringAsync(getText()));
+        // Browsers refuse it on a page that is not safe.
+        setIsCopied(await Clipboard.setStringAsync(getText()).catch(() => false));
       }}
     />
   );

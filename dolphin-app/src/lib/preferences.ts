@@ -19,6 +19,8 @@ export interface Preferences {
   hasAgreedToCalls: boolean;
   voice: VoiceId;
   callPace: Pace;
+  /** Who has met Dolphin on this device, and what it calls them. */
+  welcomed: { userId: string; name: string } | null;
 }
 
 const DEFAULTS: Preferences = {
@@ -28,6 +30,7 @@ const DEFAULTS: Preferences = {
   hasAgreedToCalls: false,
   voice: 'ishita',
   callPace: 'natural',
+  welcomed: null,
 };
 const listeners = new Set<() => void>();
 let preferences = read();

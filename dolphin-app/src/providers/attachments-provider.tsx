@@ -60,10 +60,17 @@ export function useDraftState(): DraftState {
   return useSyncExternalStore(subscribe, getState, getState);
 }
 
-/** Where a picture of the chat can be shown from. Undefined while it loads, and null when it cannot be had. */
-export function usePicture(id: string): PictureSource | null | undefined {
+interface Picture {
+  /** Where it can be shown from. Undefined while it loads, and null when it could not be had. */
+  source: PictureSource | null | undefined;
+  fail: () => void;
+  retry: () => void;
+}
+
+export function usePicture(id: string): Picture {
   const { pictures } = useAttachments();
   const [source, setSource] = useState<PictureSource | null | undefined>(() => pictures.known(id));
+  const [tries, setTries] = useState(1);
 
   useEffect(() => {
     let isGone = false;
@@ -74,7 +81,17 @@ export function usePicture(id: string): PictureSource | null | undefined {
     return () => {
       isGone = true;
     };
-  }, [id, pictures]);
+  }, [id, pictures, tries]);
 
-  return source;
+  return {
+    source,
+    fail: () => {
+      pictures.drop(id);
+      setSource(null);
+    },
+    retry: () => {
+      setSource(undefined);
+      setTries(tries + 1);
+    },
+  };
 }

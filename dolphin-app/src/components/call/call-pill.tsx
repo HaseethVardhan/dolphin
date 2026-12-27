@@ -16,6 +16,10 @@ import { useCall } from '@/providers/call-provider';
 
 const KEEP_AWAKE = 'call';
 const CARD_WIDTH = 316;
+const ASKING = {
+  title: 'Talk with Dolphin',
+  text: 'Your voice goes to Dolphin and to Sarvam AI, which turns it into words. Dolphin remembers what you talked about, but keeps no recording.',
+};
 
 /** What the label under Dolphin becomes, or null while there is nothing about a call. */
 export function callPillId({ state, isAsking, isTuning }: ReturnType<typeof useCall>): string | null {
@@ -31,7 +35,9 @@ export function CallPill() {
   const { state, isAsking, isTuning, session, agree, dismiss } = useCall();
   const { width } = useWindowDimensions();
   const isOn = state !== null && state.phase !== 'ended';
-  const news = state?.problem?.title ?? (state?.phase === 'reconnecting' ? 'Reconnecting' : null);
+  const news = isAsking
+    ? ASKING.title
+    : (state?.problem?.title ?? (state?.phase === 'reconnecting' ? 'Reconnecting' : null));
 
   useEffect(() => {
     if (!isOn) return;
@@ -44,9 +50,7 @@ export function CallPill() {
 
   if (isAsking) {
     return (
-      <Card
-        title="Talk with Dolphin"
-        text="Your voice goes to Dolphin and to Sarvam AI, which turns it into words. Dolphin remembers what you talked about, but keeps no recording.">
+      <Card {...ASKING}>
         <Button title="Not now" variant="ghost" onPress={dismiss} />
         <Button title="Start call" variant="primary" onPress={agree} />
       </Card>
@@ -116,7 +120,6 @@ function Live({ state: { phase, isMuted, startedAt } }: { state: CallState }) {
         label={isMuted ? 'Unmute' : 'Mute'}
         surface={isMuted ? 'bg-primary web:hover:bg-primary-hover' : 'bg-muted web:hover:bg-accent'}
         tone={isMuted ? 'text-primary-foreground' : 'text-foreground'}
-        isOn={isMuted}
         onPress={() => session.setMuted(!isMuted)}
       />
       <Control
@@ -163,9 +166,10 @@ function Card({ title, text, children }: { title: string; text?: string; childre
   const { width } = useWindowDimensions();
 
   return (
+    // Browsers read it out when it appears. The announcement above is only for phones.
     <View
       accessibilityLabel={title}
-      role="group"
+      role="alert"
       className="gap-1 p-4 pb-3"
       style={{ width: Math.min(CARD_WIDTH, width - 24) }}>
       <Text variant="title">{title}</Text>

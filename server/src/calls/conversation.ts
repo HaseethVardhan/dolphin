@@ -211,7 +211,6 @@ export class Conversation {
     switch (heard.type) {
       case "started":
         this.hearing = "";
-        this.stop("quiet", "news");
         this.waitForWords(this.timing.earsMs);
         this.hold();
         break;
@@ -238,6 +237,7 @@ export class Conversation {
   /** While the user talks nobody else does, so that must not go on for good when the ears say no more. */
   private waitForWords(ms: number): void {
     this.isUserTalking = true;
+    this.stop("quiet", "news");
     this.after("endOfTurn", ms, () => this.stopHearing());
   }
 

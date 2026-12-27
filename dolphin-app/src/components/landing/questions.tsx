@@ -4,7 +4,7 @@ const QUESTIONS = [
   {
     question: 'What can I hand over today?',
     answer:
-      'Anything that takes looking up, thinking through or writing: research, comparisons, plans, letters, translations, explanations and code. It also reads the photos and files you send it. It cannot send email, use your calendar or set reminders yet. Ask for one of those, and it tells you so.',
+      'Anything that takes looking up, thinking through or writing: research, comparisons, plans, letters, translations, explanations and code. It also reads the photos and files you send it, remembers what you tell it, reminds you, and works in your Gmail, Calendar, Drive, Docs and Sheets once you connect them.',
   },
   {
     question: 'What happens to the task I type here?',
@@ -19,7 +19,7 @@ const QUESTIONS = [
   {
     question: 'Are my chats saved?',
     answer:
-      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. There is no way to delete it in the app yet. To answer you, recent messages are sent to the AI model that writes the reply. When it searches the web, the search words go to a search service.',
+      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. You can delete all of it in Settings. To answer you, recent messages are sent to the AI model that writes the reply. When it searches the web, the search words go to a search service.',
   },
   {
     question: 'Can it be wrong?',

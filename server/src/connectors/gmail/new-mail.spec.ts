@@ -2,7 +2,7 @@ import "reflect-metadata";
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, before, describe, it } from "node:test";
+import { after, before, describe, it, mock } from "node:test";
 
 import { startChatApp } from "../../testing/chat-app.ts";
 import { startComposio } from "../../testing/composio-server.ts";
@@ -53,6 +53,32 @@ describe("new mail alerts", () => {
     assert.equal(composio.requests.length, 2, "and only one looks at a time, only for who wants it");
     assert.match(String(composio.requests[1].arguments.query), new RegExp(`after:${Math.floor(start.getTime() / 1000)}$`));
     assert.equal(await checkedAt(), at(40).getTime());
+
+    // The user turns them off while Gmail is being asked.
+    composio.mails.push({ messageId: "m1", threadId: "t1", sender: "", to: "", subject: "", messageText: "", messageTimestamp: "", labelIds: [] });
+    composio.answer = (_request, response) => {
+      void ConnectorConnection.where({ id }).updateAndCount({ newMailAlerts: false }).then(() => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data: { messages: composio.mails }, successful: true, error: null, log_id: "l" }));
+      });
+      return true;
+    };
+    const ask = globalThis.fetch;
+    const pushed: string[] = [];
+    const push = mock.method(globalThis, "fetch", (...args: Parameters<typeof fetch>) => {
+      if (!String(args[0]).startsWith("https://exp.host/")) return ask(...args);
+      pushed.push(String(args[1]?.body));
+      return Promise.resolve(new Response("{}"));
+    });
+    await service.look(at(80));
+    assert.equal(composio.requests.length, 3);
+    assert.deepEqual(pushed, []);
+
+    composio.answer = undefined;
+    await ConnectorConnection.where({ id }).updateAndCount({ newMailAlerts: true });
+    await service.look(at(120));
+    assert.equal(pushed.length, 1);
+    push.mock.restore();
     await app.close();
   });
 });

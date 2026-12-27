@@ -17,7 +17,7 @@ const cells = (xml: string) =>
     "xl/workbook.xml": `<workbook><sheets><sheet name="Kharcha &amp; co" sheetId="1" r:id="rId1"/></sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
     "xl/sharedStrings.xml": `<sst><si><t>Chai</t></si><si><r><t>Pani</t></r><r><t xml:space="preserve"> puri</t></r></si></sst>`,
-    "xl/styles.xml": `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="&quot;day&quot; 0.00"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`,
+    "xl/styles.xml": `<styleSheet><numFmts><numFmt numFmtId="164" formatCode="&quot;day&quot; 0.00"/><numFmt numFmtId="165" formatCode="dd/mm/yyyy"/></numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/><xf numFmtId="20"/><xf numFmtId="46"/></cellXfs></styleSheet>`,
     "xl/worksheets/sheet1.xml": `<worksheet><sheetData>${xml}</sheetData></worksheet>`,
   });
 
@@ -53,11 +53,18 @@ describe("readFile", () => {
   it("reads spreadsheets, with dates as dates and empty cells in their place", async () => {
     const bytes = cells(
       `<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row><row r="2"/>` +
-        `<row r="3"><c r="A3" s="1"><v>46361</v></c><c r="B3" s="3" t="n"><v>46362.75</v></c><c r="C3" s="2"><v>46361</v></c><c r="D3" t="b"><v>1</v></c><c r="E3" t="inlineStr"><is><t>ok</t></is></c></row>`,
+        `<row r="3"><c r="A3" s="1"><v>46361</v></c><c r="B3" s="3" t="n"><v>46362.75</v></c><c r="C3" s="2"><v>46361</v></c><c r="D3" t="b"><v>1</v></c><c r="E3" t="inlineStr"><is><t>ok</t></is></c><c r="F3" s="4"><v>0.39583333333333331</v></c></row>`,
     );
     assert.deepEqual(await read(bytes), {
-      text: "[Sheet: Kharcha & co]\nChai |  | Pani puri\n2026-12-05 | 2026-12-06 18:00 | 46361 | TRUE | ok",
+      text: "[Sheet: Kharcha & co]\nChai |  | Pani puri\n2026-12-05 | 2026-12-06 18:00 | 46361 | TRUE | ok | 09:30",
     });
+  });
+
+  it("shows times as times, however many days they are", async () => {
+    const bytes = cells(
+      `<row r="1"><c r="A1" s="4"><v>0</v></c><c r="B1" s="4"><v>0.375</v></c><c r="C1" s="4"><v>1</v></c><c r="D1" s="5"><v>1.0625</v></c><c r="E1" s="5"><v>0</v></c></row>`,
+    );
+    assert.deepEqual(await read(bytes), { text: "[Sheet: Kharcha & co]\n00:00 | 09:00 | 00:00 | 25:30 | 00:00" });
   });
 
   it("reads slides in their order", async () => {
@@ -87,7 +94,30 @@ describe("readFile", () => {
     const startedAt = Date.now();
     await read(cells(`<row><c><v`.repeat(200_000)));
     await read(zip({ "word/document.xml": "<w:t ".repeat(400_000) }));
+    await read(zip({ "word/document.xml": `<${"a".repeat(400_000)}` }));
+    await read(zip({ "word/document.xml": `<w ${"a".repeat(400_000)}>` }));
+    await read(Buffer.from(`a${" ".repeat(400_000)}b`));
     assert.ok(Date.now() - startedAt < 5_000);
+  });
+
+  it("does not fill the memory with a small spreadsheet whose cells all show the same long text", async () => {
+    const long = zip({
+      "xl/workbook.xml": `<workbook><sheets>${`<sheet name="A" r:id="rId1"/>`.repeat(50)}</sheets></workbook>`,
+      "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+      "xl/sharedStrings.xml": `<sst><si><t>${"a".repeat(5_000_000)}</t></si></sst>`,
+      "xl/worksheets/sheet1.xml": `<row>${`<c t="s"><v>0</v></c>`.repeat(100)}</row>`.repeat(100),
+    });
+    const contents = await read(long);
+    assert.ok("text" in contents && contents.text.length < 151_000);
+    assert.match(contents.text, /The file goes on/);
+  });
+
+  it("leaves out what the database cannot keep", async () => {
+    assert.deepEqual(await read(Buffer.from("\ufeffa\0b", "utf16le")), { text: "ab" });
+    assert.deepEqual(await read(zip({ "word/document.xml": "<w:t>a&#0;b</w:t>" })), { text: "ab" });
+    const cut = await read(Buffer.from(`a${"😀".repeat(100_000)}`));
+    assert.ok("text" in cut);
+    assert.doesNotMatch(cut.text, /\p{Surrogate}/u);
   });
 });
 

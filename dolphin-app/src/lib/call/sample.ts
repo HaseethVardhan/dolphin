@@ -40,3 +40,8 @@ export async function playSample(source: number): Promise<void> {
   };
   player.play();
 }
+
+/** For a call, which would hear it. */
+export function stopSample(): void {
+  stop();
+}

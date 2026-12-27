@@ -215,6 +215,8 @@ app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saara
 - **The user chooses the voice** (`voices.ts`, Ishita at first) and its pace, and can change both during the call. The model knows if it speaks as a man or a woman, because Hindi verbs show it.
 - **Dolphin talks as a friend would.** `CALLER` in `instructions.ts` says how. Two things the model does anyway are caught in code: sentences of a helpdesk ("What else can I do for you?") are not spoken, and a reply that only promises to do something, or says it is done when it is not, is asked once to do it (`promise.ts`).
 - **A call has the same memory as the chat.** It is read again before each answer, so what is saved, moved or forgotten in the call counts at once. A reminder that comes during the call is said aloud as well as written into the chat. Once the summary is there, `onReplyFinished` has the jobs learn from what was said, as after a reply.
+- **The app hears that a call is over within 3 seconds**, so that its microphone goes off. When the chat cannot take the call yet, because a reply is being written, `ended` says `isSaved: false`, and the line stays open until it is there. The app then looks at the chat.
+- **When the user deletes everything, their call ends first** (`beforeDeletion` in `memory.service.ts`), and nothing of it is saved after that. Anything else that writes about a user in the background has to check in the same transaction that its messages are still there, as summaries and episodes do.
 - Longer work goes on after the call. When it is done during the call, Dolphin says so as soon as nobody speaks.
 
 | What could go wrong | What happens |

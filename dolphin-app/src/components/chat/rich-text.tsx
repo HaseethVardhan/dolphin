@@ -1,7 +1,7 @@
 import { type ExternalPathString, Link } from 'expo-router';
 import type { MarkedToken, Token, Tokens } from 'marked';
 import { memo, useMemo, useState } from 'react';
-import { Text as NativeText, View } from 'react-native';
+import { Text as NativeText, View, type ViewStyle } from 'react-native';
 import { withUniwind } from 'uniwind';
 
 import { CodeBlock } from '@/components/chat/code-block';
@@ -10,11 +10,12 @@ import { FreshWord } from '@/components/chat/fresh-word';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
-import { isLineBreak } from '@/lib/markdown/plain-text';
+import { isLineBreak, isRightToLeft } from '@/lib/markdown/plain-text';
 import { MarkdownReader } from '@/lib/markdown/reader';
 
 const StyledLink = withUniwind(Link);
-const WEB_LINK = /^https?:\/\//i;
+/** Any other address, such as `javascript:`, is shown as words. */
+const SAFE_LINK = /^(?:https?:\/\/|mailto:|tel:)/i;
 /** Words before these have faded in, and go back to being one piece of text. */
 const FRESH_WORDS = 14;
 
@@ -91,7 +92,7 @@ const Block = memo(
         return <CodeBlock code={token.text} info={token.lang} />;
       case 'blockquote':
         return (
-          <View className="flex-row gap-3">
+          <View className="flex-row gap-3" style={directionOf(token.raw)}>
             <View className="w-[3px] rounded-full bg-border-strong" />
             <View className="shrink">
               <Blocks tokens={token.tokens} isFresh={isFresh} depth={0} />
@@ -121,6 +122,11 @@ const Block = memo(
     previous.isFirst === next.isFirst,
 );
 
+/** The mark of a line stands where its words begin. */
+function directionOf(text: string): ViewStyle | undefined {
+  return isRightToLeft(text) ? { direction: 'rtl' } : undefined;
+}
+
 function List({
   list,
   isFresh,
@@ -132,17 +138,19 @@ function List({
   return (
     <View className="gap-1">
       {list.items.map((item, index) => (
-        <View key={index} className="flex-row">
+        <View key={index} className="flex-row" style={directionOf(item.text)}>
           {item.task ? (
             <Checkbox isChecked={item.checked ?? false} />
           ) : list.ordered ? (
-            <Text tone="soft" className="pr-1.5 tabular-nums" style={{ minWidth: 13 + digits * 9 }}>
-              {start + index}.
-            </Text>
+            <View className="pe-1.5" style={{ minWidth: 13 + digits * 9 }}>
+              <Text tone="soft" className="tabular-nums">
+                {start + index}.
+              </Text>
+            </View>
           ) : (
             <View
               className={cn(
-                'ml-1 mr-3 mt-[9px] size-[5px] rounded-full',
+                'ms-1 me-3 mt-[9px] size-[5px] rounded-full',
                 depth === 0 ? 'bg-control' : 'border border-control',
               )}
             />
@@ -168,7 +176,7 @@ function Checkbox({ isChecked }: { isChecked: boolean }) {
       accessibilityLabel={isChecked ? 'Done' : 'Not done'}
       accessibilityRole="image"
       className={cn(
-        'mr-2.5 mt-[3px] size-4 items-center justify-center rounded-[5px] border',
+        'me-2.5 mt-[3px] size-4 items-center justify-center rounded-[5px] border',
         isChecked ? 'border-primary bg-primary' : 'border-control',
       )}>
       {isChecked ? <Icon name="check" size={11} className="text-primary-foreground" /> : null}
@@ -214,7 +222,7 @@ function InlineToken({ token, isFresh }: { token: MarkedToken; isFresh: boolean 
         </NativeText>
       );
     case 'link':
-      return WEB_LINK.test(token.href) ? (
+      return SAFE_LINK.test(token.href) ? (
         <StyledLink
           href={token.href as ExternalPathString}
           target="_blank"

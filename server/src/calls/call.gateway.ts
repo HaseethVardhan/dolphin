@@ -7,6 +7,7 @@ import {
   Injectable,
   Logger,
   type OnApplicationBootstrap,
+  UnauthorizedException,
 } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
@@ -86,21 +87,33 @@ export class CallGateway implements OnApplicationBootstrap, BeforeApplicationShu
   private async putThrough(socket: WebSocket, data: RawData, isBinary: boolean): Promise<void> {
     const start = startSchema.safeParse(isBinary ? null : parse(data));
     if (!start.success) return socket.close(SIGNED_OUT, "No sign-in");
-    const user = await this.guard.verify(start.data.token).catch(() => null);
-    if (!user) return socket.close(SIGNED_OUT, "Not signed in");
 
     const caller = callerAt(socket, start.data.hasCaptions);
-    // Sound can come while the call is being opened, and what matters is said after that.
+    let userId: string | null = null;
+    let hasHungUp = false;
+    // Sound can come while the call is being opened, and all but the end of it is said after that.
     socket.on("message", (more, isSound) => {
-      if (isSound) return this.calls.hear(user.id, caller, toBuffer(more));
-      const message = messageSchema.safeParse(parse(more)).data;
-      if (message?.type === "mute") this.calls.setMuted(user.id, caller, message.isMuted);
-      if (message?.type === "voice") this.calls.setVoice(user.id, caller, voiceOf(message));
-      if (message?.type === "cutIn") this.calls.cutIn(user.id, caller);
-      if (message?.type === "end") this.calls.hangUp(user.id, caller);
+      const message = isSound ? null : messageSchema.safeParse(parse(more)).data;
+      if (message?.type === "end") hasHungUp = true;
+      if (!userId) return;
+      if (isSound) return this.calls.hear(userId, caller, toBuffer(more));
+      if (message?.type === "mute") this.calls.setMuted(userId, caller, message.isMuted);
+      if (message?.type === "voice") this.calls.setVoice(userId, caller, voiceOf(message));
+      if (message?.type === "cutIn") this.calls.cutIn(userId, caller);
+      if (message?.type === "end") this.calls.hangUp(userId, caller);
     });
+    const user = await this.guard.verify(start.data.token).catch((error: unknown) => {
+      if (error instanceof UnauthorizedException) return null;
+      // Nobody can tell right now, so the app calls again.
+      throw error;
+    });
+    if (!user) return socket.close(SIGNED_OUT, "Not signed in");
+    userId = user.id;
+
     const refusal = await this.calls.connect(user.id, start.data.callId, voiceOf(start.data), caller);
     if (refusal) return socket.close(REFUSED, refusal);
+    // They gave up before Dolphin was there.
+    if (hasHungUp) return this.calls.hangUp(user.id, caller);
     if (socket.readyState !== WebSocket.OPEN) return this.calls.lose(user.id, caller);
 
     // A phone that loses its network says nothing, so it is asked.
@@ -135,10 +148,11 @@ function callerAt(socket: WebSocket, hasCaptions: boolean): Caller {
       if (hasCaptions) send({ type: "caption", who, text });
     },
     onChatChange: () => send({ type: "chat" }),
-    onEnd: (reason, seconds) => {
-      send({ type: "ended", reason, seconds: Math.round(seconds) });
-      socket.close(1000);
+    onEnd: (reason, seconds, isSaved) => {
+      send({ type: "ended", reason, seconds: Math.round(seconds), isSaved });
+      if (isSaved) socket.close(1000);
     },
+    onSaved: () => socket.close(1000),
   };
 }
 

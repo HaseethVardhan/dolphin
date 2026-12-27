@@ -25,11 +25,10 @@ import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
 import { type ConnectorId, CONNECTOR_IDS, GOOGLE_MAPS_ENABLED } from "./catalog.ts";
 import { ConnectionService } from "./connection.service.ts";
 import { MapsService } from "./maps/maps.service.ts";
+import { ConnectorError } from "./connector-error.ts";
 import { isOurApp, returnPage, webAppUrl, withQuery } from "./return-url.ts";
 
-const startSchema = z.object({
-  returnUrl: z.string().max(500).refine(isOurApp, "That is not an address of the app. Set WEB_APP_URL on the server."),
-});
+const startSchema = z.object({ returnUrl: z.string().max(500) });
 const completeSchema = z.union([
   z.object({ attempt: z.uuid() }),
   z.object({ sessionUri: z.string().trim().min(1).max(2_000) }),
@@ -111,6 +110,10 @@ export class ConnectorsController {
     @connectorId() id: ConnectorId,
     @Body({ schema: startSchema }) { returnUrl }: z.infer<typeof startSchema>,
   ) {
+    // Not in the schema, because the app only shows a message that is one text.
+    if (!isOurApp(returnUrl)) {
+      throw new ConnectorError("invalid", "That is not an address of the app. Set WEB_APP_URL on the server.");
+    }
     return { url: await this.connections.start(userId, id, returnUrl) };
   }
 

@@ -4,6 +4,8 @@ import { View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { VoiceList } from '@/components/call/voice-picker';
+import { DeleteData } from '@/components/delete-data';
+import { NotificationsCard } from '@/components/notifications-card';
 import { Avatar } from '@/components/shell/avatar';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
@@ -26,6 +28,7 @@ export function generateMetadata(): Metadata {
 }
 
 export default function SettingsScreen() {
+  const { user } = useAuth();
   const theme = usePreference('theme');
   const isLively = usePreference('isDolphinLively');
   const isMotionReduced = useReducedMotion();
@@ -33,6 +36,7 @@ export default function SettingsScreen() {
   return (
     <SectionScreen title="Settings" intro="Your account, and how Dolphin sounds and looks on this device.">
       <Account />
+      {user ? <NotificationsCard userId={user.id} /> : null}
       <Card>
         <View>
           <Text variant="title">Voice on calls</Text>
@@ -70,6 +74,7 @@ export default function SettingsScreen() {
           />
         </View>
       </Card>
+      {user ? <DeleteData userId={user.id} /> : null}
     </SectionScreen>
   );
 }

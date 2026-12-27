@@ -20,6 +20,11 @@ export class Pictures {
     this.kept.set(id, { uri });
   };
 
+  /** It cannot be shown from there any more. The server still has it. */
+  drop(id: string): void {
+    this.kept.delete(id);
+  }
+
   known(id: string): PictureSource | undefined {
     return this.kept.get(id);
   }

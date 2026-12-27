@@ -211,7 +211,8 @@ export class GmailClient {
 }
 
 function mailInput({ to, cc = [], bcc = [], subject, body }: NewMail) {
-  return { ...recipientInput(to), cc, bcc, subject, body, is_html: false };
+  // A line break would end the subject, and what follows could name more people whom the mail goes to.
+  return { ...recipientInput(to), cc, bcc, subject: subject.replace(/\s*[\r\n]\s*/g, " "), body, is_html: false };
 }
 
 function recipientInput([first, ...others]: string[]) {

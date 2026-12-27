@@ -100,9 +100,9 @@ export const glideToEnd: typeof nativeGlide = (view, onEnd) => {
 /**
  * Goes to `offset`, or to the end of the list. The list is there at once, and what was on the screen
  * glides up to make room. What comes quickly adds up to one movement. A few pixels are something that
- * grows softly by itself, and need no movement of their own.
+ * grows softly by itself, and need no movement of their own. With nothing `added` it does not glide.
  */
-export const easeTo: typeof nativeEase = (view, offset) => {
+export const easeTo: typeof nativeEase = (view, offset, added) => {
   const list = view.getScrollableNode() as HTMLElement;
   const content = list.firstElementChild as HTMLElement | null;
   if (!content) return;
@@ -112,7 +112,7 @@ export const easeTo: typeof nativeEase = (view, offset) => {
   const end = Math.max(0, content.offsetHeight - list.clientHeight);
   list.scrollTop = Math.min(end, offset ?? end);
   const moved = list.scrollTop - before;
-  if (moved < SMALL_STEP) return;
+  if (added === 0 || moved < SMALL_STEP) return;
   const animation = content.animate(
     [{ transform: `translateY(${moved}px)` }, { transform: 'none' }],
     { ...TIMING, composite: 'add' },

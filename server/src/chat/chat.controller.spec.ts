@@ -518,6 +518,62 @@ describe("chat", { timeout: 60_000 }, () => {
     await other.app.close();
   });
 
+  it("leaves a reply finished that ends on another server just as it is resumed", TEST, async () => {
+    const userId = randomUUID();
+    const run = { id: randomUUID(), runId: randomUUID() };
+    await db.orm.public.ChatMessage.create({ ...run, userId, role: "assistant", status: "paused", text: "Half" });
+    const { ChatStore } = await import("./chat.store.ts");
+    const store = new ChatStore({ db });
+    // The other server saves the end right after this one has read that the reply is paused.
+    const finishFirst = {
+      transaction: (apply: (tx: object) => Promise<unknown>) =>
+        db.transaction((tx) => {
+          const { ChatMessage } = tx.orm.public;
+          let reads = 0;
+          const first = async (where: object) => {
+            const row = await ChatMessage.first(where);
+            reads += 1;
+            if (reads === 1) {
+              const end = { status: "finished" as const, text: "All of it.", runId: null };
+              await ChatMessage.where(run).updateAndCount(end);
+            }
+            return row;
+          };
+          const messages = { first, where: ChatMessage.where.bind(ChatMessage) };
+          return apply({ raw: tx.raw, execute: tx.execute.bind(tx), orm: { public: { ChatMessage: messages } } });
+        }),
+    };
+
+    const row = await new ChatStore({ db: finishFirst } as never).resume(userId, run.id, randomUUID());
+
+    assert.deepEqual([row.status, row.text], ["finished", "All of it."]);
+    assert.equal((await store.find(userId, run.id))?.status, "finished");
+  });
+
+  it("leaves a message that comes while the server stops to the next one, at once", TEST, async () => {
+    responses = [say("Hello")];
+    const { ChatService } = await import("./chat.service.ts");
+    const first = await startApp();
+    await first.app.get(ChatService).beforeApplicationShutdown();
+    const replyId = await send("Hi", { at: first.url });
+
+    const second = await startApp();
+    assert.equal((await outcome(replyId, { at: second.url })).text, "Hello");
+    await first.app.close();
+    await second.app.close();
+  });
+
+  it("takes only a reply for a reply, and never tells what was said in a call", TEST, async () => {
+    const userId = randomUUID();
+    token = await signToken(userId);
+    const id = randomUUID();
+    const steps = [{ role: "assistant", content: "Said aloud" }];
+    await db.orm.public.ChatMessage.create({ id, userId, role: "user", callSeconds: 60, steps });
+
+    assert.equal((await request(`/replies/${id}`)).status, 404);
+    assert.equal((await (await request(`/replies/${id}/events`)).text()).trim(), "");
+  });
+
   it("deletes a push token and an account, which are not taken for memories", TEST, async () => {
     responses = [say("Hello")];
     await outcome(await send("Hi"));

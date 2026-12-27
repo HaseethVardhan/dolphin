@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ComponentRef, type Ref, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,13 +16,14 @@ interface MenuCardProps {
   isRoomy: boolean;
   onToggle: () => void;
   onClose: () => void;
+  buttonRef: Ref<ComponentRef<typeof View>>;
 }
 
 /**
  * The menu beside or over the chat. In the free margin it is only words, because what is always there
  * must not ask to be looked at. Over the chat it needs a card behind it, which grows out of the button.
  */
-export function MenuCard({ isOpen, isRoomy, onToggle, onClose }: MenuCardProps) {
+export function MenuCard({ isOpen, isRoomy, onToggle, onClose, buttonRef }: MenuCardProps) {
   const insets = useSafeAreaInsets();
   const isMotionReduced = useReducedMotion();
   const content = useInert(!isOpen);
@@ -64,6 +65,7 @@ export function MenuCard({ isOpen, isRoomy, onToggle, onClose }: MenuCardProps) 
         <View role="navigation" aria-label="Menu" className="flex-1">
           <View className="self-start">
             <MenuButton
+              ref={buttonRef}
               isOpen={isOpen}
               look={isRoomy ? 'quiet' : 'cross'}
               onPress={onToggle}

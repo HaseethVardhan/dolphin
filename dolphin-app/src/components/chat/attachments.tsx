@@ -1,6 +1,8 @@
 import { Image, View } from 'react-native';
 
 import { Icon } from '@/components/ui/icon';
+import { Press } from '@/components/ui/motion';
+import { cn, FOCUS_RING_INSET } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
 import { aboutFile } from '@/lib/attachments/file-kind';
 import type { Attachment } from '@/lib/chat/types';
@@ -32,7 +34,7 @@ export function MessageFiles({ files }: { files: Attachment[] }) {
 }
 
 function Picture({ file: { id, name, width, height }, isAlone }: { file: Attachment; isAlone: boolean }) {
-  const source = usePicture(id);
+  const { source, fail, retry } = usePicture(id);
   const ownHeight = width && height ? (LARGE.width * height) / width : LARGE.width;
   const size = isAlone
     ? {
@@ -44,11 +46,27 @@ function Picture({ file: { id, name, width, height }, isAlone }: { file: Attachm
   return (
     <View className="items-center justify-center overflow-hidden rounded-[14px] bg-muted" style={size}>
       {source ? (
-        <Image accessibilityLabel={name} alt={name} resizeMode="cover" source={source} style={size} />
+        <Image
+          accessibilityLabel={name}
+          alt={name}
+          onError={fail}
+          resizeMode="cover"
+          source={source}
+          style={size}
+        />
       ) : source === null ? (
-        <View accessible accessibilityLabel={`${name} could not be loaded`}>
-          <Icon name="image" size={20} className="text-soft-foreground" />
-        </View>
+        <Press
+          accessibilityLabel={`${name} could not be loaded. Try again`}
+          accessibilityRole="button"
+          onPress={retry}
+          className={cn('rounded-[14px]', FOCUS_RING_INSET)}
+          surfaceClassName="items-center justify-center gap-1"
+          surfaceStyle={size}>
+          <Icon name="retry" size={20} className="text-soft-foreground" />
+          <Text variant="note" tone="soft">
+            Try again
+          </Text>
+        </Press>
       ) : null}
     </View>
   );

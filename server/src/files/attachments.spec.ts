@@ -3,7 +3,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
-import { after, before, beforeEach, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { INestApplication } from "@nestjs/common";
@@ -209,6 +209,37 @@ describe("attachments", { timeout: 60_000 }, () => {
     const id = await upload("a.png", PNG);
     assert.equal((await ended((await send("What is it?", [id])).replyId)).status, "finished");
     assert.match(lastWords(), /could not be read/);
+  });
+
+  it("tries a picture again whose time was up while it waited for the model", TEST, async () => {
+    const inTime = AbortSignal.timeout.bind(AbortSignal);
+    const patience = mock.method(AbortSignal, "timeout", (ms: number) => inTime(ms === 60_000 ? 200 : ms));
+    look = (response) => {
+      response.writeHead(503, { "content-type": "application/json", "retry-after-ms": "5000" });
+      response.end(JSON.stringify({ error: { message: "Overloaded" } }));
+    };
+    const { replyId } = await send("What is it?", [await upload("a.png", PNG)]);
+    const failed = await ended(replyId);
+    patience.mock.restore();
+    assert.deepEqual([failed.status, failed.failure], ["failed", "unavailable"]);
+
+    look = seen("A white dot.");
+    await request(`/replies/${replyId}/resume`, { method: "POST" });
+    assert.equal((await ended(replyId)).status, "finished");
+    assert.match(lastWords(), /A white dot\./);
+  });
+
+  it("starts to read nothing for a reply that was stopped", TEST, async () => {
+    look = replyWithError(503, "Overloaded");
+    const id = await upload("a.png", PNG);
+    while (looks.length < 3) await delay(10);
+    await delay(100);
+    const row = { id: randomUUID(), userId, role: "user", attachments: [{ id }] };
+    const { AttachmentService } = await import("./attachment.service.ts");
+    const service = app.get(AttachmentService, { strict: false });
+    await assert.rejects(service.readAll([row] as never, AbortSignal.abort()));
+    await delay(100);
+    assert.equal(looks.length, 3);
   });
 
   it("fails a reply whose picture cannot be seen right now, and sees it when asked again", TEST, async () => {
