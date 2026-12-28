@@ -23,7 +23,7 @@ const WISHES = { echoCancellation: true, noiseSuppression: true, autoGainControl
 const IN_ANOTHER_APP = /Instagram|FBAN|FBAV|FB_IAB/;
 
 /** Call it right after a tap: browsers let a page make sound only then. */
-export async function openCallAudio({ onSound, onTaken, onDeaf }: AudioHandlers): Promise<CallAudio> {
+export async function openAudio({ onSound, onTaken, onDeaf }: AudioHandlers): Promise<CallAudio> {
   if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === 'undefined') {
     throw new AudioError('unsupported');
   }

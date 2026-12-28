@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { Inject, Injectable, Logger } from "@nestjs/common";
 
+import { canDecide } from "../../agent-core/providers/prism.ts";
 import { shorten } from "../../agent-core/runtime/messages.ts";
 import type { MailAccess, MailChange, MailForward, MailHead, MailPreview, MailReply, NewMail } from "../../agent-core/tools/mail-access.ts";
 import { PrismaService } from "../../prisma.service.ts";
@@ -15,6 +16,7 @@ import { takeEntry } from "../workspace-runner.ts";
 import { addressesInHeader, isNamedIn, strangersAmong } from "./addresses.ts";
 import { GmailClient, type Mail } from "./gmail-client.ts";
 import { cut } from "./plain-text.ts";
+import { type Waits, waitForAnswer } from "./waits-for-answer.ts";
 
 const USUAL_RESULTS = 10;
 const FIRST_WORDS = 200;
@@ -137,7 +139,8 @@ export class GmailService {
         use(async () => {
           const mails = await this.gmail.search(mailbox, query, limit);
           note(mails);
-          return { mails: mails.map(toResult) };
+          const waits = await this.whoWaits(mails, account, info.signal);
+          return { mails: mails.map((mail, index) => toResult(mail, waits[index])) };
         }),
 
       read: ({ threadId }) =>
@@ -201,6 +204,17 @@ export class GmailService {
 
       organize: ({ change, threadIds, label }) => use(() => this.organize(row, mailbox, change, threadIds, label)),
     };
+  }
+
+  /** Without an answer the model goes by the words of the mails, as it does for everything else in them. */
+  private async whoWaits(mails: Mail[], account: string, signal: AbortSignal): Promise<(Waits | undefined)[]> {
+    if (!canDecide()) return [];
+    try {
+      return await waitForAnswer(mails, ({ from }) => addressesInHeader(from).includes(account), signal);
+    } catch (error) {
+      if (!signal.aborted) this.logger.warn(`Could not tell which mails wait for an answer: ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
   }
 
   private async organize(row: ConnectionRow, mailbox: Account, change: MailChange, threadIds: string[], label?: string) {
@@ -301,8 +315,8 @@ function versionOf({ to, cc, bcc, subject, text }: Pick<MailPreview, "to" | "cc"
   return createHash("sha256").update(JSON.stringify([to, cc, bcc, subject, text?.replace(/\s+/g, " ")])).digest("base64url");
 }
 
-function toResult(mail: Mail) {
-  return { ...headOf(mail), isUnread: mail.isUnread, starts: shorten(mail.text, FIRST_WORDS) };
+function toResult(mail: Mail, waitsForAnswer?: Waits) {
+  return { ...headOf(mail), isUnread: mail.isUnread, ...(waitsForAnswer && { waitsForAnswer }), starts: shorten(mail.text, FIRST_WORDS) };
 }
 
 /** The same for the same people, however the model writes and orders them this time. */

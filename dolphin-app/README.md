@@ -223,6 +223,33 @@ pill with the time, Voice, Mute and End, on every screen, and the user goes on t
 - Nothing that is said is shown. The chat shows how long the call was, and Dolphin remembers what it was about.
 - Google Play asks why the app uses a microphone service: the call goes on while the user looks at another app.
 
+## Speaking a message
+
+The microphone in the message box writes down what the user says. The words come while they speak, lighter as long as they may
+still change, and go behind what is there already. ✓ or Enter ends it, and × or Esc forgets it. Nothing is sent by itself.
+
+- `src/lib/dictation/session.ts` is all of it without any React, and `use-dictation.ts` connects it to the message box.
+  `components/chat/dictation.tsx` is what can be seen.
+- **Sound is kept until it is text**, a minute at most and in memory only. The server says how much of it is written, so after a break
+  only the rest goes there again.
+- **The voice becomes a wave, and the wave becomes words.** While there are no words, the voice runs through the empty line from the side
+  of the microphone (`voice-wave.tsx`, drawn by `wave.ts`), as loud as it is. Then the words flow in from the same side.
+- `flow.ts` decides what moves. Speech recognition says a sentence again and again, so only what is new or has changed may move, and a
+  word that stays keeps its key. `flowing-words.web.tsx` lets such a word glide to its new place, and melts a sentence over that is
+  mostly another, as in Hindi that was first heard in English letters. In the apps words inside a text can only fade.
+- **The spoken text stands exactly where the text of the message box does**, with a place as wide as the microphone button beside
+  it (`Hearing`). So nothing jumps when it can be edited. Keep both the same.
+- With less motion there is no wave, and words only fade in.
+- It uses the microphone of the calls (`lib/call/audio.ts`), with the same differences between phones, browsers and Expo Go.
+- **Only one thing has the microphone.** A call ends it first (`stopDictation`), or it would turn off the sound of the call when it
+  closes. During a call the button is not there. One that is still being opened has to be over before the next begins (`lib/call/in-turn.ts`).
+- Without a network it goes on listening for 20 seconds. Only lines that had been fine count as broken (`MOST_BREAKS`).
+- Android puts the app out of sight while it asks for the microphone, so leaving counts only after that (`in-sight.ts`).
+- It ends when the user goes to another screen, and on phones when the app is out of sight. What was said is kept.
+- Before the first time it says where the voice goes. Who has agreed to calls is not asked again.
+- The message box is a new one after it. It gets the focus only on a computer and while the chat is in front: somebody who presses Enter on
+  another screen would send the message.
+
 ## Around every screen
 
 `src/components/shell` stands around the screens in `src/app/(app)`. They stay in place while another

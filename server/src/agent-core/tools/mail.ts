@@ -34,7 +34,7 @@ export function mailChangeOf({ change }: { change?: unknown }): string | null {
 
 const searchMail = tool({
   description:
-    "Find mails in the user's Gmail. Gives who wrote, the subject, the time and the first words of each, newest first. Read one with `read_mail` before you say what is in it or answer it.",
+    "Find mails in the user's Gmail. Gives who wrote, the subject, the time and the first words of each, newest first. `waitsForAnswer` says whether the writer waits for an answer, and not whether the user has given one since. Read one with `read_mail` before you say what is in it or answer it.",
   inputSchema: z.object({
     query: z
       .string()

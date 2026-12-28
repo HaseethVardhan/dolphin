@@ -18,7 +18,7 @@ export default function PrivacyScreen() {
   return (
     <DocumentPage
       title="Privacy"
-      intro="Dolphin works with what is private: your messages, files, mail and plans. Here is what we keep, who else sees it, and how to delete it. Last changed on 27 December 2026.">
+      intro="Dolphin works with what is private: your messages, files, mail and plans. Here is what we keep, who else sees it, and how to delete it. Last changed on 28 December 2026.">
       <Section title="What we keep">
         <Bullets
           items={[
@@ -26,6 +26,7 @@ export default function PrivacyScreen() {
             'Your chat: what you write, what Dolphin answers, and what it looked up for that. When it read a mail or a file of yours for an answer, that stays with the answer.',
             'Photos and files that you send. Photos are made smaller on your device first, and the place where they were taken is removed.',
             'Voice calls: what was said, in words, and how long it was. Never the sound.',
+            'Messages that you speak: the words, once you send them. Never the sound.',
             'What Dolphin remembers: facts, rules, events and reminders. You find them under Memory and Tasks.',
             'Connected apps: which ones, the address of the account, what you always approve, and a list of what Dolphin did there. The keys to them are not with us, but with Composio.',
             'How many files you send in a day, and how much longer work you start. Only the numbers.',
