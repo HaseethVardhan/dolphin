@@ -1,21 +1,22 @@
 import { usePathname } from 'expo-router';
 import type { Metadata } from 'expo-router/server';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, useWindowDimensions, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Platform, useWindowDimensions, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Composer } from '@/components/chat/composer';
+import { Composer, type ComposerHandle } from '@/components/chat/composer';
 import { EmptyState } from '@/components/chat/empty-state';
 import { Thread, type ThreadHandle } from '@/components/chat/thread';
+import { ErrorAction } from '@/components/error-action';
 import { KeyboardDock } from '@/components/keyboard/keyboard';
 import { PageTitle } from '@/components/page-title';
 import { useStageHeight } from '@/components/shell/dolphin-stage';
 import { Alert } from '@/components/ui/alert';
-import { Button, IconButton } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/button';
 import { Fade } from '@/components/ui/fade';
-import { Appear, TravelDot } from '@/components/ui/motion';
-import { Text } from '@/components/ui/text';
+import { Appear } from '@/components/ui/motion';
+import { Waiting } from '@/components/ui/waiting';
 import { useShortcut } from '@/hooks/use-shortcut';
 import { latestReplyOf } from '@/lib/chat/changes';
 import { useAuth } from '@/providers/auth-provider';
@@ -25,14 +26,6 @@ import { useChat } from '@/providers/chat-provider';
 const ROOMY = { width: 768, height: 600 };
 const KEYBOARD_GAP = 8;
 const IS_WEB = Platform.OS === 'web';
-const ANNOUNCEMENTS = {
-  finished: 'Dolphin replied',
-  failed: 'Dolphin could not reply',
-  waiting: 'Dolphin needs your approval',
-  paused: 'Reply paused',
-  stopped: 'Reply stopped',
-  working: null,
-};
 
 export function generateMetadata(): Metadata {
   return { title: 'Chat · Dolphin', robots: { index: false } };
@@ -49,6 +42,7 @@ export default function ChatScreen() {
   const stageHeight = useStageHeight();
   const bottomPadding = Math.max(insets.bottom, IS_WEB ? 16 : 12);
   const threadRef = useRef<ThreadHandle>(null);
+  const composerRef = useRef<ComposerHandle>(null);
   const [isAwayFromEnd, setIsAwayFromEnd] = useState(false);
   const [dockHeight, setDockHeight] = useState(0);
   const sharedDockHeight = useSharedValue(0);
@@ -60,19 +54,24 @@ export default function ChatScreen() {
     }),
     [bottomPadding, dockHeight, sharedDockHeight],
   );
-  const latestReply = latestReplyOf(messages);
-  const replyStatus = latestReply?.status ?? null;
-  const replyId = latestReply?.id;
-  const announcement = replyStatus && ANNOUNCEMENTS[replyStatus];
+  const handleAwayFromEnd = useCallback(
+    (isAway: boolean) => {
+      setIsAwayFromEnd(isAway);
+      session.setReadingBack(isAway);
+    },
+    [session],
+  );
+  const handleEdit = useCallback(
+    (id: string) => {
+      const message = session.takeBack(id);
+      if (message) composerRef.current?.putBack(message);
+    },
+    [session],
+  );
+  const replyStatus = latestReplyOf(messages)?.status ?? null;
   // The chat stays there while another screen shows.
   const isShown = usePathname() === '/chat';
   useShortcut('pause', () => session.pause(), isShown && replyStatus === 'working');
-
-  useEffect(() => {
-    if (announcement) {
-      AccessibilityInfo.announceForAccessibility(announcement);
-    }
-  }, [replyId, announcement]);
 
   return (
     <View
@@ -80,12 +79,6 @@ export default function ChatScreen() {
       className="flex-1"
       style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
       <PageTitle>Chat · Dolphin</PageTitle>
-      {IS_WEB ? (
-        // Browsers have nothing like `announceForAccessibility`, only text that changes.
-        <View accessibilityLiveRegion="polite" className="sr-only">
-          <Text>{announcement}</Text>
-        </View>
-      ) : null}
       {isEmpty && user ? (
         <View className="w-full max-w-3xl flex-1 self-center">
           <EmptyState
@@ -103,7 +96,8 @@ export default function ChatScreen() {
           dock={dock}
           messages={messages}
           session={session}
-          onAwayFromEnd={setIsAwayFromEnd}
+          onAwayFromEnd={handleAwayFromEnd}
+          onEdit={handleEdit}
           {...thread}
         />
       ) : (
@@ -113,13 +107,11 @@ export default function ChatScreen() {
               <Alert
                 tone="destructive"
                 message={loadError}
-                action={<Button title="Try again" icon="retry" onPress={session.open} />}
+                action={<ErrorAction message={loadError} onRetry={session.open} />}
               />
             </View>
           ) : (
-            <View accessibilityLabel="Loading your chat">
-              <TravelDot />
-            </View>
+            <Waiting label="Loading your chat" />
           )}
         </View>
       )}
@@ -149,10 +141,12 @@ export default function ChatScreen() {
           ) : null}
           {notice ? (
             <View className="pb-3">
-              <Alert tone="destructive" message={notice} />
+              <Alert tone="destructive" message={notice} action={notice.isSignedOut ? <ErrorAction message={notice} onRetry={session.open} /> : undefined} />
             </View>
           ) : null}
           <Composer
+            ref={composerRef}
+            userId={user?.id ?? ''}
             isReady={isReady}
             replyStatus={replyStatus}
             onSend={session.send}

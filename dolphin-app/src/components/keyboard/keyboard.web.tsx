@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import type { DockedScrollViewProps } from '@/components/keyboard/keyboard';
 
@@ -21,11 +21,21 @@ export function DockedScrollView({
   endSpace,
   isFilled: _isFilled,
   contentContainerStyle,
+  style,
   ...props
 }: DockedScrollViewProps) {
+  const covered = endSpace + dock.height;
   return (
     <ScrollView
-      contentContainerStyle={[contentContainerStyle, { paddingBottom: endSpace + dock.height }]}
+      // What gets the focus must not stay behind Dolphin or the message box, which lie over the list.
+      style={[
+        {
+          scrollPaddingTop: StyleSheet.flatten(contentContainerStyle)?.paddingTop,
+          scrollPaddingBottom: covered,
+        } as ViewStyle,
+        style,
+      ]}
+      contentContainerStyle={[contentContainerStyle, { paddingBottom: covered }]}
       {...props}
     />
   );

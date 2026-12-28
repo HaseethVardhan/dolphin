@@ -7,7 +7,7 @@ import { actionsOf, isAction } from "../approvals/policy.ts";
 import { PrismaService } from "../prisma.service.ts";
 import type { Models } from "../prisma/contract.d.ts";
 import { changeForUser, type Orm } from "../prisma/user-lock.ts";
-import { CONNECTOR_IDS, type ConnectorId, CONNECTORS, GOOGLE_MAPS_ENABLED } from "./catalog.ts";
+import { CONNECTOR_IDS, type ConnectorId, CONNECTORS, GOOGLE_MAPS_ENABLED, isGoogle, isUnique } from "./catalog.ts";
 import { ComposioService } from "./composio.service.ts";
 import { ConnectorError } from "./connector-error.ts";
 import { CalendarClient } from "./calendar/calendar-client.ts";
@@ -120,7 +120,7 @@ export class ConnectionService {
     if (!(await this.composio.waitUntilActive(accountId))) {
       throw new ConnectorError(
         "not_finished",
-        `${name} was not connected. Try again, and allow what ${id === "github" ? "GitHub" : id === "linkedin" ? "LinkedIn" : "Google"} asks.`,
+        `${name} was not connected. Try again, and allow what ${isGoogle(id) ? "Google" : name} asks.`,
       );
     }
 
@@ -130,17 +130,18 @@ export class ConnectionService {
       // Whoever opened the page agreed, and that can be someone who was sent the link. Only `sessionUri`
       // proves that it was this user. An address that is already theirs proves it as well.
       await this.composio.forget(accountId);
-      this.logger.warn("Refused an account with another address than the user's, because it came without a proof from Composio");
+      if (hasVerifiedEmail) this.logger.warn("Refused an account with another address than the user's, because it came without a proof from Composio");
+      else this.logger.error(`Nobody can connect ${name} before OAuth user verification is set up in Composio. See GMAIL_SETUP.md`);
       throw new ConnectorError(
         "not_allowed",
         hasVerifiedEmail
           ? `For your safety, connect the address you sign in to Dolphin with${user.email ? `, ${user.email}` : ""}.`
-          : `For your safety, ${name} requires Composio callback verification in production. Set WEB_APP_URL and configure OAuth user verification in Composio.`,
+          : `${name} cannot be connected yet. We are working on it.`,
       );
     }
 
-    // What the user allowed was for the account that they knew. Docs and Sheets do not say which one it is.
-    const isSameAccount = before?.externalAccount === account && id !== "google_docs" && id !== "google_sheets";
+    // What the user allowed was for the account that they knew.
+    const isSameAccount = before?.externalAccount === account && isUnique(id, account);
     const row = await this.save(user.id, id, accountId, account, isSameAccount ? [...before.alwaysApproved] : []);
     if (before) await this.composio.forget(before.vendorConnectionId).catch(() => {});
     const { ConnectionAttempt } = this.prisma.db.orm.public;
@@ -154,6 +155,7 @@ export class ConnectionService {
       newMailAlerts,
       // What came before they were turned on is not news.
       mailCheckedAt: newMailAlerts ? new Date() : null,
+      mailTriedAt: newMailAlerts ? new Date() : null,
     });
     if (!isFound) throw new ConnectorError("not_connected", `${CONNECTORS[id].name} is not connected.`);
     return this.toConnector(id, await this.find(userId, id));
@@ -171,10 +173,17 @@ export class ConnectionService {
   async disconnect(userId: string, id: ConnectorId): Promise<{ isRevoked: boolean }> {
     const row = await this.find(userId, id);
     if (!row) return { isRevoked: true };
-    const isRevoked = await this.composio.revoke(row.vendorConnectionId).catch(() => false);
+    const isRevoked = (await this.sharesSignIn(row)) || (await this.composio.revoke(row.vendorConnectionId).catch(() => false));
     await this.composio.forget(row.vendorConnectionId);
     await this.prisma.db.orm.public.ConnectorConnection.where({ id: row.id }).deleteAndCount();
     return { isRevoked };
+  }
+
+  /** Taking one app of Google off the list there takes off all of them, so that is only done with the last one. */
+  private async sharesSignIn({ userId, connectorId }: ConnectionRow): Promise<boolean> {
+    if (!isGoogle(connectorId)) return false;
+    const rows = await this.prisma.db.orm.public.ConnectorConnection.where({ userId, status: "active" }).all();
+    return rows.some((row) => row.connectorId !== connectorId && isGoogle(row.connectorId));
   }
 
   async find(userId: string, id: ConnectorId): Promise<ConnectionRow | undefined> {
@@ -248,16 +257,13 @@ export class ConnectionService {
         return this.calendar.accountOf({ userId: user.id, accountId });
       case "google_drive":
         return this.drive.accountOf({ userId: user.id, accountId });
-      case "google_docs": {
+      // These two do not say whose they are, and the address of Drive could be another one.
+      case "google_docs":
         await this.docs.verify({ userId: user.id, accountId });
-        const drive = await this.find(user.id, "google_drive");
-        return drive?.status === "active" ? drive.externalAccount : "Google Docs";
-      }
-      case "google_sheets": {
+        return CONNECTORS[id].name;
+      case "google_sheets":
         await this.sheets.verify({ userId: user.id, accountId });
-        const drive = await this.find(user.id, "google_drive");
-        return drive?.status === "active" ? drive.externalAccount : "Google Sheets";
-      }
+        return CONNECTORS[id].name;
       case "google_maps": {
         await this.maps.verify({ userId: user.id, accountId });
         return "Google Maps";

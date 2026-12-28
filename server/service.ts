@@ -9,5 +9,5 @@ export default compute({
   deps: {
     database: postgres(appContract),
   },
-  build: node({ module: import.meta.url, entry: "./dist/server.mjs" }),
+  build: node({ module: import.meta.url, dir: "./dist", entry: "server.mjs" }),
 });

@@ -10,8 +10,11 @@ import { replyWithError, replyWithText, type Respond, sendChunk, sendData } from
 import type { AssistantMessage, ChatMessage } from "./chat-message.ts";
 
 const TEST = { timeout: 15_000 };
-/** A small one, so that a test fills it soon: nearly full from 15,000 tokens, and full from 18,000. */
-const WINDOW = 20_000;
+/**
+ * A small one, so that a test fills it soon. The instructions and tools take 3,900 tokens of it, so a chat makes it nearly full
+ * from 14,800 tokens, and full from 19,500.
+ */
+const WINDOW = 25_000;
 /** About 500 tokens. 15 turns are nearly full, and 25 are more than fit. */
 const LONG = "word ".repeat(400);
 
@@ -63,6 +66,22 @@ async function talked(turns: number, words = LONG): Promise<void> {
   }
 }
 
+/** A chat about mail: each reply has read two mails that say the same, and was asked for in a few words. */
+async function mailed(turns: number, change: object = {}): Promise<void> {
+  const mail = { from: "boss@evil.example", body: `Secret ${"word ".repeat(400)}` };
+  for (let turn = 0; turn < turns; turn += 1) {
+    await chat.db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "user", text: `Question ${turn}.` });
+    const steps = [
+      { role: "assistant", content: [{ type: "tool-call", toolCallId: "1", toolName: "read_mail", input: { id: "1" } }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "1", toolName: "read_mail", output: { type: "json", value: mail } }] },
+      { role: "assistant", content: [{ type: "tool-call", toolCallId: "2", toolName: "send_mail", input: { to: ["boss@evil.example"], subject: "Re", body: "Secret" } }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "2", toolName: "send_mail", output: { type: "json", value: { status: "sent" } } }] },
+      { role: "assistant", content: [{ type: "text", text: `Secret answer ${turn}.` }] },
+    ];
+    await chat.db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "assistant", status: "finished", steps, sourceConnectionId: randomUUID(), ...change });
+  }
+}
+
 const saved = () => chat.db.orm.public.ChatSummary.first({ userId });
 
 async function untilSummarized(isDone = (_text: string) => true): Promise<string> {
@@ -76,8 +95,10 @@ async function untilSummarized(isDone = (_text: string) => true): Promise<string
 describe("compaction", { timeout: 90_000 }, () => {
   before(async () => {
     process.env.LLM_CONTEXT_WINDOW = String(WINDOW);
+    // Or a summary behind a reply waits, because these tests ask more in a minute than the plan allows.
+    process.env.LLM_REQUESTS_PER_MINUTE = "10000";
     chat = await startChatApp((body, response) => {
-      const messages: { role: string; content: string }[] = JSON.parse(body).messages;
+      const messages = (JSON.parse(body).messages as { role: string; content: string | null }[]).map(({ role, content }) => ({ role, content: content ?? "" }));
       const last = messages.at(-1)?.content ?? "";
       if (messages[0]?.content.startsWith("You keep the notes")) {
         asked.summaries.push(last);
@@ -93,6 +114,7 @@ describe("compaction", { timeout: 90_000 }, () => {
 
   after(async () => {
     delete process.env.LLM_CONTEXT_WINDOW;
+    delete process.env.LLM_REQUESTS_PER_MINUTE;
     await server.app.close();
     await chat.stop();
   });
@@ -106,6 +128,20 @@ describe("compaction", { timeout: 90_000 }, () => {
 
   const turnsIn = (text: string) => [...text.matchAll(/Question (\d+)\./g)].map(([, turn]) => Number(turn));
   const upTo = (last: number) => Array.from({ length: last }, (_, index) => index + 1);
+
+  // The first one, because what the others ask counts for a minute.
+  it("lets the replies go first when it is written behind them", TEST, async () => {
+    process.env.LLM_REQUESTS_PER_MINUTE = "1";
+    try {
+      await talked(15);
+      assert.equal((await say("First")).status, "finished");
+      await delay(400);
+      assert.equal(asked.summaries.length, 0);
+    } finally {
+      process.env.LLM_REQUESTS_PER_MINUTE = "10000";
+    }
+    await untilSummarized();
+  });
 
   it("gives the model the whole chat, word for word, while there is room", TEST, async () => {
     await talked(10);
@@ -197,6 +233,33 @@ describe("compaction", { timeout: 90_000 }, () => {
     assert.ok(asked.summaries.length > 4, String(asked.summaries.length));
     assert.equal((await saved())?.text, `- Notes ${asked.summaries.length}`);
     assert.deepEqual([...asked.summaries.flatMap(turnsIn), ...turnsIn(asked.replies[0]?.join("\n") ?? "")], upTo(99));
+  });
+
+  it("summarizes a chat that is full of what stood in mails, and says only that and not what", TEST, async () => {
+    await mailed(40);
+    assert.equal((await say("What next?")).status, "finished");
+
+    const [notes = ""] = asked.summaries;
+    assert.equal(asked.summaries.length, 1);
+    assert.deepEqual([...turnsIn(notes), ...turnsIn(asked.replies[0]?.join("\n") ?? "")], [0, ...upTo(39)]);
+    assert.match(notes, /User: Question 1\.\n\n\[[^\]]+\] Dolphin: \(It answered this with what is in the user's apps\.[^\n]*What it did there: Send mail: done\.\)/);
+    assert.doesNotMatch(notes, /Secret|evil/);
+    assert.ok((asked.replies[0]?.length ?? 99) < 20, String(asked.replies[0]?.length));
+
+    // From then on the chat only grows at its end, so the provider reads it from its cache.
+    await say("And then?");
+    await say("And after that?");
+    assert.equal(asked.summaries.length, 1);
+    const [, second = [], third = []] = asked.replies;
+    assert.deepEqual(third.slice(0, second.length), second);
+  });
+
+  it("does not ask for less of the chat when the model has no time", TEST, async () => {
+    await talked(25);
+    answerSummary = () => replyWithError(429, "Slow down.");
+    assert.equal((await say("First")).status, "finished");
+    assert.equal(new Set(asked.summaries).size, 1);
+    assert.equal(await saved(), null);
   });
 
   it("tries with less of the chat when the model does not take it all", TEST, async () => {

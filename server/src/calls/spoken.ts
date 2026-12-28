@@ -1,40 +1,7 @@
-/** Everything about words that are heard or said, and nothing about sound. */
+/** Everything about the words that Dolphin says, and nothing about sound. What the user says is in `heard.ts`. */
 import { NAMES_ON_A_CALL } from "../agent-core/index.ts";
 
 const TOOL_NAMES = new RegExp(String.raw`[[(<*_\x60]*\b(?:${NAMES_ON_A_CALL.join("|")})\b[\])>*_\x60]*(?:\([^)]*\))?`, "gu");
-
-/** After these a person usually goes on, so the end of what they said is not the end of their turn. */
-const UNFINISHED =
-  /(?:^|[\s,])(?:and|but|so|or|because|if|then|that|which|um+|uh+|aur|lekin|par|magar|ya|kyunki|kyonki|agar|toh|to|matlab|और|लेकिन|पर|मगर|या|क्योंकि|अगर|तो|मतलब)[,.…।]*$/iu;
-/** The same, but Hindi often ends with one of these, as in "थोड़ा detail में।". Then there is a full stop. */
-const UNFINISHED_WITHOUT_A_STOP =
-  /(?:^|[\s,])(?:the|a|an|to|with|of|for|like|ki|ka|ke|ko|se|mein|कि|का|की|के|को|से|में)[,…]*$/iu;
-const ENDS_A_SENTENCE = /[.!।…]["'”’)]*$/u;
-const ENDS_A_QUESTION = /\?["'”’)]*$/u;
-
-/** How much longer to wait once the user is quiet and their words are there. */
-export function patienceMs(said: string): number {
-  const text = said.trim();
-  if (UNFINISHED.test(text) || UNFINISHED_WITHOUT_A_STOP.test(text) || /[,:…-]$/u.test(text)) return 1_300;
-  if (ENDS_A_QUESTION.test(text)) return 0;
-  return ENDS_A_SENTENCE.test(text) ? 150 : 450;
-}
-
-/** What people say while they listen. It does not ask for anything. */
-const LISTENING = new Set(
-  "haan han haa ha hmm hm mm mmm mhm uh huh uhhuh ok okay okey achha accha acha theek thik hai sahi right yeah yep yes ji oh wow nice cool हाँ हां हा हम्म हम हूँ हूं अच्छा ठीक है जी सही ओके ओह वाह".split(
-    " ",
-  ),
-);
-
-/** Whether the words are more than a sign that the user is listening. */
-export function isMoreThanListening(said: string): boolean {
-  return wordsOf(said).some((word) => !LISTENING.has(word));
-}
-
-function wordsOf(text: string): string[] {
-  return text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-}
 
 const SHORT_FORMS = /(?:^|\s)(?:mr|mrs|ms|dr|prof|st|rs|no|vs|etc|approx|e\.g|i\.e|डॉ|श्री|रु)\.$/iu;
 /** Then the voice has something to begin with while the rest of a long sentence is written. */
@@ -102,6 +69,8 @@ const SCRIPTS: [RegExp, string][] = [
   [/\p{Script=Gurmukhi}/u, "pa-IN"],
   [/\p{Script=Oriya}/u, "od-IN"],
   [/\p{Script=Devanagari}/u, "hi-IN"],
+  // To the ear Urdu is Hindi, and speech recognition now and then writes Hindi in its letters.
+  [/\p{Script=Arabic}/u, "hi-IN"],
 ];
 
 /** Marathi has the letters of Hindi, but not these words. */
@@ -159,70 +128,43 @@ const LINES = {
 };
 export type Line = keyof typeof LINES;
 
-export function lineFor(line: Line, language: string): string {
+/** `before` is what was said for this the last time. */
+export function lineFor(line: Line, language: string, before?: string): string {
   const inLanguages: Record<string, string[]> = LINES[line];
-  const lines = inLanguages[language] ?? inLanguages["en-IN"] ?? [];
+  const all = inLanguages[language] ?? inLanguages["en-IN"] ?? [];
+  const lines = all.length > 1 ? all.filter((one) => one !== before) : all;
   return lines[Math.floor(Math.random() * lines.length)] ?? "";
 }
 
-/** What a helpdesk says to end its turn, and no friend does. */
-const HELPDESK =
-  /how (?:can|may) i (?:help|assist)|what (?:do|did|would|can) (?:you|i) (?:need|want|like|do for)|anything else|what(?:'s)? (?:else|next)\b|let me know if|(?:happy|here|glad) to (?:help|assist)|feel free|(?:need|want) (?:any |some |my )?help\b|(?:can|could) (?:i )?help you|help with something|और कुछ (?:चाहिए|बताऊँ|बताऊं|जानना|पूछना|काम)|(?:क्या|कैसे) (?:मदद|help)|(?:मदद|help) (?:चाहिए|करूँ|कर सकता|कर सकती)/iu;
+/**
+ * What a helpdesk says to end its turn, and no friend does. "What do you want to tell her?" is a real question, so most
+ * of these have to be the whole sentence.
+ */
+const HELPDESK = [
+  /how (?:can|may) i (?:help|assist)|anything else|let me know if|(?:happy|here|glad) to (?:help|assist)|(?:can|could) (?:i )?help you|help with something/iu,
+  /^(?:(?:so|and),? )?what (?:do you (?:need|want)|would you like|can i do for you)(?: (?:today|now|next|from me))?\s*\?$/iu,
+  /^(?:(?:so|and),? )?what(?:'s| is)? (?:else|next)\s*\?$|^feel free|\b(?:need|want) (?:any |some |my )?help\b.*\?$/iu,
+  /और कुछ (?:चाहिए|बताऊँ|बताऊं|जानना|पूछना|काम)|^(?:और )?(?:कुछ|क्या|कैसे) (?:मदद|help) (?:चाहिए|करूँ|करूं|कर सकता|कर सकती)/iu,
+];
 
 export function isHelpdesk(sentence: string): boolean {
-  return HELPDESK.test(sentence);
+  return HELPDESK.some((pattern) => pattern.test(sentence.trim()));
 }
 
 const GOODBYE =
-  /(?<![\p{L}\p{M}])(?:bye|goodbye|good night|talk (?:to you )?(?:later|soon)|see you|take care|बाय|अलविदा|फिर मिलते|बाद में बात)(?![\p{L}\p{M}])/iu;
+  /(?<![\p{L}\p{M}])(?:bye|goodbye|good night|talk (?:to you )?(?:later|soon)|see you(?=(?:\s+(?:later|soon|tomorrow|then|around))?\s*[.!।]*$)|take care(?!\s+of)|बाय|अलविदा|फिर मिलते|बाद में बात)(?![\p{L}\p{M}])/iu;
+/** Then it is a goodbye that somebody else should get: "Tell Rahul good night." */
+const FOR_SOMEBODY_ELSE =
+  /(?<![\p{L}\p{M}])(?:tell|say|saying|write|send|text|message|mail|remind|बोल|बोलो|बोलना|कह|कहो|लिख|लिखो|भेज|भेजो)(?![\p{L}\p{M}])/iu;
 /** Longer than this, it is about something else as well. */
 const LONGEST_GOODBYE = 14;
 
 /** Whether this is a goodbye and nothing else. */
 export function isGoodbye(said: string): boolean {
-  return GOODBYE.test(said) && !/[?？]\s*$/.test(said) && said.trim().split(/\s+/).length <= LONGEST_GOODBYE;
-}
-
-/** Hindi words in English letters, which speech recognition now and then writes. None of them is English. */
-const ROMANIZED_HINDI = new Set(
-  "kya hai hain hoon hu ho tum tumhe mujhe mera meri mere tera teri tumhara bhai yaar nahi nahin kaise kaisa kaisi kyun kyon kab kahan kaun aaj kal abhi accha acha theek thik kar karo karna karke raha rahe rahi gaya gayi batao bata bolo bol dekho dekh chalo chal wala wali aur lekin matlab bahut thoda sab kuch koi mein hum aap apna apne diya liya chahiye sakta sakte sakti".split(
-    " ",
-  ),
-);
-const ASKS_FOR = /(?:\b(?:in|speak|talk in)\s+(english|hindi)\b|\b(english|hindi)\s*(?:में|mein|me\b|m\b))/giu;
-const LANGUAGE_NAMES: Record<string, string> = {
-  "bn-IN": "Bengali",
-  "ta-IN": "Tamil",
-  "te-IN": "Telugu",
-  "gu-IN": "Gujarati",
-  "kn-IN": "Kannada",
-  "ml-IN": "Malayalam",
-  "pa-IN": "Punjabi",
-  "od-IN": "Odia",
-  "mr-IN": "Marathi",
-  "hi-IN": "Hindi",
-};
-
-/** The language of some words, or null when they are too few to tell, such as "okay". */
-function languageSpoken(said: string): string | null {
-  const byScript = LANGUAGE_NAMES[languageOf(said)];
-  if (byScript) return byScript;
-  const words = wordsOf(said).filter((word) => !LISTENING.has(word) || ROMANIZED_HINDI.has(word));
-  const hindi = words.filter((word) => ROMANIZED_HINDI.has(word)).length;
-  if (hindi >= 2 && hindi >= words.length * 0.3) return "Hindi";
-  return words.length > 0 && hindi < words.length ? "English" : null;
-}
-
-/**
- * The language to answer in: the one the user asked for, or else the one they spoke last. A call starts in
- * English. `said` is what the user said, oldest first.
- */
-export function languageToSpeak(said: string[]): string {
-  const asked = [...said.join("\n").matchAll(ASKS_FOR)].at(-1);
-  if (asked) return (asked[1] ?? asked[2] ?? "").toLowerCase() === "hindi" ? "Hindi" : "English";
-  for (const words of [...said].reverse()) {
-    const language = languageSpoken(words);
-    if (language) return language;
-  }
-  return "English";
+  return (
+    GOODBYE.test(said) &&
+    !FOR_SOMEBODY_ELSE.test(said) &&
+    !/[?？]\s*$/.test(said) &&
+    said.trim().split(/\s+/).length <= LONGEST_GOODBYE
+  );
 }

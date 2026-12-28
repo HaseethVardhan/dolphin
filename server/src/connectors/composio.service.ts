@@ -12,12 +12,22 @@ const TOOL_MS = 45_000;
 const ACTIVE_TRIES = 8;
 const ACTIVE_WAIT_MS = 750;
 const LONGEST_REASON = 300;
+/** Or a model could go through a whole mailbox in one reply, and the user would wait for all of it. */
+const MOST_IN_A_REPLY = 40;
+/** The app may have done it all the same: it did not answer in time, or something broke on its side. */
+const UNCLEAR = /time[d ]?.?out|\b50\d (?:server|internal|bad|service|gateway)|internal (?:server )?error|backend ?error|(?:service|temporarily) unavailable|connection (?:reset|aborted|closed)|socket hang ?up/i;
 
 type AccountState = "active" | "pending" | "ended";
 
-export interface ToolCall {
+/** Whose app it is, with the id that Composio gave the account. */
+export interface Account {
   userId: string;
   accountId: string;
+  /** What this reply has looked up so far. Without it nothing is refused: the user has agreed to it, or connects the app. */
+  reply?: { lookUps: number };
+}
+
+export interface ToolCall extends Account {
   tool: string;
   version: string;
   input: Record<string, unknown>;
@@ -50,11 +60,17 @@ export class ComposioService {
     });
   }
 
-  /** The account that `sessionUri` is about. Composio refuses when another user began it. */
+  /** The account that `sessionUri` is about. Composio refuses when another user began it, and after ten minutes. */
   async completeAuth(userId: string, sessionUri: string): Promise<string> {
     return this.ask("completeAuth", async (composio) => {
-      const { connectedAccountId } = await composio.connectedAccounts.completeAuth({ userId, sessionUri }, within(REQUEST_MS));
-      return connectedAccountId;
+      try {
+        const { connectedAccountId } = await composio.connectedAccounts.completeAuth({ userId, sessionUri }, within(REQUEST_MS));
+        return connectedAccountId;
+      } catch (error) {
+        const status = statusOf(error);
+        if (status !== 400 && status !== 404) throw error;
+        throw new ConnectorError("not_finished", "That took too long. Connect it again.", { cause: error });
+      }
     });
   }
 
@@ -106,8 +122,10 @@ export class ComposioService {
     });
   }
 
+  /** Every call to an app goes through here. What the user has agreed to is always done, however much they have used. */
   async run(call: ToolCall): Promise<unknown> {
     const composio = this.connect();
+    if (!call.isWrite) refuseTooMuch(call);
     const startedAt = Date.now();
     try {
       const { successful, data, error } = await composio.tools.execute(
@@ -115,7 +133,7 @@ export class ComposioService {
         { userId: call.userId, connectedAccountId: call.accountId, version: call.version, arguments: call.input },
         within(TOOL_MS),
       );
-      if (!successful) throw new RefusedError(error ?? "It did not work.");
+      if (!successful) throw new RefusedError(error ?? "It did not work.", statusIn(data));
       this.logger.log(`${call.tool} took ${Date.now() - startedAt} ms`);
       return data;
     } catch (error) {
@@ -126,7 +144,10 @@ export class ComposioService {
 
   private async explain(error: unknown, { accountId, isWrite }: ToolCall): Promise<ConnectorError> {
     const status = statusOf(error);
-    const isRefused = error instanceof RefusedError && !/time[d ]?.?out/i.test(error.message);
+    const isRefused = error instanceof RefusedError && !UNCLEAR.test(error.message) && (status ?? 0) < 500;
+    if (isRefused && /storage ?quota/i.test(error.message)) {
+      return new ConnectorError("invalid", "The user's Google storage is full, so nothing can be added before they make room.", { cause: error });
+    }
     if (status === 429 || (isRefused && /rate.?limit|quota|too many requests/i.test(error.message))) {
       return new ConnectorError("busy", "Too much was asked of it just now. Try again in a minute.", { cause: error });
     }
@@ -158,6 +179,7 @@ export class ComposioService {
     try {
       return await request(composio);
     } catch (error) {
+      if (error instanceof ConnectorError) throw error;
       const status = statusOf(error);
       this.logger.error(`${what} failed: ${describe(error)}`);
       throw status === 401 || status === 403
@@ -172,8 +194,27 @@ export class ComposioService {
   }
 }
 
+function refuseTooMuch({ reply }: Account): void {
+  if (!reply) return;
+  reply.lookUps += 1;
+  if (reply.lookUps <= MOST_IN_A_REPLY) return;
+  throw new ConnectorError("busy", "You have looked into the user's apps as often as one reply allows. Answer now with what you have, and say what is missing.");
+}
+
 /** Composio reached the app, and the app said no. */
-class RefusedError extends Error {}
+class RefusedError extends Error {
+  /** What the app answered, when Composio says so. */
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+function statusIn(data: Record<string, unknown> | undefined): number | undefined {
+  return typeof data?.status_code === "number" ? data.status_code : undefined;
+}
 
 async function findAuthConfig(composio: Composio, toolkit: string): Promise<string> {
   const { items } = await composio.authConfigs.list({ toolkit, isComposioManaged: true }, within(REQUEST_MS));

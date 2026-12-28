@@ -68,6 +68,7 @@ function hold() {
 let chat: Awaited<ReturnType<typeof startChatApp>>;
 let db: typeof chat.db;
 let JobStore: typeof import("./job.store.ts").JobStore;
+let UsageService: typeof import("../usage/usage.service.ts").UsageService;
 let startApp: typeof chat.startServer;
 let app: INestApplication;
 let url: string;
@@ -140,6 +141,7 @@ describe("jobs", { timeout: 90_000 }, () => {
     });
     ({ db, startServer: startApp } = chat);
     ({ JobStore } = await import("./job.store.ts"));
+    ({ UsageService } = await import("../usage/usage.service.ts"));
     ({ app, url } = await startApp());
   });
 
@@ -445,7 +447,7 @@ describe("jobs", { timeout: 90_000 }, () => {
   });
 
   it("starts work once, and only for the run that writes the reply", TEST, async () => {
-    const store = new JobStore({ db });
+    const store = new JobStore({ db }, app.get(UsageService, { strict: false }));
     const reply = { id: randomUUID(), runId: randomUUID() };
     await db.orm.public.ChatMessage.create({ ...reply, userId, role: "assistant", status: "working", leaseExpiresAt: new Date(Date.now() + 60_000) });
     const job = { title: TITLE, parts: PARTS };
@@ -532,7 +534,7 @@ describe("jobs", { timeout: 90_000 }, () => {
   });
 
   it("writes one answer when the last parts end at the same moment", TEST, async () => {
-    const store = new JobStore({ db });
+    const store = new JobStore({ db }, app.get(UsageService, { strict: false }));
     const job = await createJob();
     const claimed = await db.orm.public.Subtask.where({ jobId: job.id }).all();
     const progress = { steps: [], text: "Report" };
@@ -581,7 +583,7 @@ describe("jobs", { timeout: 90_000 }, () => {
   });
 
   it("takes answers first, and then one part of each user in turn", TEST, async () => {
-    const store = new JobStore({ db });
+    const store = new JobStore({ db }, app.get(UsageService, { strict: false }));
     await app.close();
     const long = new Date(Date.now() - 60_000);
     const isFree = { runId: null, leaseExpiresAt: long };
@@ -603,13 +605,37 @@ describe("jobs", { timeout: 90_000 }, () => {
   });
 
   it("starts no more than a day allows", TEST, async () => {
-    for (let index = 0; index < 40; index += 1) {
-      await db.orm.public.Job.create({ id: randomUUID(), userId, replyId: randomUUID(), title: TITLE, status: "delivered" });
-    }
+    await app.get(UsageService, { strict: false }).takeNow(userId, { work: 5 });
     answer = ({ last }) => (last.includes("one day allows") ? say("Tomorrow again.") : startWith("On it."));
 
     assert.match((await ended(await send("Research internships"))).text, /Tomorrow again/);
     assert.deepEqual((await work()).work, []);
+  });
+
+  it("counts a piece of work once, and says how much room is left", TEST, async () => {
+    const usage = app.get(UsageService, { strict: false });
+    const store = new JobStore({ db }, usage);
+    const [id, runId] = [randomUUID(), randomUUID()];
+    await db.orm.public.ChatMessage.create({ id, userId, role: "assistant", status: "working", runId, leaseExpiresAt: new Date(Date.now() + 60_000) });
+    const jobs = [{ title: TITLE, parts: PARTS }];
+    // The reply is written again after a crash, and starts the same thing.
+    for (let time = 0; time < 2; time += 1) await store.start(userId, { id, runId }, 0, jobs);
+    const usedOf = async () => (await usage.view(userId)).today.find(({ kind }) => kind === "work")?.used;
+    assert.equal(await usedOf(), 1);
+    await usage.takeNow(userId, { work: 3 });
+    await assert.rejects(store.start(userId, { id, runId }, 1, [...jobs, ...jobs]), /room for 1 more/);
+    assert.equal(await usedOf(), 4);
+    await store.stop(userId);
+  });
+
+  it("forgets work that is long over", TEST, async () => {
+    const add = (status: "delivered" | "working", days: number) =>
+      db.orm.public.Job.create({ id: randomUUID(), userId, replyId: randomUUID(), title: TITLE, status, updatedAt: new Date(Date.now() - days * 24 * 60 * 60_000) });
+    await add("delivered", 8);
+    const kept = [await add("delivered", 6), await add("working", 8)].map(({ id }) => id).sort();
+    await new JobStore({ db }, app.get(UsageService, { strict: false })).deleteOld();
+    assert.deepEqual((await db.orm.public.Job.where({ userId }).all()).map((job) => job.id).sort(), kept);
+    await db.orm.public.Job.where({ userId }).deleteAll();
   });
 
   /** A job whose parts belong to runs of a server that is not here. */

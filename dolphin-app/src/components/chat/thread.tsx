@@ -18,6 +18,7 @@ import {
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { AssistantMessageView, UserMessageView } from '@/components/chat/message';
+import { RowBoundary } from '@/components/chat/row-boundary';
 import { easeTo, type Glide, glideToEnd } from '@/components/chat/take-off';
 import { WorkLine } from '@/components/chat/work-line';
 import { type Dock, DockedScrollView, keyboardHeight } from '@/components/keyboard/keyboard';
@@ -43,6 +44,8 @@ interface ThreadProps extends Pick<
   top: number;
   dock: Dock;
   onAwayFromEnd: (isAway: boolean) => void;
+  /** Gives a message that did not get through back to the message box. */
+  onEdit: (id: string) => void;
 }
 
 const NEAR_END = 64;
@@ -67,6 +70,7 @@ export function Thread({
   top,
   dock,
   onAwayFromEnd,
+  onEdit,
 }: ThreadProps) {
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const isFollowingRef = useRef(true);
@@ -318,6 +322,7 @@ export function Thread({
           isConnectionLost={isConnectionLost && item.id === latestReplyId}
           session={session}
           getDrop={getDrop}
+          onEdit={onEdit}
           onHeight={handleRowHeight}
         />
       )}
@@ -361,6 +366,7 @@ interface RowProps {
   isConnectionLost: boolean;
   session: ChatSession;
   getDrop: () => number;
+  onEdit: (id: string) => void;
   onHeight: (id: string, height: number) => void;
 }
 
@@ -374,6 +380,7 @@ const Row = memo(function Row({
   isConnectionLost,
   session,
   getDrop,
+  onEdit,
   onHeight,
 }: RowProps) {
   const isMarked = previousDate ? isLater(message.createdAt, previousDate) : isStart;
@@ -387,16 +394,18 @@ const Row = memo(function Row({
           {timeLabel(new Date(message.createdAt), new Date(today))}
         </Text>
       ) : null}
-      {message.role === 'user' ? (
-        <UserMessageView message={message} session={session} getDrop={getDrop} />
-      ) : (
-        <AssistantMessageView
-          message={message}
-          isLatest={isLatest}
-          isConnectionLost={isConnectionLost}
-          session={session}
-        />
-      )}
+      <RowBoundary text={message.text}>
+        {message.role === 'user' ? (
+          <UserMessageView message={message} session={session} getDrop={getDrop} onEdit={onEdit} />
+        ) : (
+          <AssistantMessageView
+            message={message}
+            isLatest={isLatest}
+            isConnectionLost={isConnectionLost}
+            session={session}
+          />
+        )}
+      </RowBoundary>
     </View>
   );
 });

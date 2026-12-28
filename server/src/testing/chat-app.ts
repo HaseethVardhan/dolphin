@@ -28,6 +28,8 @@ export async function startChatApp(
   process.env.LLM_BASE_URL = model.url;
   process.env.LLM_API_KEY = "test-key";
   process.env.LLM_MODEL = "test-model";
+  // Tests ask far more often than people do. Those about the limit set their own.
+  process.env.LLM_REQUESTS_PER_MINUTE ??= "100000";
 
   // They read the settings above when they are loaded.
   const { db } = await import("../prisma/db.ts");
@@ -35,6 +37,7 @@ export async function startChatApp(
   return {
     db,
     signToken: signIn.signToken,
+    signInAdmin: signIn.admin,
     startServer: async () => {
       const app = await NestFactory.create(ChatModule, { logger: false, forceCloseConnections: true });
       await app.listen(0, "127.0.0.1");

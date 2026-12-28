@@ -1,4 +1,5 @@
 import type { ConnectorId } from '@/lib/connectors/api';
+import type { Message } from '@/lib/message';
 
 /** Something Dolphin did, in words. */
 export interface AgentStep {
@@ -30,6 +31,8 @@ export interface Approval {
   isAlways: boolean;
   /** How it went, once it is approved. */
   outcome: 'running' | 'done' | 'failed' | null;
+  /** `unknown`: the app did not answer, so nobody knows whether it was done. `partly`: some of it did not work. */
+  remark?: 'unknown' | 'partly';
   /** How much of the reply's text was there before it. */
   at: number;
   /** Only while it is pending. */
@@ -46,10 +49,16 @@ export interface ApprovalCard {
   text: string | null;
   hint: string | null;
   isWarning: boolean;
+  /** It takes something away, or cannot be taken back. */
   isRisky: boolean;
+  /** What the button says then, such as "Delete". */
+  yes?: string | null;
 }
 
 export type Decision = 'approve' | 'always' | 'decline';
+
+/** What the user says is wrong with a reply. */
+export type ReportReason = 'untrue' | 'harmful' | 'wrong_action' | 'other';
 
 /** `waiting`: one of its approvals is pending. */
 export type ReplyStatus = 'working' | 'paused' | 'waiting' | 'finished' | 'stopped' | 'failed';
@@ -81,8 +90,12 @@ export interface UserMessage {
   role: 'user';
   text: string;
   createdAt: string;
-  /** Set until the server has the message. */
-  delivery?: 'sending' | 'failed';
+  /**
+   * Set until the server has the message. `failed`: it did not get there. `refused`: the server does not take it as it is.
+   */
+  delivery?: 'sending' | 'failed' | 'refused';
+  /** Why it is refused. */
+  problem?: Message;
   attachments?: Attachment[];
   /** Only for a voice call, which has no text. */
   call?: { seconds: number; isLive: boolean };
@@ -121,6 +134,8 @@ export interface AssistantMessage {
   /** The model could not be reached, and the server is about to ask it again. */
   isRetrying: boolean;
   createdAt: string;
+  /** A reminder, or what a call has put here. Nobody asked for it, so there is no other answer to it. */
+  cameByItself?: true;
   places?: PlacePreview[];
   route?: RoutePreview;
 }

@@ -17,21 +17,24 @@ Application screens and navigation are in `src/app`.
 | --- | --- | --- |
 | `/` | Landing page, for everyone | Opens the chat |
 | `/chat` | Chat, once signed in | Chat, once signed in |
-| `/tasks` | Reminders and scheduled tasks | Same |
+| `/tasks` | Reminders and tasks: what is coming up, and what is over. They are changed in the chat | Same |
 | `/memory` | What Dolphin remembers, to read and delete | Same |
 | `/connections` | Gmail, Calendar, Drive, Docs, Sheets, GitHub and LinkedIn, to connect and disconnect, and what is always approved | Same |
-| `/settings` | Account, notifications, voice, light or dark, shortcuts, whether Dolphin moves, and deleting everything | Same |
+| `/settings` | Account, notifications, what is used of the day, voice, light or dark, shortcuts, whether Dolphin moves, and deleting the data or the account | Same |
 | `/login` | Sign in, or sign up with `?mode=sign-up` | Same |
 
 A file that ends in `.web.tsx` replaces the file with the same name on the web, and stays out of the
 apps. The landing page is `src/components/home-screen.web.tsx` and `src/components/landing`.
 
-- The tasks and replies it shows are real ones, only cut shorter (`tasks.ts`). To change one, give the
-  task to Dolphin and copy what it says.
+- The tasks and replies it shows are real ones, only cut shorter (`tasks.ts`), with the time that they took. To change one, give the
+  task to Dolphin and copy what it says. The page says that they are real, so nothing may be made up.
 - The examples in the hero are in `examples.ts`: tasks in Gmail, LinkedIn, Calendar, GitHub and Sheets that Dolphin did in
   pretend accounts, with `npm run eval:examples` in `server`. To change one, run it again and copy what it made. Show only
-  apps that Dolphin can connect. The next one starts when Dolphin starts its leaps again (`onRound` of `task-sea.tsx`),
-  and waits while the mouse is on the phone.
+  apps that Dolphin can connect. Before its last step each shows the card that the app would show (`use-example.ts`), in the
+  words of `cards.ts` on the server.
+- One example comes after the other. They wait while the mouse is on the phone or the hero is out of sight, and stop for good
+  when the visitor picks one or presses the pause. With less motion they do not start.
+- `overnight.tsx` tells of longer work, which only reads the web. No app of the user may stand there.
 - They run on a phone that lies in the sea (`hero-phone.tsx`), which is made of the parts of the app itself. The sea
   lifts it, hides its lower end behind the waves, and says how much of it is dry (`floatAt` in `sea.ts`).
 - A task typed there stays in the browser (`src/lib/first-task.ts`) and waits in the message box after
@@ -48,7 +51,8 @@ apps. The landing page is `src/components/home-screen.web.tsx` and `src/componen
 - Its headlines are set in Newsreader, which is only for large sizes. Everything else is Instrument Sans.
 
 `npx expo export --platform web` writes each page as HTML to `dist`. Set `EXPO_PUBLIC_SITE_URL` first, so
-shared links show `public/og.jpg`. The host must serve `/chat` from `chat.html`, the other pages in the
+shared links show `public/og.jpg`. All screens are in one script (`asyncRoutes` in `app.json`): a tab that is
+open while a new version goes online would otherwise ask for a screen that is no longer there. The host must serve `/chat` from `chat.html`, the other pages in the
 same way, and unknown addresses from `+not-found.html`.
 
 ## Chat
@@ -62,6 +66,13 @@ the changes it has not confirmed on top. A change that fails is taken away again
 - `follow.ts` listens to a reply while it is written. It reconnects by itself, and asks once a second
   when a host holds streams back.
 - Every request can be sent twice without doing anything twice, because the app picks the ids.
+- What the user does is tried for half a minute, which is longer than a deploy takes. When the app is closed meanwhile, it is
+  tried again as soon as it is back. A message that still did not get out goes once more by itself, up to ten minutes later.
+- A message that did not get through stays with its reason, and can be sent, edited or removed. `kept.ts` keeps it and what is
+  typed in the message box on the device, for each user, until they sign out. Two tabs never write over each other.
+- When the server says that the day is used up, or that Dolphin rests (`limited` in `errors.ts`), nothing is tried again. The
+  words are in `lib/limits.ts`. A 429 or 503 without a code only means "not so fast".
+- While nobody sees the tab, the app asks for news once a minute.
 - A reply comes as messages do: in bubbles, one after another. `bubbles.ts` splits its text, with a list
   or a quote in the bubble of the words before it, and tables and code on cards of their own.
 - Models are fast, and a whole reply is often there within a second. So `use-seated.ts` gives all bubbles
@@ -77,6 +88,10 @@ the changes it has not confirmed on top. A change that fails is taken away again
   can be looked up beside the reply.
 - `src/lib/markdown` reads a reply while it grows. It closes what is half written, so stars, brackets and
   pipes never show, and reads finished blocks only once.
+- A reply stays in the chat for good, so nothing a model writes may stop the app. Read Markdown only with
+  `read-markdown.ts`, which survives any text. A message that still cannot be drawn shows its bare words (`row-boundary.tsx`), and a
+  page that cannot shows `error-screen.tsx`.
+- A link whose words name another address than its own says where it really leads (`links.ts`). Pictures in a reply are never loaded.
 - Before Dolphin changes something in a connected app, `approval-card.tsx` shows what exactly, with Approve now, Always
   approve and Decline. The server writes what is on it. There is one card at a time, and what was decided stays as one
   line in its place. "Always" says first what it means. Typing something else changes or ends it.
@@ -93,19 +108,40 @@ the changes it has not confirmed on top. A change that fails is taken away again
 `npm test` runs the tests of the chat, of growing Markdown, of how Dolphin moves and of the spring that
 sent messages rise on.
 
+## Asking the server
+
+- Neither phones nor Supabase give up on a request that gets no answer. So everything goes through `authorized-fetch.ts`, which
+  ends with its signal also while the session is renewed, or through `authorizedJson`, which has a time limit of its own.
+- The session is kept in parts (`kept-in-parts.ts`), and a new one is written beside the old one. A reader never finds nothing,
+  and the app can be closed at any moment. On an iPhone it is forgotten with the app, though the system would keep it.
+- Supabase limits how often one address can renew a session, and many phones share one. The app takes that for a lost connection.
+  Otherwise Supabase would sign them out.
+- Tests of these run on a phone made of a few lines, `src/testing/native.ts`.
+
+## Signing in
+
+- Links in mails carry a hash (`?token_hash=…&type=…&email=…`, see [AUTH_SETUP.md](../AUTH_SETUP.md)). They work in every browser, and only
+  once somebody presses the button, because programs that check mails open links too. The app signs out again when the account is not the one
+  that the link names. Links from before still work where they were asked for.
+- In a browser Google opens in the same tab. A window of its own would be blocked on a slow connection.
+- Who opens `/tasks` signed out gets there after signing in (`wanted-screen.ts`). It takes only screens of the app.
+- Signing out forgets what is kept on the device: the session, drafts, notifications and who was here.
+
 ## Photos and files
 
 A message can have up to 10 photos and files. Dolphin reads photos, PDFs, Word, Excel, PowerPoint and text files.
 
 - **On the web** they can be dropped anywhere in the window, on every screen (`shell/drop-zone.web.tsx`), pasted into
   the message box, or picked with the plus button. **In the apps** the plus button offers Photos, Camera and Files.
-- `src/lib/attachments/draft.ts` is what waits in the message box, without any React. Each file goes to the server as
-  soon as it is picked. A message that is sent before its files have arrived waits for them, and then goes by itself.
+- `src/lib/attachments/draft.ts` is what waits in the message box, without any React. Files go to the server as
+  soon as they are picked, two at a time. A message that is sent before its files have arrived waits for them, and then goes by itself.
 - `prepare.ts` makes every photo a JPEG of at most 2048 pixels on the device, which also takes out where it was taken.
   `pick.ts` opens the pickers. Both have their own version for the web.
-- `file-kind.ts` refuses what can never be read before anything is uploaded. The server looks at the file itself and
-  has the last word. Both know the same limits.
-- `pictures.ts` says where a picture in the chat is shown from: the device that sent it already has it.
+- `file-kind.ts` refuses what can never be read before anything is uploaded, and says what to do instead. An old Word
+  file and one with a password look the same inside, so its first bytes are looked at too. The server looks at the file
+  itself and has the last word, also on how many there can be in a day.
+- `pictures.ts` says where a picture in the chat is shown from: the device that sent it already has it. One that the
+  user has deleted to make room says so in its place.
 - The pickers work in Expo Go. **The apps need a new build for them**, because their permissions are in `app.json`.
 
 ## The first minute
@@ -126,6 +162,7 @@ name, a voice, and on phones whether it may notify them. Then the empty chat gre
 
 - `src/lib/notifications/device.ts` is what a phone can do, and `device.web.ts` the same for a browser. Nothing else knows the difference. `use-notifications.ts` is what the screens see.
 - `components/shell/attention.tsx` says whether somebody looks at the app, opens the screen that a notification is about, and takes away what they see in the chat now.
+- Signing out also takes away those that are shown, so whoever has the device next does not read them.
 - Whether **this device** is notified is a choice on the device. **What** the user hears about is kept on the server, for all of them.
 - Nobody is asked out of nowhere: only at the welcome on a phone, in Settings, and beside a reminder on the Tasks screen. Browsers block a site for good after a no.
 - `public/sw.js` shows them in browsers. It keeps no pages, so nobody ever gets an old version of the app from it. It always shows something, because Safari takes the permission back from a site that does not.
@@ -155,20 +192,34 @@ pill with the time, Voice, Mute and End, on every screen, and the user goes on t
 
 - `src/lib/call/session.ts` is the call without any React: it opens the microphone, connects, and calls again
   when the line breaks. Who may speak is decided on the server.
+- **A break costs no words.** The app keeps the newest 8 seconds of the microphone (`recent-sound.ts`, in memory only)
+  and sends what was said without a line as soon as there is one. Dolphin's voice plays on from what is here, and
+  `receivedBytes` in `start` tells the server what to say again. Only the server says `drop`.
+- **A dead line says nothing**, so the server beats every 2 seconds. After 6 seconds without any message the app calls
+  again. A beat also says how much was heard there. Do not use `bufferedAmount` for that: the apps do not have it, and
+  a browser leaves out what waits in the system.
+- **At the end the app sends a report** (`report.ts`): what the microphone was set to, how loud it was, how often it
+  gave nothing, and how often and how long the line was gone. Numbers only, no sound and no words.
 - `call-pill.tsx` is all there is to see of a call, and `morph.tsx` lets the label flow from one size to the next.
 - **What Dolphin wants to do in an app opens in the same label** (`call-approval.tsx`), under the controls of the call, and shrinks to what came of it. `use-call-card.ts` takes it from the chat, so it is one question that can be answered in either place. While the call goes on, the chat has only a line for it. A warning stands above the buttons and never scrolls away.
 - Dolphin has the voice of Ishita until the user picks another of the six, and how fast it speaks, in Settings or with the Voice button during a call.
   `src/lib/call/voices.ts` has the list, and the server has the same ids in its own `voices.ts`. A new voice needs
   a sample in `assets/voices` too. The choice stays on the device.
 - `audio-device.ts` plays and records on phones with `react-native-audio-api`, and `audio.web.ts` in browsers.
-  Both ask the device to take Dolphin's voice out of what the microphone hears. **After a change to its version
-  or its settings in `app.json`, the apps need a new build.**
+  Browsers record at 44.1 or 48 kHz, and `microphone.ts` brings that to the 16 kHz of the server. It filters out
+  what is too high for that first, or it comes back as a wrong sound in the voice.
+- **A microphone that is off or taken gives no error**, only silence. `deaf.ts` notices 6 seconds of nothing but zeros,
+  and the call says that Dolphin cannot hear, with a button that opens the microphone again.
+- `audio-device.ts` and `audio.web.ts` ask the device to take Dolphin's voice out of what the microphone hears.
+- **After a change to the version of `react-native-audio-api` or its settings in `app.json`, the apps need a new build.**
 - **Expo Go does not have that library**, so `audio.ts` loads it only when a call starts, and `sample.ts`
   when a sample is played. Never import it at the top of a file that a screen needs: where it is missing, the
   import alone breaks every screen. In Expo Go `audio-expo-go.ts` does
   the job with `expo-audio`. That cannot listen and speak at once, so the microphone rests while Dolphin speaks,
   and a tap on Dolphin cuts it off. `package.json` keeps `expo-audio` out of the apps we build.
-- The same goes for phones before Android 12, which have no echo cancellation for this.
+- The same goes for the Android app: as a call its sound would come out of the small speaker at the ear, and as media,
+  which is loud, it cannot rely on echo cancellation. And for Chrome on phones that
+  cannot do it themselves (`echo.ts`): it takes out the voice of a person in a video call, but not what a page plays.
 - Nothing that is said is shown. The chat shows how long the call was, and Dolphin remembers what it was about.
 - Google Play asks why the app uses a microphone service: the call goes on while the user looks at another app.
 
@@ -186,7 +237,10 @@ one shows, so the chat keeps its position, its draft and the reply it is followi
   looked at. Below that it lies on a card over the chat (frosted on the web), and below 768px it is a
   whole screen that follows a finger from the left. What scrolls sideways itself, such as wide code, goes
   first (`SideScroller`).
-- `src/lib/preferences.ts` keeps the choices from the settings on the device.
+- `src/lib/preferences.ts` keeps the choices from the settings on the device. Only the agreement to calls is for each user: somebody
+  else's yes is none.
+- `announcer.tsx` tells screen readers of replies and questions, on every screen, and not during a call.
+- What loads shows `Waiting`, which says so in words after four seconds. What went wrong gets its button from `ErrorAction`.
 
 To add a screen, put it in `src/app/(app)`, list it in its `_layout.tsx` and in `shell/sections.ts`.
 

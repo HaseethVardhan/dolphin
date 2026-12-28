@@ -2,7 +2,7 @@ import { authorizedJson } from '@/lib/authorized-json';
 
 export type MemoryType = 'semantic' | 'episodic' | 'procedural' | 'prospective';
 export type ReminderStatus = 'pending' | 'waiting_approval' | 'done' | 'cancelled';
-export type ReminderAction = 'complete' | 'cancel' | 'approve' | 'skip' | 'reschedule';
+export type ReminderAction = 'complete' | 'cancel';
 
 export interface ReminderInfo {
   memoryId: string;
@@ -31,10 +31,20 @@ export interface MemoryItem {
   reminder?: ReminderInfo | null;
 }
 
-export async function listMemories(userId: string, type?: MemoryType): Promise<MemoryItem[]> {
-  const query = type ? `?type=${encodeURIComponent(type)}` : '';
-  const result = await authorizedJson<{ memories: MemoryItem[] }>(userId, `/memory${query}`);
-  return result.memories;
+export interface MemoryPage {
+  memories: MemoryItem[];
+  /** How many there are in all. A server from before there were pages does not say, and gives no other page. */
+  total?: number;
+  /** Give it back for the page after this one. */
+  nextBefore?: string | null;
+}
+
+const PAGE = 50;
+
+/** The newest first. */
+export function listMemories(userId: string, type?: MemoryType, before?: string): Promise<MemoryPage> {
+  const query = new URLSearchParams({ limit: String(PAGE), ...(type && { type }), ...(before && { before }) });
+  return authorizedJson(userId, `/memory?${query}`);
 }
 
 export async function deleteMemory(userId: string, id: string): Promise<void> {
@@ -52,14 +62,13 @@ export async function actOnReminder(
   userId: string,
   id: string,
   action: ReminderAction,
-  options: { dueAt?: string; repeatRule?: string } = {},
 ): Promise<MemoryItem> {
   const result = await authorizedJson<{ reminder: MemoryItem }>(
     userId,
     `/memory/reminders/${encodeURIComponent(id)}/action`,
     {
       method: 'POST',
-      body: { action, ...options },
+      body: { action },
     },
   );
   return result.reminder;

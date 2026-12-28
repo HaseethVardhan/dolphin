@@ -14,11 +14,10 @@ interface PaintingProps {
   name: keyof typeof PAINTINGS;
   sizes: string;
   className?: string;
-  /** For the one painting that is on screen first. */
-  isFirst?: boolean;
 }
 
-export function Painting({ name, sizes, className, isFirst = false }: PaintingProps) {
+/** Loaded only where it can be seen: a phone does not show it, and would load half a megabyte for nothing. */
+export function Painting({ name, sizes, className }: PaintingProps) {
   const { widths, fallback } = PAINTINGS[name];
 
   return (
@@ -32,8 +31,7 @@ export function Painting({ name, sizes, className, isFirst = false }: PaintingPr
         alt=""
         className={cn('absolute inset-0 size-full object-cover', className)}
         decoding="async"
-        fetchPriority={isFirst ? 'high' : 'auto'}
-        loading={isFirst ? 'eager' : 'lazy'}
+        loading="lazy"
         src={fallback}
       />
     </picture>

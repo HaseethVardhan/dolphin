@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import type { ModelMessage } from "ai";
 
 import { type OpenCall, openCalls, type ToolCall, type ToolOutput, withOutputs } from "../agent-core/index.ts";
-import { type ConnectorId, CONNECTORS } from "../connectors/catalog.ts";
+import { type ConnectorId, CONNECTORS, isUnique } from "../connectors/catalog.ts";
+import type { Pins } from "../connectors/reply-info.ts";
 import { labelOf } from "./policy.ts";
 
 /** What was right yesterday may be wrong by now, so nothing is done on a yes that comes later than this. */
@@ -24,6 +25,8 @@ export interface Card {
   isWarning: boolean;
   /** It cannot be taken back, or takes something away. */
   isRisky: boolean;
+  /** What the button says then, such as "Delete". Not there in cards from before there was one. */
+  yes?: string | null;
 }
 
 /** Something that Dolphin wants to do in an app of the user, and what the user said to it. */
@@ -41,13 +44,19 @@ export interface Approval {
   app: ConnectorId;
   action: string;
   connectionId: string;
-  /** The account that the user saw. Another one may be connected by the time they decide. */
+  /**
+   * The account that the user saw, and what Composio calls it. Another one may be connected by the time they decide, and not
+   * every app says whose it is.
+   */
   account: string;
+  vendorConnectionId?: string;
   card: Card;
   /** The document that it changes. A yes also covers what else this reply changes in it. */
   target: string | null;
-  /** Who the user saw that a mail goes to. */
+  /** Who the user saw that it goes to: a mail, an invitation or a file. */
   recipients: string[];
+  /** What has to be the same when it is done as it was on the card. */
+  pins?: Pins;
   /** Only for what Dolphin wants to do on a voice call. */
   onCall?: {
     /** The message of the call. */
@@ -82,6 +91,8 @@ export interface ApprovalView {
   isAlways: boolean;
   /** How it went, once the user has agreed. */
   outcome: "running" | "done" | "failed" | null;
+  /** `unknown`: it counts as failed, but it may have been done. `partly`: it counts as done, but not all of it was. */
+  remark?: "unknown" | "partly";
   /** How much of the reply's text was there before it. */
   at: number;
   card: Card | null;
@@ -98,6 +109,12 @@ export function statusOf({ status, askedAt }: Pick<Approval, "status" | "askedAt
   return status === "pending" && now - Date.parse(askedAt) > LASTS_MS ? "expired" : status;
 }
 
+/** Whether an app is still connected with the account that the user saw. Signing in to the same one again changes nothing. */
+export function isForAccount({ app, account, vendorConnectionId }: Approval, now: { externalAccount: string; vendorConnectionId: string }): boolean {
+  if (isUnique(app, account) || vendorConnectionId === undefined) return now.externalAccount === account;
+  return now.vendorConnectionId === vendorConnectionId;
+}
+
 export function isPending(approval: Approval): boolean {
   return statusOf(approval) === "pending";
 }
@@ -112,9 +129,20 @@ export function outcomeOf({ status, output }: Approval): ApprovalView["outcome"]
   return output.type.startsWith("error") ? "failed" : "done";
 }
 
+/** All that say so begin like this: see `uncertainChange`, `NOBODY_KNOWS` and the mail that may have been sent. */
+const NOT_KNOWN = /^It is not known whether/;
+
+function remarkOf({ output }: Approval): ApprovalView["remark"] {
+  if (output?.type === "error-text") return NOT_KNOWN.test(output.value) ? "unknown" : undefined;
+  const value = output?.type === "json" ? output.value : null;
+  const isPartly = typeof value === "object" && value !== null && "failed" in value && Array.isArray(value.failed) && value.failed.length > 0;
+  return isPartly ? "partly" : undefined;
+}
+
 export function toView(approval: Approval, at: number): ApprovalView {
   const { id, tool, subject, app, action, account, card, isAlways } = approval;
   const status = statusOf(approval);
+  const remark = remarkOf(approval);
   return {
     id,
     tool,
@@ -123,6 +151,7 @@ export function toView(approval: Approval, at: number): ApprovalView {
     status,
     isAlways,
     outcome: outcomeOf(approval),
+    ...(remark && { remark }),
     at,
     card: status === "pending" ? card : null,
     scope: approval.isException ? null : labelOf({ app, id: action }),
@@ -205,12 +234,21 @@ export function isOfCall(approvals: Approval[], callId?: string): boolean {
   return approvals.some(({ onCall }) => onCall !== undefined && (callId === undefined || onCall.id === callId));
 }
 
+/** What says which event is changed and how, and not what of it. */
+const NO_CHANGE = new Set(["eventId", "calendarId", "timezone", "sendUpdates"]);
+
 /**
  * The same for something and for the same with a change in it: a mail to the same people about the same, or an event with
  * that name on that day. When in doubt they are two things, because one more card can be seen and one that is gone cannot.
  */
 export function purposeOf({ tool, input }: ToolCall, recipients: string[]): string {
-  const { threadId, messageId, eventId, subject, summary, startDatetime, startDate } = (input ?? {}) as Record<string, unknown>;
+  const values = (input ?? {}) as Record<string, unknown>;
+  const { threadId, messageId, eventId, subject, summary, startDatetime, startDate } = values;
+  if (tool === "patch_event") {
+    // Moving an event and giving it a place are two things, and another time for it is not.
+    const changes = Object.keys(values).flatMap((key) => (NO_CHANGE.has(key) ? [] : [key.replace(/^(start|end)Time$/, "time")]));
+    return JSON.stringify([tool, eventId, ...[...new Set(changes)].sort()]);
+  }
   const day = String(startDatetime ?? startDate ?? "").slice(0, 10);
   const name = String(subject ?? summary ?? "").trim().toLowerCase();
   const about = [...recipients.map((address) => address.toLowerCase()).sort(), eventId, threadId ?? messageId, name, day].filter(Boolean);

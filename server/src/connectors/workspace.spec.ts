@@ -12,6 +12,7 @@ import { allowAll } from "../testing/allow.ts";
 import { startChatApp } from "../testing/chat-app.ts";
 import { startComposio } from "../testing/composio-server.ts";
 import { replyWithText, replyWithToolCalls, type Respond } from "../testing/model-server.ts";
+import { dayOf } from "../usage/limits.ts";
 
 const APP = "http://localhost:8081/connections";
 const ADDRESS = "asha@gmail.com";
@@ -24,16 +25,12 @@ let userId: string;
 let token: string;
 let responses: Respond[];
 let asked: string[];
-let MOST_BYTES: number;
-let MOST_FILES_A_DAY: number;
 
 before(async () => {
   chat = await startChatApp((body, response) => {
     asked.push(body);
     (responses.shift() ?? replyWithText(["Done."]))(response);
   });
-  // It opens the database when it is loaded, so it has to wait until that is the one of the test.
-  ({ MOST_BYTES, MOST_FILES_A_DAY } = await import("../files/attachment.service.ts"));
   composio = await startComposio(ADDRESS);
   ({ app, url } = await chat.startServer());
 });
@@ -60,6 +57,7 @@ beforeEach(async () => {
 afterEach(() => {
   delete process.env.NODE_ENV;
   delete process.env.WEB_APP_URL;
+  delete process.env.FILES_PER_DAY;
 });
 
 async function ask(method: string, path: string, body?: object, as = token) {
@@ -92,6 +90,10 @@ async function say(text: string, ...steps: Respond[]) {
   const replyId = randomUUID();
   const sent = await ask("POST", "/chat/messages", { id: randomUUID(), replyId, text, attachmentIds: [] });
   assert.ok(sent.status < 300, JSON.stringify(sent.body));
+  return ended(replyId);
+}
+
+async function ended(replyId: string) {
   for (let tries = 0; tries < 200; tries++) {
     const { reply } = (await ask("GET", `/chat/replies/${replyId}`)).body;
     if (reply.status !== "working") return reply;
@@ -104,7 +106,7 @@ const call = (name: string, input: object) => replyWithToolCalls([[name, input]]
 const did = (tool: string) => composio.requests.filter((request) => request.tool === tool);
 
 describe("connecting Google Drive, Docs, and Sheets", () => {
-  it("connects Drive via GOOGLEDRIVE_GET_ABOUT and reuses its email for Docs and Sheets", async () => {
+  it("connects Drive via GOOGLEDRIVE_GET_ABOUT, and does not say whose Docs and Sheets are", async () => {
     await connect("google_drive");
     const drive = await connector("google_drive");
     assert.equal(drive.status, "active");
@@ -114,13 +116,13 @@ describe("connecting Google Drive, Docs, and Sheets", () => {
     await connect("google_docs");
     const docs = await connector("google_docs");
     assert.equal(docs.status, "active");
-    assert.equal(docs.account, ADDRESS);
+    assert.equal(docs.account, "Google Docs");
     assert.equal(did("GOOGLEDOCS_SEARCH_DOCUMENTS").length, 1);
 
     await connect("google_sheets");
     const sheets = await connector("google_sheets");
     assert.equal(sheets.status, "active");
-    assert.equal(sheets.account, ADDRESS);
+    assert.equal(sheets.account, "Google Sheets");
     assert.equal(did("GOOGLESHEETS_SEARCH_SPREADSHEETS").length, 1);
   });
 
@@ -142,7 +144,7 @@ describe("connecting Google Drive, Docs, and Sheets", () => {
     const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
     const { status, body } = await ask("POST", "/connectors/complete", { attempt });
     assert.equal(status, 403);
-    assert.match(body.message, /callback verification/);
+    assert.match(body.message, /Google Docs cannot be connected yet/);
   });
 
   it("disconnects Drive cleanly", async () => {
@@ -150,14 +152,39 @@ describe("connecting Google Drive, Docs, and Sheets", () => {
     assert.deepEqual((await ask("DELETE", "/connectors/google_drive")).body, { isRevoked: true });
     assert.equal((await connector("google_drive")).status, "not_connected");
   });
+
+  it("takes Dolphin off the list at Google only with the last app, because that ends all of them", async () => {
+    await connect("google_drive");
+    await connect("google_docs");
+    composio.revoked.length = 0;
+    assert.deepEqual((await ask("DELETE", "/connectors/google_docs")).body, { isRevoked: true });
+    assert.equal(composio.revoked.length, 0);
+    assert.equal(composio.accounts.size, 1, "Composio has forgotten it all the same");
+    assert.equal((await connector("google_drive")).status, "active");
+    await ask("DELETE", "/connectors/google_drive");
+    assert.equal(composio.revoked.length, 1);
+  });
+
+  it("lets go of all apps at once when the user deletes everything, also while Composio is away", async () => {
+    await connect("google_drive");
+    await connect("google_docs");
+    await say("Make a folder", call("drive_create_folder", { name: "Reports" }));
+    await ask("POST", "/connectors/google_sheets/start", { returnUrl: APP });
+    const accounts = [...composio.accounts.keys()].sort();
+    assert.equal(accounts.length, 3);
+    composio.isAway = true;
+    assert.ok((await ask("DELETE", "/memory/account")).status < 300);
+    const { AccountDeletion, AuditLogEntry, ConnectionAttempt, ConnectorConnection } = chat.db.orm.public;
+    const left = [await AuditLogEntry.where({ userId }).all(), await ConnectionAttempt.where({ userId }).all(), await ConnectorConnection.where({ userId }).all()];
+    assert.deepEqual(left, [[], [], []]);
+    const deletion = await AccountDeletion.first({ userId });
+    assert.deepEqual([[...(deletion?.vendorConnectionIds ?? [])].sort(), deletion?.isAccount], [accounts, false]);
+    composio.isAway = false;
+  });
 });
 
 describe("Google Drive, Docs, and Sheets tools in chat", () => {
-  it("gates all 19 Drive, 46 Docs, and 50 Sheets custom tools until connected", async () => {
-    assert.equal(DRIVE_TOOLS.length, 19);
-    assert.equal(DOCS_TOOLS.length, 46);
-    assert.equal(SHEETS_TOOLS.length, 50);
-
+  it("gates all Drive, Docs, and Sheets custom tools until connected", async () => {
     await say("Find my files");
     assert.doesNotMatch(asked[0], /"drive_find_file"/);
     assert.doesNotMatch(asked[0], /"docs_search_documents"/);
@@ -168,9 +195,11 @@ describe("Google Drive, Docs, and Sheets tools in chat", () => {
     await connect("google_sheets");
     await say("Find my files");
     const payload = asked.at(-1) ?? "";
-    for (const tool of [...DRIVE_TOOLS, ...DOCS_TOOLS, ...SHEETS_TOOLS]) {
+    // The others are found by a search, see `find-app-tool.ts`.
+    for (const tool of ["drive_find_file", "docs_search_documents", "sheets_append_values", "findAppTool"]) {
       assert.match(payload, new RegExp(`"${tool}"`), `expected ${tool} to be offered`);
     }
+    assert.doesNotMatch(payload, /"sheets_create_chart"/);
   });
 
   it("executes Drive, Docs, and Sheets operations directly, tags sourceConnectionId, and deduplicates creates", async () => {
@@ -179,7 +208,7 @@ describe("Google Drive, Docs, and Sheets tools in chat", () => {
     await connect("google_sheets");
 
     const reply = await say(
-      "Work on my Drive, Docs, and Sheets",
+      "Work on my Drive, Docs, and Sheets, and share with ravi@example.com",
       call("drive_find_file", { q: "name contains 'Budget'" }),
       call("drive_create_folder", { name: "Reports" }),
       call("drive_create_folder", { name: "Reports" }),
@@ -214,62 +243,138 @@ describe("Google Drive, Docs, and Sheets tools in chat", () => {
     const row = await chat.db.orm.public.ChatMessage.first({ id: reply.id });
     assert.notEqual(row?.sourceConnectionId, null);
   });
+
+  const row = (words: string) => call("sheets_append_values", { spreadsheetId: "s", range: "Bills!A:B", valueInputOption: "RAW", values: [[words]] });
+  const rows = () => did("GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND").map(({ arguments: input }) => (input.values as string[][])[0]?.[0]);
+
+  it("adds a row once, also when the reply is paused in the middle or written again", async () => {
+    await connect("google_sheets");
+    let finish = () => {};
+    composio.answer = ({ tool }, response) => {
+      if (!tool.endsWith("VALUES_APPEND")) return false;
+      finish = () => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ data: { updates: { updatedRows: 1 } }, successful: true, error: null, log_id: "l" }));
+      };
+      return true;
+    };
+    responses.push(row("500"));
+    const id = randomUUID();
+    await ask("POST", "/chat/messages", { id: randomUUID(), replyId: id, text: "Add 500", attachmentIds: [] });
+    for (let tries = 0; tries < 200 && rows().length === 0; tries++) await delay(25);
+    await ask("POST", `/chat/replies/${id}/pause`, {});
+    finish();
+    await delay(100);
+    composio.answer = undefined;
+    responses.push(row("500"));
+    await ask("POST", `/chat/replies/${id}/resume`, {});
+    await ended(id);
+    assert.deepEqual(rows(), ["500"]);
+    assert.match(asked.at(-1) ?? "", /already_done/);
+
+    responses.push(row("500"));
+    const again = randomUUID();
+    await ask("POST", `/chat/replies/${id}/replace`, { id: again });
+    await ended(again);
+    assert.deepEqual(rows(), ["500"]);
+  });
+
+  it("adds two of the same when one reply asks for two, and makes two files of one name with different words", async () => {
+    await connect("google_sheets");
+    await connect("google_drive");
+    const file = (text_content: string) => call("drive_create_file_from_text", { file_name: "Notes", text_content });
+    await say("Add it twice", row("500"), row("500"), row("600"), file("one"), file("two"), file("two"));
+    assert.deepEqual(rows(), ["500", "500", "600"]);
+    assert.deepEqual(did("GOOGLEDRIVE_CREATE_FILE_FROM_TEXT").map(({ arguments: input }) => input.text_content), ["one", "two"]);
+  });
+
+  it("says that the Drive is full, and not to try again in a minute", async () => {
+    await connect("google_drive");
+    composio.answer = ({ tool }, response) => {
+      if (tool !== "GOOGLEDRIVE_CREATE_FOLDER") return false;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ data: {}, successful: false, error: "The user's Drive storage quota has been exceeded.", log_id: "l" }));
+      return true;
+    };
+    await say("Make a folder", call("drive_create_folder", { name: "Reports" }));
+    assert.match(asked.at(-1) ?? "", /storage is full/);
+  });
 });
 
-describe("downloaded/exported file limits (shared with attachments)", () => {
-  it("saves downloaded Drive files and exported Docs/Sheets into Attachment table", async () => {
+describe("how much Dolphin may ask the apps", () => {
+  const find = (nth: number): [string, object] => ["drive_find_file", { q: `file ${nth}` }];
+
+  it("looks up 40 things for one reply, and then says so", async () => {
+    await connect("google_drive");
+    const steps = Array.from({ length: 6 }, (_, step) => replyWithToolCalls(Array.from({ length: 8 }, (_, nth) => find(step * 8 + nth))));
+    await say("Find all of them", ...steps);
+    assert.equal(did("GOOGLEDRIVE_FIND_FILE").length, 40);
+    assert.match(asked.at(-1) ?? "", /as often as one reply allows/);
+    await say("One more", replyWithToolCalls([find(1)]));
+    assert.equal(did("GOOGLEDRIVE_FIND_FILE").length, 41);
+  });
+});
+
+describe("files that Dolphin opens in Drive, Docs and Sheets", () => {
+  const kept = () => chat.db.orm.public.Attachment.where({ userId }).all();
+  const filesOfToday = async () => (await chat.db.orm.public.Usage.first({ userId, day: dayOf(), kind: "files" }))?.used ?? 0;
+
+  it("gives the model what is in them, and keeps none", async () => {
     await connect("google_drive");
     await connect("google_docs");
     await connect("google_sheets");
-
     composio.downloadName = "notes.txt";
-    composio.downloadMime = "text/plain";
-    composio.downloadBytes = Buffer.from("Important project notes");
+    composio.downloadBytes = Buffer.from("The rent is 24,000 rupees");
 
-    await say(
-      "Download and export files",
+    for (const step of [
       call("drive_download_file", { fileId: "file-1" }),
       call("drive_export_workspace_file", { fileId: "doc-1", mimeType: "text/plain" }),
       call("docs_export_document_as_pdf", { file_id: "doc-1" }),
       call("sheets_export_drive_file", { file_id: "sheet-1", mime_type: "text/csv" }),
       call("sheets_export_sheet_as_pdf", { spreadsheet_id: "sheet-1", sheet_id: 0 }),
-    );
-
-    const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
-    assert.equal(rows.length, 5);
-    assert.match(asked[1], /"status\\":\\"downloaded/);
-    assert.match(asked[1], /attachmentId/);
-  });
-
-  it("blocks files larger than the 20 MB attachment limit", async () => {
-    await connect("google_drive");
-    composio.downloadContentLength = MOST_BYTES + 1;
-
-    await say("Download huge file", call("drive_download_file", { fileId: "huge-1" }));
-    assert.match(asked.at(-1) ?? "", /20 MB/);
-    const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
-    assert.equal(rows.length, 0);
-  });
-
-  it("blocks further downloads when the user hits the 100 files/24h shared attachment limit", async () => {
-    await connect("google_drive");
-    // Seed 100 attachment records for today (simulating prior uploads + downloads).
-    const payload = new Uint8Array(Buffer.from("x"));
-    for (let i = 0; i < MOST_FILES_A_DAY; i++) {
-      await chat.db.orm.public.Attachment.create({
-        id: randomUUID(),
-        userId,
-        name: `seed-${i}.txt`,
-        kind: "text",
-        size: 1,
-        bytes: payload,
-      });
+    ]) {
+      await say("What is the rent?", step);
+      const result = JSON.stringify(JSON.parse(asked.at(-1) ?? "").messages.at(-1));
+      assert.match(result, /The rent is 24,000 rupees/);
+      assert.doesNotMatch(result, /attachmentId/);
     }
+    assert.deepEqual(await kept(), []);
+    assert.equal(await filesOfToday(), 5);
+  });
 
-    await say("Download one more file", call("drive_download_file", { fileId: "over-limit" }));
-    // Refused before even hitting Composio!
-    assert.equal(did("GOOGLEDRIVE_DOWNLOAD_FILE").length, 0);
-    assert.match(asked.at(-1) ?? "", /100 files per 24 hours/);
+  it("gives the model only the start of a long one, and says so", async () => {
+    await connect("google_drive");
+    composio.downloadBytes = Buffer.from(`${"word ".repeat(5_000)}THE END`);
+    await say("What does it say?", call("drive_download_file", { fileId: "file-1" }));
+    assert.match(asked.at(-1) ?? "", /only the start of it/);
+    assert.doesNotMatch(asked.at(-1) ?? "", /THE END/);
+  });
+
+  it("refuses one of more than 20 MB", async () => {
+    await connect("google_drive");
+    composio.downloadContentLength = 20 * 1024 * 1024 + 1;
+    await say("Open the huge file", call("drive_download_file", { fileId: "huge-1" }));
+    assert.match(asked.at(-1) ?? "", /20 MB/);
+    assert.equal(await filesOfToday(), 0);
+  });
+
+  it("opens no more than a day allows, also when the model asks for many at once", async () => {
+    await connect("google_drive");
+    process.env.FILES_PER_DAY = "2";
+    await say(
+      "Open all of them",
+      replyWithToolCalls(Array.from({ length: 5 }, (_, index): [string, unknown] => ["drive_download_file", { fileId: `file-${index}` }])),
+    );
+    assert.equal(await filesOfToday(), 2);
+    const results = JSON.stringify(JSON.parse(asked.at(-1) ?? "").messages.slice(-5));
+    assert.equal(results.match(/Hello from Google Drive/g)?.length, 2);
+    assert.equal(results.match(/as many files as one day allows/g)?.length, 3);
+
+    const before = did("GOOGLEDRIVE_DOWNLOAD_FILE").length;
+    await say("And one more", call("drive_download_file", { fileId: "file-9" }));
+    // Composio is not even asked.
+    assert.equal(did("GOOGLEDRIVE_DOWNLOAD_FILE").length, before);
+    assert.match(asked.at(-1) ?? "", /as many files as one day allows/);
   });
 
   it("handles null optional fields in export responses and refuses unsupported file types", async () => {
@@ -300,7 +405,7 @@ describe("downloaded/exported file limits (shared with attachments)", () => {
     composio.downloadMime = "application/octet-stream";
 
     await say("Export unsupported file", call("drive_export_workspace_file", { fileId: "doc-1", mimeType: "application/zip" }));
-    assert.match(asked.at(-1) ?? "", /cannot be saved or read/);
+    assert.match(asked.at(-1) ?? "", /cannot be read/);
     const rows = await chat.db.orm.public.Attachment.where({ userId }).all();
     assert.equal(rows.length, 0);
   });

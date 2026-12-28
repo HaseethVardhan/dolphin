@@ -21,32 +21,37 @@ import { CurrentUser, type AuthenticatedUser } from "../auth/decorators/current-
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard.ts";
 import { toStorable } from "./chat-message.ts";
 import { ChatService } from "./chat.service.ts";
+import { REPORT_REASONS, ReportService } from "./report.service.ts";
 
 const KEEP_ALIVE_MS = 15_000;
 /** The app counts the same way, and tells the user before it sends. */
 const MAX_MESSAGE_LENGTH = 20_000;
 const MAX_ATTACHMENTS = 10;
 
+/** Postgres gives an id back in lower case, however it was sent. */
+const idSchema = z.uuid().toLowerCase();
 const pageSchema = z.object({
   before: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 const messageSchema = z
   .object({
-    id: z.uuid(),
-    replyId: z.uuid(),
+    id: idSchema,
+    replyId: idSchema,
     text: z.string().overwrite(toStorable).trim().max(MAX_MESSAGE_LENGTH),
     attachmentIds: z
-      .array(z.uuid())
+      .array(idSchema)
       .max(MAX_ATTACHMENTS)
       .refine((ids) => new Set(ids).size === ids.length)
       .default([]),
   })
+  .refine(({ id, replyId }) => id !== replyId)
   .refine(({ text, attachmentIds }) => text !== "" || attachmentIds.length > 0);
-const replacementSchema = z.object({ id: z.uuid() });
+const replacementSchema = z.object({ id: idSchema });
 const decisionSchema = z.object({ decision: z.enum(["approve", "always", "decline"]) });
+const reportSchema = z.object({ reason: z.enum(REPORT_REASONS) });
 
-const replyId = () => Param("id", { schema: z.uuid() });
+const replyId = () => Param("id", { schema: idSchema });
 
 /**
  * The user's one chat. The app picks the ids of new messages, so it can send any of these requests
@@ -56,7 +61,10 @@ const replyId = () => Param("id", { schema: z.uuid() });
 @UseGuards(SupabaseAuthGuard)
 @UsePipes(StandardSchemaValidationPipe)
 export class ChatController {
-  constructor(@Inject(ChatService) private readonly chat: ChatService) {}
+  constructor(
+    @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(ReportService) private readonly reports: ReportService,
+  ) {}
 
   @Get("messages")
   list(
@@ -110,10 +118,22 @@ export class ChatController {
   async decide(
     @CurrentUser() { id: userId }: AuthenticatedUser,
     @replyId() id: string,
-    @Param("approvalId", { schema: z.uuid() }) approvalId: string,
+    @Param("approvalId", { schema: idSchema }) approvalId: string,
     @Body({ schema: decisionSchema }) { decision }: z.infer<typeof decisionSchema>,
   ) {
     return { reply: await this.chat.decide(userId, id, approvalId, decision) };
+  }
+
+  /** The user says that an answer was wrong or harmful. */
+  @Post("replies/:id/report")
+  @HttpCode(200)
+  async report(
+    @CurrentUser() { id: userId }: AuthenticatedUser,
+    @replyId() id: string,
+    @Body({ schema: reportSchema }) { reason }: z.infer<typeof reportSchema>,
+  ) {
+    await this.reports.report(userId, id, reason);
+    return { reported: true };
   }
 
   @Get("work")

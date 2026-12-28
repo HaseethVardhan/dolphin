@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Logger } from "@nestjs/common";
 import { z } from "zod";
 
+
 const logger = new Logger("Exa");
 
 const exaEnvSchema = z.object({

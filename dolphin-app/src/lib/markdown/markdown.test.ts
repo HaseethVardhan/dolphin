@@ -7,6 +7,7 @@ import { lexer } from 'marked';
 
 import { fitColumns, needOf } from './columns';
 import { isRightToLeft, toPlainText } from './plain-text';
+import { readMarkdown } from './read-markdown';
 import { MarkdownReader } from './reader';
 import { closeMarks } from './unfinished';
 
@@ -196,5 +197,44 @@ describe('fitColumns', () => {
     const widths = fitColumns(needs, 50);
     assert.ok(widths.every((width, index) => width >= needs[index].least));
     assert.equal(widths[1], 160);
+  });
+});
+
+describe('text that no person would write', () => {
+  const many = (mark: string) => (count: number) => `${mark.repeat(count)}a`;
+  const cases: [string, (count: number) => string][] = [
+    ['quotes', many('>')],
+    ['quotes with spaces', many('> ')],
+    ['points', many('- ')],
+    ['numbers', many('1. ')],
+    ['all of them in turns', many('> - 1. ')],
+    ['bold words that never end', many('**a ')],
+    ['slanted words that never end', many('*a ')],
+    ['crossed out words that never end', many('~~a ')],
+    ['brackets', many('[')],
+  ];
+
+  for (const [name, make] of cases) {
+    it(`reads ${name}, whole and while it is written`, () => {
+      const text = make(20_000);
+      for (const isWhole of [true, false]) {
+        const blocks = new MarkdownReader().read(text, isWhole);
+        assert.ok(blocks.length > 0);
+      }
+      assert.ok(toPlainText(text).endsWith('a'));
+    });
+  }
+
+  it('keeps every block in its place', () => {
+    const text = `Before\n\n${'> '.repeat(500)}deep\n\nAfter`;
+    assert.equal(readMarkdown(text).map(({ raw }) => raw).join('').length, text.length);
+    assert.equal(readMarkdown(text).at(-1)?.raw, 'After');
+  });
+
+  it('leaves lines across and normal lists alone', () => {
+    const across = '- '.repeat(100).trim();
+    assert.deepEqual(readMarkdown(across).map(({ type }) => type), ['hr']);
+    const text = '> - one\n>   1. two\n\n* * *\n\n- a\n  - b\n    - c';
+    assert.deepEqual(readMarkdown(text), lexer(text));
   });
 });

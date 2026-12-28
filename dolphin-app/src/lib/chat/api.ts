@@ -1,32 +1,38 @@
-import { fetch } from 'expo/fetch';
-
-import { apiBaseUrl } from '@/lib/api';
-import { ChatError, noSessionError, toChatError } from '@/lib/chat/errors';
+import { authorizedFetch as fetchAsUser, tokenOf } from '@/lib/authorized-fetch';
+import { ChatError, toChatError } from '@/lib/chat/errors';
 import type {
   AssistantMessage,
   ChatMessage,
   ChatPage,
   Decision,
   ReplyEvent,
+  ReportReason,
   WorkNews,
 } from '@/lib/chat/types';
-import { requireSupabaseClient } from '@/lib/supabase';
+import { watchSilence } from '@/lib/time-limit';
 
+export { watchSilence };
+
+/** Each ends when its signal says so, and none waits for ever. */
 export interface ChatApi {
-  loadPage: (before?: number) => Promise<ChatPage>;
-  send: (message: {
-    id: string;
-    replyId: string;
-    text: string;
-    attachmentIds: string[];
-  }) => Promise<ChatMessage[]>;
-  act: (replyId: string, action: 'pause' | 'resume') => Promise<AssistantMessage>;
+  loadPage: (before: number | null, signal: AbortSignal) => Promise<ChatPage>;
+  send: (
+    message: { id: string; replyId: string; text: string; attachmentIds: string[] },
+    signal: AbortSignal,
+  ) => Promise<ChatMessage[]>;
+  act: (replyId: string, action: 'pause' | 'resume', signal: AbortSignal) => Promise<AssistantMessage>;
   /** Only the first decision counts. */
-  decide: (replyId: string, approvalId: string, decision: Decision) => Promise<AssistantMessage>;
-  replace: (replyId: string, newId: string) => Promise<AssistantMessage>;
+  decide: (
+    replyId: string,
+    approvalId: string,
+    decision: Decision,
+    signal: AbortSignal,
+  ) => Promise<AssistantMessage>;
+  replace: (replyId: string, newId: string, signal: AbortSignal) => Promise<AssistantMessage>;
   read: (replyId: string, signal: AbortSignal) => Promise<AssistantMessage>;
   loadWork: (signal: AbortSignal) => Promise<WorkNews>;
-  stopWork: () => Promise<WorkNews>;
+  stopWork: (signal: AbortSignal) => Promise<WorkNews>;
+  report: (replyId: string, reason: ReportReason, signal: AbortSignal) => Promise<void>;
   /** Ends when the connection does. Throws when nothing arrives for a while. */
   stream: (replyId: string, signal: AbortSignal) => AsyncIterable<ReplyEvent>;
 }
@@ -45,19 +51,22 @@ export function createChatApi(userId: string): ChatApi {
     (await request<{ reply: AssistantMessage }>(`/replies/${path}`, options)).reply;
 
   return {
-    loadPage: (before) =>
-      request(`/messages?limit=${PAGE_SIZE}${before === undefined ? '' : `&before=${before}`}`),
-    send: async (message) =>
-      (await request<{ messages: ChatMessage[] }>('/messages', { body: message })).messages,
-    act: (replyId, action) => requestReply(`${replyId}/${action}`, { body: {} }),
-    decide: (replyId, approvalId, decision) =>
-      requestReply(`${replyId}/approvals/${approvalId}`, { body: { decision } }),
-    replace: (replyId, newId) => requestReply(`${replyId}/replace`, { body: { id: newId } }),
+    loadPage: (before, signal) =>
+      request(`/messages?limit=${PAGE_SIZE}${before === null ? '' : `&before=${before}`}`, { signal }),
+    send: async (message, signal) =>
+      (await request<{ messages: ChatMessage[] }>('/messages', { body: message, signal })).messages,
+    act: (replyId, action, signal) => requestReply(`${replyId}/${action}`, { body: {}, signal }),
+    decide: (replyId, approvalId, decision, signal) =>
+      requestReply(`${replyId}/approvals/${approvalId}`, { body: { decision }, signal }),
+    replace: (replyId, newId, signal) => requestReply(`${replyId}/replace`, { body: { id: newId }, signal }),
     read: (replyId, signal) => requestReply(replyId, { signal }),
     loadWork: (signal) => request('/work', { signal }),
-    stopWork: () => request('/work/stop', { body: {} }),
+    stopWork: (signal) => request('/work/stop', { body: {}, signal }),
+    report: (replyId, reason, signal) => request(`/replies/${replyId}/report`, { body: { reason }, signal }),
 
     async *stream(replyId, signal) {
+      // Renewing the session can take longer than the server does, and says nothing about the stream.
+      await renewed(userId, signal);
       const watch = watchSilence(signal, FIRST_EVENT_MS);
       let hasHeard = false;
       try {
@@ -91,6 +100,17 @@ export function createChatApi(userId: string): ChatApi {
   };
 }
 
+async function renewed(userId: string, signal: AbortSignal): Promise<void> {
+  const watch = watchSilence(signal, REQUEST_MS);
+  try {
+    await tokenOf(userId, watch.signal);
+  } catch (error) {
+    throw toChatError(error);
+  } finally {
+    watch.end();
+  }
+}
+
 interface RequestOptions {
   body?: object;
   signal?: AbortSignal;
@@ -115,65 +135,6 @@ async function send<T>(
   }
 }
 
-export async function authorizedFetch(
-  userId: string,
-  path: string,
-  init: { method?: string; body?: string | Blob; type?: string; signal: AbortSignal },
-) {
-  const { type = 'application/json', ...options } = init;
-  const { auth } = requireSupabaseClient();
-  const fetchAs = (accessToken: string) =>
-    fetch(`${apiBaseUrl}/chat${path}`, {
-      ...options,
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': type },
-    });
-
-  const { data, error } = await auth.getSession();
-  if (!data.session) throw noSessionError(error);
-  if (data.session.user.id !== userId) throw new ChatError('signed-out');
-  let response = await fetchAs(data.session.access_token);
-
-  if (response.status === 401) {
-    const refreshed = await auth.refreshSession();
-    if (!refreshed.data.session) throw noSessionError(refreshed.error);
-    if (refreshed.data.session.user.id !== userId) throw new ChatError('signed-out');
-    response = await fetchAs(refreshed.data.session.access_token);
-    if (response.status === 401) throw new ChatError('signed-out');
-  }
-  if (response.ok) return response;
-
-  const isRefusal = response.status < 500 && response.status !== 408 && response.status !== 429;
-  throw new ChatError(
-    isRefusal ? 'rejected' : 'unreachable',
-    `Status ${response.status}`,
-    response.status,
-  );
-}
-
-/** Aborts when the caller does, or when `extend` is not called in time. */
-export function watchSilence(signal: AbortSignal | undefined, firstMs: number) {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  let hasExpired = false;
-  const expire = () => {
-    hasExpired = true;
-    abort();
-  };
-  let timer = setTimeout(expire, firstMs);
-  signal?.addEventListener('abort', abort);
-  if (signal?.aborted) abort();
-
-  return {
-    signal: controller.signal,
-    extend: (ms: number) => {
-      clearTimeout(timer);
-      timer = setTimeout(expire, ms);
-    },
-    hasExpired: () => hasExpired,
-    end: () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-      controller.abort();
-    },
-  };
+export function authorizedFetch(userId: string, path: string, init: Parameters<typeof fetchAsUser>[2]) {
+  return fetchAsUser(userId, `/chat${path}`, init);
 }

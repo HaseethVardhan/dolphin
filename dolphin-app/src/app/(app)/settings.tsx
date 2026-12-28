@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { VoiceList } from '@/components/call/voice-picker';
+import { DeleteAccount } from '@/components/delete-account';
 import { DeleteData } from '@/components/delete-data';
 import { KeyboardCard } from '@/components/keyboard-card';
 import { NotificationsCard } from '@/components/notifications/notifications-card';
@@ -11,9 +12,12 @@ import { Avatar } from '@/components/shell/avatar';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { InlineLink } from '@/components/ui/inline-link';
 import { Segmented } from '@/components/ui/segmented';
 import { Text } from '@/components/ui/text';
 import { Toggle } from '@/components/ui/toggle';
+import { UsageCard } from '@/components/usage-card';
+import { CONTACT_EMAIL } from '@/lib/contact';
 import type { Message } from '@/lib/message';
 import { type Preferences, setPreference, usePreference } from '@/lib/preferences';
 import { useAuth } from '@/providers/auth-provider';
@@ -35,12 +39,15 @@ export default function SettingsScreen() {
   const isMotionReduced = useReducedMotion();
 
   return (
-    <SectionScreen title="Settings" intro="Your account, and how Dolphin sounds and looks on this device.">
+    <SectionScreen title="Settings" intro="Your account, and how Dolphin sounds and looks.">
       <Account />
       {user ? <NotificationsCard userId={user.id} /> : null}
+      {user ? <UsageCard userId={user.id} /> : null}
       <Card>
         <View>
-          <Text variant="title">Voice on calls</Text>
+          <Text level={2} variant="title">
+            Voice on calls
+          </Text>
           <Text variant="small" tone="soft">
             Tap one to hear it. You can change it during a call too.
           </Text>
@@ -48,19 +55,22 @@ export default function SettingsScreen() {
         <VoiceList />
       </Card>
       <Card>
-        <View className="gap-3">
-          <Text variant="title">Appearance</Text>
-          <Segmented
-            label="Appearance"
-            options={THEMES}
-            value={theme}
-            onChange={(next) => setPreference('theme', next)}
-          />
-        </View>
-        <View className="-mx-4 h-px bg-border" />
+        <Text level={2} variant="title">
+          Appearance
+        </Text>
+        <Segmented
+          label="Appearance"
+          options={THEMES}
+          value={theme}
+          onChange={(next) => setPreference('theme', next)}
+        />
+      </Card>
+      <Card>
         <View className="flex-row items-center gap-4">
           <View className="flex-1">
-            <Text variant="title">Let Dolphin move</Text>
+            <Text level={2} variant="title">
+              Let Dolphin move
+            </Text>
             <Text variant="small" tone="soft">
               {isMotionReduced
                 ? 'Your device asks for less motion, so Dolphin stays still.'
@@ -76,7 +86,9 @@ export default function SettingsScreen() {
         </View>
       </Card>
       <KeyboardCard />
+      <Help />
       {user ? <DeleteData userId={user.id} /> : null}
+      {user ? <DeleteAccount userId={user.id} /> : null}
     </SectionScreen>
   );
 }
@@ -98,13 +110,14 @@ function Account() {
   return (
     <View className="gap-3">
       <Card>
-        <View className="flex-row items-center gap-3">
+        <View className="flex-row flex-wrap items-center gap-3">
           <Avatar email={email} />
-          <View className="min-w-0 flex-1">
+          {/* Wide enough to say which account it is. On a phone the button goes under it. */}
+          <View className="min-w-[200px] flex-1">
             <Text variant="note" tone="muted">
               Signed in as
             </Text>
-            <Text selectable variant="title" numberOfLines={1}>
+            <Text selectable variant="title" className="web:wrap-anywhere">
               {email}
             </Text>
           </View>
@@ -117,6 +130,29 @@ function Account() {
       </Card>
       {error ? <Alert tone="destructive" message={error} /> : null}
     </View>
+  );
+}
+
+function Help() {
+  return (
+    <Card>
+      <Text level={2} variant="title">
+        Help
+      </Text>
+      <View className="flex-row flex-wrap gap-x-6 gap-y-3">
+        {CONTACT_EMAIL ? (
+          <Text variant="label">
+            <InlineLink href={`mailto:${CONTACT_EMAIL}`}>Write to us</InlineLink>
+          </Text>
+        ) : null}
+        <Text variant="label">
+          <InlineLink href="/privacy">Privacy</InlineLink>
+        </Text>
+        <Text variant="label">
+          <InlineLink href="/terms">Terms</InlineLink>
+        </Text>
+      </View>
+    </Card>
   );
 }
 

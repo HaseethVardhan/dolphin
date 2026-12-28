@@ -10,12 +10,13 @@ import { FreshWord } from '@/components/chat/fresh-word';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
-import { isLineBreak, isRightToLeft } from '@/lib/markdown/plain-text';
+import { safeLink } from '@/lib/markdown/links';
+import { inline, isLineBreak, isRightToLeft } from '@/lib/markdown/plain-text';
 import { MarkdownReader } from '@/lib/markdown/reader';
 
 const StyledLink = withUniwind(Link);
-/** Any other address, such as `javascript:`, is shown as words. */
-const SAFE_LINK = /^(?:https?:\/\/|mailto:|tel:)/i;
+/** Lists and quotes in each other. What lies deeper is shown as it was written. */
+const DEEPEST = 8;
 /** Words before these have faded in, and go back to being one piece of text. */
 const FRESH_WORDS = 14;
 
@@ -32,7 +33,7 @@ export function RichText({ text, isGrowing = false, isFresh = false }: RichTextP
   const [reader] = useState(() => new MarkdownReader());
   const blocks = useMemo(() => reader.read(text, !isGrowing), [reader, text, isGrowing]);
 
-  return <Blocks tokens={blocks} isFresh={isFresh} depth={0} />;
+  return <Blocks tokens={blocks} isFresh={isFresh} depth={0} level={0} />;
 }
 
 interface BlocksProps {
@@ -40,9 +41,11 @@ interface BlocksProps {
   isFresh: boolean;
   /** How many lists it is in. */
   depth: number;
+  /** How many lists and quotes it is in. */
+  level: number;
 }
 
-function Blocks({ tokens, isFresh, depth }: BlocksProps) {
+function Blocks({ tokens, isFresh, depth, level }: BlocksProps) {
   const blocks = tokens.filter(
     ({ type }) => type !== 'space' && type !== 'checkbox' && type !== 'def',
   );
@@ -56,6 +59,7 @@ function Blocks({ tokens, isFresh, depth }: BlocksProps) {
           // The last words of the one before may still be on their way in.
           isFresh={isFresh && index >= blocks.length - 2}
           depth={depth}
+          level={level}
         />
       ))}
     </View>
@@ -67,10 +71,18 @@ interface BlockProps {
   isFirst: boolean;
   isFresh: boolean;
   depth: number;
+  level: number;
 }
 
 const Block = memo(
-  function Block({ token, isFirst, isFresh, depth }: BlockProps) {
+  function Block({ token, isFirst, isFresh, depth, level }: BlockProps) {
+    if (level >= DEEPEST && (token.type === 'list' || token.type === 'blockquote')) {
+      return (
+        <Text selectable variant="message" className="web:wrap-anywhere">
+          {token.raw}
+        </Text>
+      );
+    }
     switch (token.type) {
       case 'heading':
         return (
@@ -87,7 +99,7 @@ const Block = memo(
           </Text>
         );
       case 'list':
-        return <List list={token} isFresh={isFresh} depth={depth} />;
+        return <List list={token} isFresh={isFresh} depth={depth} level={level} />;
       case 'code':
         return <CodeBlock code={token.text} info={token.lang} />;
       case 'blockquote':
@@ -95,7 +107,7 @@ const Block = memo(
           <View className="flex-row gap-3" style={directionOf(token.raw)}>
             <View className="w-[3px] rounded-full bg-border-strong" />
             <View className="shrink">
-              <Blocks tokens={token.tokens} isFresh={isFresh} depth={0} />
+              <Blocks tokens={token.tokens} isFresh={isFresh} depth={0} level={level + 1} />
             </View>
           </View>
         );
@@ -131,14 +143,15 @@ function List({
   list,
   isFresh,
   depth,
+  level,
 }: Omit<BlockProps, 'token' | 'isFirst'> & { list: Tokens.List }) {
   const start = Number(list.start);
   const digits = list.ordered ? String(start + list.items.length - 1).length : 0;
 
   return (
-    <View className="gap-1">
+    <View role="list" className="gap-1">
       {list.items.map((item, index) => (
-        <View key={index} className="flex-row" style={directionOf(item.text)}>
+        <View key={index} role="listitem" className="flex-row" style={directionOf(item.text)}>
           {item.task ? (
             <Checkbox isChecked={item.checked ?? false} />
           ) : list.ordered ? (
@@ -149,6 +162,7 @@ function List({
             </View>
           ) : (
             <View
+              aria-hidden
               className={cn(
                 'ms-1 me-3 mt-[9px] size-[5px] rounded-full',
                 depth === 0 ? 'bg-control' : 'border border-control',
@@ -161,6 +175,7 @@ function List({
               tokens={item.tokens}
               isFresh={isFresh && index >= list.items.length - 2}
               depth={depth + 1}
+              level={level + 1}
             />
           </View>
         </View>
@@ -221,17 +236,22 @@ function InlineToken({ token, isFresh }: { token: MarkedToken; isFresh: boolean 
           {token.text}
         </NativeText>
       );
-    case 'link':
-      return SAFE_LINK.test(token.href) ? (
-        <StyledLink
-          href={token.href as ExternalPathString}
-          target="_blank"
-          className="font-medium underline decoration-control web:underline-offset-4 web:transition-colors web:duration-150 web:hover:decoration-foreground">
-          <Inline tokens={token.tokens} isFresh={isFresh} />
-        </StyledLink>
-      ) : (
-        <Inline tokens={token.tokens} isFresh={isFresh} />
+    case 'link': {
+      const words = <Inline tokens={token.tokens} isFresh={isFresh} />;
+      const link = safeLink(token.href, inline(token.tokens));
+      if (!link) return words;
+      return (
+        <>
+          <StyledLink
+            href={link.href as ExternalPathString}
+            target="_blank"
+            className="font-medium underline decoration-control web:underline-offset-4 web:transition-colors web:duration-150 web:hover:decoration-foreground">
+            {link.site ? <Words text={link.site} isFresh={isFresh} /> : words}
+          </StyledLink>
+          {link.leadsTo ? ` (${link.leadsTo})` : null}
+        </>
       );
+    }
     case 'br':
       return '\n';
     case 'html':

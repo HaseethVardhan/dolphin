@@ -3,9 +3,10 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { connect } from "node:net";
-import { after, before, beforeEach, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { Logger } from "@nestjs/common";
 import { WebSocket } from "ws";
 
 import type { ChatMessage, UserMessage } from "../chat/chat-message.ts";
@@ -43,7 +44,7 @@ async function eventually<T>(look: () => Promise<T | null | undefined | false> |
 }
 
 /** The app on the line. */
-async function phone(callId = randomUUID(), { at = server.url, as = token } = {}) {
+async function phone(callId = randomUUID(), { at = server.url, as = token, receivedBytes }: { at?: string; as?: string; receivedBytes?: number } = {}) {
   const socket = new WebSocket(`${at.replace("http", "ws")}/calls`);
   const heard: Record<string, unknown>[] = [];
   let bytes = 0;
@@ -54,7 +55,7 @@ async function phone(callId = randomUUID(), { at = server.url, as = token } = {}
   });
   socket.on("close", (code, reason) => (closed = { code, reason: String(reason) }));
   await new Promise((resolve, reject) => socket.once("open", resolve).once("error", reject));
-  socket.send(JSON.stringify({ type: "start", token: as, callId }));
+  socket.send(JSON.stringify({ type: "start", token: as, callId, receivedBytes }));
   const state = () => heard.filter(({ type }) => type === "state").at(-1)?.state;
   /** Listening again after everything that was said to it, so not only for a moment before it answers. */
   const listens = () =>
@@ -116,7 +117,6 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     await server.app.close();
     await chat.stop();
     speech.stop();
-    delete process.env.CALL_MINUTES_PER_DAY;
   });
   beforeEach(async () => {
     userId = randomUUID();
@@ -127,13 +127,37 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     typed = undefined;
     learned = {};
     studied = [];
-    delete process.env.CALL_MINUTES_PER_DAY;
   });
 
   it("puts nobody through who is not signed in", async () => {
     const line = await phone(undefined, { as: "nonsense" });
     assert.equal((await line.closed()).code, 4001);
     assert.equal(requests.length, 0);
+  });
+
+  it("puts nobody through who was blocked, and does not let the app call again and again", async () => {
+    const { LockedOut } = await import("../auth/locked-out.ts");
+    await chat.db.orm.public.UserProfile.create({ id: userId, blockedAt: new Date() });
+    await server.app.get(LockedOut, { strict: false }).look();
+    assert.equal((await (await phone()).closed()).code, 4001);
+  });
+
+  it("keeps a place for others when one network calls and says nothing", async () => {
+    const knock = (from: string) => new WebSocket(`${server.url.replace("http", "ws")}/calls`, { headers: { "x-forwarded-for": `1.1.1.1, ${from}` } });
+    const opened = (socket: WebSocket) => new Promise<boolean>((resolve) => socket.once("open", () => resolve(true)).once("error", () => resolve(false)));
+    const silent = Array.from({ length: 50 }, () => knock("203.0.113.7"));
+    assert.ok((await Promise.all(silent.map(opened))).every(Boolean));
+
+    const [one, other] = [knock("203.0.113.7"), knock("203.0.113.8")];
+    assert.deepEqual(await Promise.all([opened(one), opened(other)]), [false, true]);
+    // Its places are free again once those are gone.
+    for (const socket of [...silent, other]) socket.terminate();
+    await eventually(async () => {
+      const again = knock("203.0.113.7");
+      const isOpen = await opened(again);
+      again.terminate();
+      return isOpen;
+    }, "a free place");
   });
 
   it("does not say that the user is signed out when it cannot check that", async () => {
@@ -379,6 +403,21 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     assert.ok(speech.spoken.includes("Bye, take care!"));
   });
 
+  it("still hears how well the microphone worked once Dolphin has hung up, and closes the line of an app that says nothing", async () => {
+    const logged = mock.method(Logger.prototype, "log");
+    says.push(replyWithToolCalls([["endCall", {}]], { words: "Bye!" }));
+    const line = await phone();
+    await line.listens();
+    line.socket.on("message", (data, isSound) => {
+      if (!isSound && JSON.parse(String(data)).type === "ended") setTimeout(() => line.socket.send(JSON.stringify({ type: "report", device: "web", usualLevel: -31 })), 100);
+    });
+    speech.hear("Okay, bye.");
+    const report = () => logged.mock.calls.map(({ arguments: [words] }) => String(words)).find((words) => words.includes(`The microphone of call ${line.callId}`));
+    assert.match((await eventually(report, "the report")) ?? "", /"usualLevel":-31/);
+    logged.mock.restore();
+    assert.equal((await line.closed()).code, 1000);
+  });
+
   it("ends a call that the user gives up before Dolphin picks up", async () => {
     const line = await phone();
     assert.equal((await line.end()).reason, "hungUp");
@@ -416,7 +455,7 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     await line.listens();
     speech.hear("I like tea.");
     await eventually(() => callIn(line.callId), "the call in the chat");
-    assert.equal((await deleteAll()).status, 200);
+    assert.equal((await deleteAll()).status, 202);
     assert.ok(line.heard.some(({ type }) => type === "ended"));
     await delay(1_500);
     assert.deepEqual(await messages(), []);
@@ -432,7 +471,7 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     await eventually(() => inTheCall().length === 1, "the answer in the call");
     // It is over for the user, and still tries to get into the chat.
     await line.end();
-    assert.equal((await deleteAll()).status, 200);
+    assert.equal((await deleteAll()).status, 202);
     await line.closed();
     await delay(1_500);
     assert.deepEqual(await messages(), []);
@@ -453,13 +492,13 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     const [first, second] = await Promise.all([phone(id), phone(id)]);
     await eventually(() => first.state() === "listening" || second.state() === "listening", "Dolphin to listen");
     await delay(200);
-    assert.deepEqual([first, second].map(({ socket }) => socket.readyState), [WebSocket.OPEN, WebSocket.OPEN]);
+    // The older one is of no use to anybody.
+    assert.equal([first, second].filter(({ socket }) => socket.readyState === WebSocket.OPEN).length, 1);
     speech.hear("I like tea.");
     await eventually(() => inTheCall().length === 1, "the answer");
     await delay(3_500);
     assert.ok(![...first.heard, ...second.heard].some(({ type }) => type === "ended"));
-    first.socket.send(JSON.stringify({ type: "end" }));
-    second.socket.send(JSON.stringify({ type: "end" }));
+    for (const { socket } of [first, second]) if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "end" }));
     await whenOver(id);
   });
 
@@ -522,30 +561,57 @@ describe("Voice calls", { timeout: 120_000 }, () => {
     assert.deepEqual(await (await phone(line.callId)).closed(), { code: 4000, reason: "over" });
   });
 
-  it("allows only so many minutes a day", async () => {
-    process.env.CALL_MINUTES_PER_DAY = "1";
-    await chat.db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "user", callSeconds: 60 });
-    assert.deepEqual(await (await phone()).closed(), { code: 4000, reason: "limit" });
+  it("tells the app that it is there, and how much it has heard", async () => {
+    const line = await phone();
+    await line.listens();
+    for (let block = 0; block < 10; block += 1) line.socket.send(Buffer.alloc(1_280));
+    const beat = await eventually(() => line.heard.find(({ type }) => type === "beat"), "a sign of life");
+    assert.equal(beat.heardBytes, 12_800);
+    await line.end();
   });
 
-  it("ends a call after an hour, and not because of the day", async () => {
-    process.env.CALL_MINUTES_PER_DAY = "120";
+  it("says again what did not get there when the line broke, and nothing when all of it did", async () => {
+    const line = await phone();
+    await line.listens();
+    says = [replyWithText(["One two three. Four five six. Seven eight nine."])];
+    const before = line.soundBytes();
+    speech.hear("Count for me.");
+    await eventually(() => line.soundBytes() - before >= 3 * 4_800, "all of the sound");
+    const received = line.soundBytes();
+    line.socket.terminate();
+    const whole = await phone(line.callId, { receivedBytes: received });
+    await whole.listens();
+    assert.ok(!whole.heard.some(({ type }) => type === "drop"));
+    assert.equal(inTheCall().length, 1);
+
+    whole.socket.terminate();
+    const missing = await phone(line.callId, { receivedBytes: 0 });
+    const asked = await eventually(() => inTheCall()[1], "Dolphin to say it again");
+    assert.match(asked.messages.at(-1)?.content ?? "", /Their line was gone/);
+    await missing.listens();
+    await missing.end();
+  });
+
+  it("opens only a few lines for somebody who changes the voice a thousand times", async () => {
+    const line = await phone();
+    await line.listens();
+    const before = speech.voices();
+    for (let time = 0; time < 1_000; time += 1) {
+      line.socket.send(JSON.stringify({ type: "voice", voice: time % 2 ? "shubh" : "ishita", pace: "natural" }));
+    }
+    await delay(1_200);
+    assert.ok(speech.voices() - before <= 3, `${speech.voices() - before}`);
+    // The end always counts.
+    assert.equal((await line.end()).reason, "hungUp");
+  });
+
+  it("ends a call after an hour", async () => {
     const id = randomUUID();
     const steps = [{ role: "user", content: "I like tea." }, { role: "assistant", content: "Me too." }];
     await chat.db.orm.public.ChatMessage.create({ id, userId, role: "user", steps, callSeconds: 3_599, runId: randomUUID(), leaseExpiresAt: new Date(Date.now() + 15_000) });
     const line = await phone(id);
     assert.equal((await eventually(() => line.heard.find(({ type }) => type === "ended"), "the end of the call")).reason, "tooLong");
     await whenOver(id);
-  });
-
-  it("counts calls without a word too", async () => {
-    process.env.CALL_MINUTES_PER_DAY = "1";
-    await chat.db.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "user", callSeconds: 59 });
-    const line = await phone();
-    await line.listens();
-    await delay(1_100);
-    await line.end();
-    assert.deepEqual(await (await phone()).closed(), { code: 4000, reason: "limit" });
   });
 
   it("tries again when the summary could not be written, and in the end does without", async () => {

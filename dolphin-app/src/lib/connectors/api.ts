@@ -13,7 +13,7 @@ export type ConnectorId =
 export interface Connector {
   id: ConnectorId;
   name: string;
-  /** `unavailable`: this server cannot connect anything. `reconnect`: Google has ended it. */
+  /** `unavailable`: this server cannot connect anything. `reconnect`: the app has ended it. */
   status: 'unavailable' | 'not_connected' | 'active' | 'reconnect';
   account: string | null;
   newMailAlerts: boolean;
@@ -50,7 +50,7 @@ export async function completeConnector(
   userId: string,
   { attempt, session_uri: sessionUri, status }: ReturnParams,
 ): Promise<Connector | null> {
-  if (status === 'failed') throw new Error('It was not connected. Try again, and allow what Google asks.');
+  if (status === 'failed') throw new Error('Try again, and allow what is asked.');
   if (!attempt && !sessionUri) return null;
   const { connector } = await authorizedJson<{ connector: Connector }>(userId, '/connectors/complete', {
     method: 'POST',

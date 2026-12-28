@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { ConnectorRow, type ShownConnector } from '@/components/connections/connector-row';
+import { ErrorAction } from '@/components/error-action';
 import { SectionScreen } from '@/components/shell/section-screen';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,18 @@ const NOT_ASKED_YET: ShownConnector[] = [
   { id: 'github', name: 'GitHub', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
   { id: 'linkedin', name: 'LinkedIn', status: 'unknown', account: null, newMailAlerts: false, actions: [] },
 ];
+
+/** What to ask Dolphin about once it is connected. */
+const ABOUT: Record<ShownConnector['id'], string> = {
+  gmail: 'your mail',
+  google_calendar: 'your calendar',
+  google_drive: 'your files',
+  google_docs: 'your documents',
+  google_sheets: 'your spreadsheets',
+  google_maps: 'places and directions',
+  github: 'your repositories',
+  linkedin: 'your page and your posts',
+};
 
 const PENDING_CONNECTOR_KEY = 'dolphin.pending_connector';
 
@@ -75,6 +88,7 @@ export default function ConnectionsScreen() {
     isReturning ? readPendingConnector() : null,
   );
   const [error, setError] = useState<{ message: Message; canReload: boolean } | null>(null);
+  const [connected, setConnected] = useState<Pick<ShownConnector, 'id' | 'name'> | null>(null);
 
   // What was asked for before the last change is out of date when it comes.
   const latestRef = useRef(0);
@@ -97,7 +111,10 @@ export default function ConnectionsScreen() {
     useCallback(() => {
       if (isReturning) return;
       void load();
-      return () => setError(null);
+      return () => {
+        setError(null);
+        setConnected(null);
+      };
     }, [isReturning, load]),
   );
 
@@ -105,7 +122,10 @@ export default function ConnectionsScreen() {
   useEffect(() => {
     if (!userId || !isReturning) return;
     completeConnector(userId, { attempt, session_uri, status })
-      .then(() => setError(null))
+      .then((next) => {
+        setError(null);
+        setConnected(next);
+      })
       .catch((cause) => setError(notConnected(cause)))
       // Without it in the address, the screen loads what there is now.
       .then(() => {
@@ -135,6 +155,7 @@ export default function ConnectionsScreen() {
   async function connect({ id, name }: ShownConnector) {
     if (!userId) return;
     setError(null);
+    setConnected(null);
     setConnectingId(id);
     try {
       const isWeb = Platform.OS === 'web';
@@ -147,8 +168,9 @@ export default function ConnectionsScreen() {
       }
       const result = await WebBrowser.openAuthSessionAsync(url, returnUrl);
       if (result.type === 'success') {
-        const connected = await completeConnector(userId, paramsIn(result.url));
-        if (connected) replace(connected);
+        const next = await completeConnector(userId, paramsIn(result.url));
+        if (next) replace(next);
+        setConnected(next);
       }
     } catch (cause) {
       setError(notConnected(cause, name));
@@ -159,6 +181,7 @@ export default function ConnectionsScreen() {
   async function disconnect({ id, name }: ShownConnector) {
     if (!userId) return;
     setError(null);
+    setConnected(null);
     try {
       const { isRevoked } = await disconnectConnector(userId, id);
       if (!isRevoked) {
@@ -216,7 +239,18 @@ export default function ConnectionsScreen() {
         <Alert
           tone="destructive"
           message={error.message}
-          action={error.canReload ? <Button title="Try again" onPress={() => void load()} /> : undefined}
+          action={
+            error.canReload || error.message.isSignedOut ? (
+              <ErrorAction message={error.message} onRetry={load} />
+            ) : undefined
+          }
+        />
+      ) : null}
+      {connected ? (
+        <Alert
+          tone="success"
+          message={{ title: `${connected.name} is connected`, advice: `Ask about ${ABOUT[connected.id]} in the chat.` }}
+          action={<Button title="Go to chat" onPress={() => router.navigate('/chat')} />}
         />
       ) : null}
       <View className="gap-3">
@@ -236,8 +270,8 @@ export default function ConnectionsScreen() {
           ))}
         </View>
         <Text variant="note" tone="soft" className="px-1">
-          Google will show the name Composio, the service that keeps your sign-in safe. Dolphin asks you
-          before it sends or changes anything, unless you always approve it.
+          You may see the name Composio, the service that keeps your sign-in safe. Dolphin asks you before it
+          sends or changes anything, unless you always approve it.
         </Text>
       </View>
     </SectionScreen>

@@ -37,6 +37,37 @@ it("knows when Dolphin says that it does something and does not", () => {
   ]) {
     assert.equal(says(text), true, text);
   }
+  for (const text of [
+    "I'm looking forward to it!",
+    "I'm sure you'll find a good one.",
+    "I'll be honest, I'd put my money on India.",
+    "Let me put it this way: go for the blue one.",
+    "I am telling you, start early.",
+    "I'm good at that, start with a joke.",
+    "I don't see it that way. Tea is better.",
+    "I don't have anything against pizza.",
+    "Haha, I'm not going to check if you ate.",
+    "Sounds good. I'm in, let's start.",
+    "I'm happy they got it started on time.",
+    "मुझे पता है, मैं भी यही सोच रही हूँ।",
+    "अरे पता है क्या, मैं भी यही कहती हूँ।",
+    "मैं search history के बारे में नहीं जानती हूँ।",
+  ]) {
+    assert.equal(says(text), false, text);
+  }
+  for (const text of [
+    "I'll quickly look that up.",
+    "I'm just going to check the weather for you.",
+    "Let me see, I'll find you a good one.",
+    "I'll put it in the chat.",
+    "I'll start on that now, I'm starting the research.",
+    "I'm pulling up your calendar.",
+    "Give me a second, I'll get that for you.",
+    "मैं अभी पता करती हूँ।",
+    "I don't have anything on that.",
+  ]) {
+    assert.equal(says(text), true, text);
+  }
   for (const text of ["Canberra. Everyone thinks it's Sydney.", "Ugh, that sounds rough.", "अरे वाह, बढ़िया!", "I remember that trip.", "Oh no, is your phone gone?", "When should I set the reminder for?", "Want me to set a reminder for that?", "Should I say I've deleted it?", "You set a reminder to drink water.", "I can set reminders and save things for you.", "Your reminder's set for six.", "You have a reminder at six."]) {
     assert.equal(says(text), false, text);
   }

@@ -2,22 +2,21 @@ import { type CSSProperties, type KeyboardEvent, useRef } from 'react';
 
 import { AppLogo } from '@/components/landing/app-logo';
 import type { Example } from '@/components/landing/examples';
+import { Icon } from '@/components/ui/icon';
 import { cn } from '@/components/ui/styles';
 
 interface HeroAppPillsProps {
   examples: Example[];
   activeIndex: number;
-  /** Incremented on every click or cycle reset so the progress animation restarts from zero. */
-  roundId: number;
-  /** Controls which panel id the tabs announce they control. */
+  /** The phone, which shows the one that is picked. */
   panelId: string;
-  /** Length of each auto-advance cycle, in milliseconds. */
-  loopMs: number;
-  /** Pause the active progress bar (e.g. while pointing at the phone mockup). */
-  isPaused: boolean;
-  /** Toggleable subtle progress bar inside the active pill. */
-  showProgress: boolean;
-  onSelect: (index: number) => void;
+  exampleMs: number;
+  /** One example comes after the other by itself. */
+  isPlaying: boolean;
+  /** Not while somebody looks closer, or at something else. */
+  isRunning: boolean;
+  onPick: (index: number) => void;
+  onPlay: (isPlaying: boolean) => void;
   className?: string;
 }
 
@@ -25,27 +24,27 @@ export function heroTabId(app: Example['app']): string {
   return `hero-tab-${app.toLowerCase()}`;
 }
 
-/** Outlined/tinted app pills above the task input. Clicking jumps to that app and continues the loop. */
+/** The apps over the message box. Each shows a task in it on the phone. */
 export function HeroAppPills({
   examples,
   activeIndex,
-  roundId,
   panelId,
-  loopMs,
-  isPaused,
-  showProgress,
-  onSelect,
+  exampleMs,
+  isPlaying,
+  isRunning,
+  onPick,
+  onPlay,
   className,
 }: HeroAppPillsProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
-  function selectAndFocus(next: number, focus = false) {
-    onSelect(next);
+  function pick(next: number, focus = false) {
+    onPick(next);
     const list = listRef.current;
     const tab = list?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next];
     if (!list || !tab) return;
     if (focus) tab.focus({ preventScroll: true });
-    // Scroll only the horizontal pill strip so we never cancel vertical smooth-scroll on the page.
+    // Only the row itself, or the page would stop where it is on its way to the phone.
     if (list.scrollWidth > list.clientWidth) {
       const isCalm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const listRect = list.getBoundingClientRect();
@@ -73,14 +72,14 @@ export function HeroAppPills({
     }[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    selectAndFocus(next, true);
+    pick(next, true);
   }
 
   return (
     <div
       ref={listRef}
       className={cn(
-        'app-pills flex w-[calc(100%+2.5rem)] max-w-none snap-x snap-proximity flex-nowrap items-center gap-1.5 overflow-x-auto py-1 sm:w-full sm:max-w-[600px] sm:flex-wrap sm:overflow-visible',
+        'app-pills flex w-[calc(100%+2.5rem)] max-w-none snap-x snap-proximity flex-nowrap items-center gap-1.5 overflow-x-auto py-1 sm:w-full sm:max-w-[640px] sm:flex-wrap sm:overflow-visible',
         className,
       )}>
       <div
@@ -100,7 +99,7 @@ export function HeroAppPills({
               aria-selected={isActive}
               aria-controls={panelId}
               tabIndex={isActive ? 0 : -1}
-              onClick={() => selectAndFocus(index)}
+              onClick={() => pick(index)}
               className={cn(
                 'app-pill relative inline-flex h-10 shrink-0 cursor-pointer snap-start items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border px-3 text-[14px]/[18px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground',
                 isActive
@@ -111,12 +110,11 @@ export function HeroAppPills({
                 <AppLogo app={app} />
               </span>
               <span>{app}</span>
-              {showProgress && isActive ? (
+              {isPlaying && isActive ? (
                 <span
-                  key={`${app}-${roundId}`}
                   aria-hidden="true"
-                  data-paused={isPaused || undefined}
-                  style={{ '--loop-ms': `${loopMs}ms` } as CSSProperties}
+                  data-paused={!isRunning || undefined}
+                  style={{ '--loop-ms': `${exampleMs}ms` } as CSSProperties}
                   className="app-pill-progress pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-foreground/35"
                 />
               ) : null}
@@ -126,11 +124,18 @@ export function HeroAppPills({
       </div>
       <a
         href="#with"
-        aria-label="Drive, Docs, and more app integrations"
-        title="Drive, Docs and more"
+        aria-label="More: Drive, Docs and others"
+        title="Drive, Docs and others"
         className="app-pill inline-flex h-10 shrink-0 snap-start items-center whitespace-nowrap rounded-full border border-dashed border-border-strong/80 px-3 text-[13px]/[18px] font-medium text-soft-foreground hover:border-foreground/40 hover:bg-card/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
         + more
       </a>
+      <button
+        type="button"
+        aria-label={isPlaying ? 'Stop the examples' : 'Play the examples'}
+        onClick={() => onPlay(!isPlaying)}
+        className="app-pill flex size-10 shrink-0 cursor-pointer snap-start items-center justify-center rounded-full text-soft-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
+        <Icon name={isPlaying ? 'pause' : 'play'} size={14} />
+      </button>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { Token, Tokens } from 'marked';
 import { type ReactNode, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { REPLY_BUBBLE } from '@/components/chat/rise';
 import { SideScroller } from '@/components/chat/side-scroller';
@@ -20,9 +20,8 @@ interface DataTableProps {
 
 /** A card like the bubbles around it. Room keeps the rows apart, so it needs no lines. */
 export function DataTable({ table: { header, rows, align }, renderInline }: DataTableProps) {
-  const needs = header.map((_, column) =>
-    needOf([header, ...rows].map((row) => inline(row[column].tokens))),
-  );
+  const words = [header, ...rows].map((row) => row.map(({ tokens }) => inline(tokens)));
+  const needs = header.map((_, column) => needOf(words.map((row) => row[column])));
   const wanted = needs.reduce((sum, need) => sum + need.wanted, EDGES);
   // The card asks for all it wants, and is told how much there is.
   const [room, setRoom] = useState(wanted);
@@ -37,12 +36,22 @@ export function DataTable({ table: { header, rows, align }, renderInline }: Data
         label="Table"
         className="rounded-[20px]"
         contentContainerClassName="px-1 py-1.5">
-        <View>
+        <View role="table">
           {[header, ...rows].map((row, rowIndex) => (
-            <View key={rowIndex} className="flex-row">
+            <View key={rowIndex} role="row" className="flex-row">
               {row.map((cell, column) => (
-                <View key={column} className="px-3 py-2" style={{ width: widths[column] }}>
+                <View
+                  key={column}
+                  role={rowIndex === 0 ? 'columnheader' : 'cell'}
+                  className="px-3 py-2"
+                  style={{ width: widths[column] }}>
                   <Text
+                    // Phones have no tables for screen readers, so each cell says which column it is in.
+                    accessibilityLabel={
+                      Platform.OS !== 'web' && rowIndex > 0
+                        ? `${words[0][column]}: ${words[rowIndex][column]}`
+                        : undefined
+                    }
                     selectable
                     variant="small"
                     className={cn(

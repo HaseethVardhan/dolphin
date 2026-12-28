@@ -31,6 +31,8 @@ export interface ClassifiedFailure extends Failure {
   isRetryable: boolean;
   /** How long the provider asked us to wait. */
   retryAfterMs?: number;
+  /** What the provider answered with. */
+  statusCode?: number;
 }
 
 export function classifyFailure(error: unknown): ClassifiedFailure {
@@ -41,11 +43,13 @@ export function classifyFailure(error: unknown): ClassifiedFailure {
     return { reason: cause.reason, message, isRetryable: cause.isRetryable };
   }
   if (APICallError.isInstance(cause) || StreamProviderError.isInstance(cause)) {
-    if (!cause.isRetryable) return { reason: "internal", message, isRetryable: false };
+    const { statusCode } = cause;
+    if (!cause.isRetryable) return { reason: "internal", message, isRetryable: false, statusCode };
     return {
-      reason: cause.statusCode === TOO_MANY_REQUESTS ? "busy" : "unavailable",
+      reason: statusCode === TOO_MANY_REQUESTS ? "busy" : "unavailable",
       message,
       isRetryable: true,
+      statusCode,
       retryAfterMs: APICallError.isInstance(cause) ? retryAfter(cause.responseHeaders) : undefined,
     };
   }

@@ -5,8 +5,11 @@ import type { GithubAccess } from "../../agent-core/tools/github-access.ts";
 import { PrismaService } from "../../prisma.service.ts";
 import { type ConnectionRow, ConnectionService } from "../connection.service.ts";
 import { parseResponse } from "../workspace-helpers.ts";
-import { aboutKey, createWorkspaceRunner, type WorkspaceReplyInfo } from "../workspace-runner.ts";
-import { type GithubAccount, GithubClient, type GithubTool } from "./github-client.ts";
+import { ConnectorError } from "../connector-error.ts";
+import { accountOf, type ReplyInfo } from "../reply-info.ts";
+import { createWorkspaceRunner } from "../workspace-runner.ts";
+import { GithubClient, type GithubTool } from "./github-client.ts";
+import { firstShaIn, hasBranch, noSuchBranch, plainContentOf } from "./github-content.ts";
 
 const MAX_CONTENT_CHARS = 16_000;
 const MAX_LOG_CHARS = 16_000;
@@ -36,8 +39,8 @@ export class GithubService {
     @Inject(GithubClient) private readonly github: GithubClient,
   ) {}
 
-  open(row: ConnectionRow, info: WorkspaceReplyInfo): GithubAccess {
-    const account: GithubAccount = { userId: row.userId, accountId: row.vendorConnectionId };
+  open(row: ConnectionRow, info: ReplyInfo): GithubAccess {
+    const account = accountOf(row, info);
     const { use, read, write, createOnce } = createWorkspaceRunner({
       connectorId: "github",
       serviceName: "GitHub",
@@ -53,7 +56,19 @@ export class GithubService {
     const w = (action: string, tool: GithubTool, input: Record<string, unknown>, targetKeys: string[]) =>
       write(action, repoTargets(input, targetKeys), () => this.github.call(account, tool, input, true));
     const c = (action: string, tool: GithubTool, input: Record<string, unknown>, ...keys: string[]) =>
-      createOnce(action, aboutKey(input, ...keys), () => this.github.call(account, tool, input, true));
+      createOnce(action, input, keys, () => this.github.call(account, tool, input, true));
+    const pins = info.approval?.pins;
+
+    /** GitHub would put a commit for a branch that is not there on the main one, and nobody would hear of it. */
+    const requireBranch = async ({ owner, repo, branch, isNewBranch }: Record<string, unknown>) => {
+      if (typeof branch !== "string" || !branch) return;
+      const list = (query: Record<string, unknown>) => this.github.call(account, "GITHUB_LIST_COMMITS", query);
+      if (await hasBranch(list, { owner, repo, branch })) return;
+      if (isNewBranch !== true) throw noSuchBranch(branch);
+      const sha = firstShaIn(await list({ owner, repo, per_page: 1 }));
+      if (!sha) throw new ConnectorError("unavailable", "The branch could not be made, so nothing was committed.");
+      await this.github.call(account, "GITHUB_CREATE_A_REFERENCE", { owner, repo, ref: `refs/heads/${branch}`, sha }, true);
+    };
 
     return {
       account: row.externalAccount,
@@ -66,7 +81,12 @@ export class GithubService {
         read(async () => decodeGithubFile(await this.github.call(account, "GITHUB_GET_REPOSITORY_CONTENT", input))),
       getTree: (input) => r("GITHUB_GET_A_TREE", input),
       createOrUpdateFile: (input) =>
-        w("create_or_update_file", "GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS", input, ["path", "branch"]),
+        write("create_or_update_file", repoTargets(input, ["path", "branch"]), async () => {
+          await requireBranch(input);
+          // Composio guesses whether it is Base64 already, and this leaves nothing to guess.
+          const content = Buffer.from(plainContentOf(String(input.content ?? ""))).toString("base64");
+          return this.github.call(account, "GITHUB_CREATE_OR_UPDATE_FILE_CONTENTS", { ...input, content }, true);
+        }),
       listCommits: (input) => r("GITHUB_LIST_COMMITS", input),
       getCommit: (input) => r("GITHUB_GET_A_COMMIT", input),
       createIssue: (input) => c("create_issue", "GITHUB_CREATE_AN_ISSUE", input, "owner", "repo", "title"),
@@ -82,14 +102,14 @@ export class GithubService {
         c(
           "create_pull_request_review",
           "GITHUB_CREATE_A_REVIEW_FOR_A_PULL_REQUEST",
-          input,
+          { ...input, ...(pins?.sha && { commit_id: pins.sha }) },
           "owner",
           "repo",
           "pull_number",
           "event",
-          "commit_id",
         ),
-      mergePullRequest: (input) => w("merge_pull_request", "GITHUB_MERGE_A_PULL_REQUEST", input, ["pull_number"]),
+      // GitHub refuses when somebody has added to it since the user agreed.
+      mergePullRequest: (input) => w("merge_pull_request", "GITHUB_MERGE_A_PULL_REQUEST", { ...input, ...(pins?.sha && { sha: pins.sha }) }, ["pull_number"]),
       dispatchWorkflow: (input) => {
         const normalized = normalizeDispatchInput(input);
         return c(

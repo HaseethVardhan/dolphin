@@ -1,5 +1,7 @@
 import { Module } from "@nestjs/common";
 
+import { AccountController } from "../account/account.controller.ts";
+import { DeletionService } from "../account/deletion.service.ts";
 import { NotificationsModule } from "../notifications/notifications.module.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { EmbeddingsService } from "./embeddings.service.ts";
@@ -11,7 +13,7 @@ import { PineconeService } from "./pinecone.service.ts";
 
 @Module({
   imports: [NotificationsModule],
-  controllers: [MemoryController, DueRemindersController],
+  controllers: [AccountController, MemoryController, DueRemindersController],
   providers: [
     PrismaService,
     EmbeddingsService,
@@ -19,6 +21,7 @@ import { PineconeService } from "./pinecone.service.ts";
     MemoryStore,
     MemoryJobsService,
     MemoryService,
+    DeletionService,
   ],
   exports: [MemoryService, MemoryStore, MemoryJobsService, PineconeService, EmbeddingsService],
 })

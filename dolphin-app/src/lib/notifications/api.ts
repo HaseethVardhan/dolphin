@@ -5,6 +5,8 @@ export type NotificationKind = 'reminders' | 'approvals' | 'answers';
 
 export interface NotificationSettings {
   muted: NotificationKind[];
+  /** They only say that there is something. A server from before that does not say. */
+  hidesWords?: boolean;
   /** Browsers know the server by it. Null when the server is not set up for them. */
   webPushKey: string | null;
 }
@@ -19,6 +21,10 @@ export function readSettings(userId: string): Promise<NotificationSettings> {
 
 export function changeKind(userId: string, kind: NotificationKind, isOn: boolean): Promise<NotificationSettings> {
   return authorizedJson(userId, '/notifications', { method: 'PATCH', body: { kind, isOn } });
+}
+
+export function hideWords(userId: string, hidesWords: boolean): Promise<NotificationSettings> {
+  return authorizedJson(userId, '/notifications', { method: 'PATCH', body: { hidesWords } });
 }
 
 export async function addDevice(userId: string, device: NotifiedDevice): Promise<void> {

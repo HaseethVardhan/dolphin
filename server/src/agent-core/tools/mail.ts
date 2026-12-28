@@ -80,6 +80,7 @@ const forwardMail = tool({
   description: "Forward one mail with its files from the user's Gmail. The user approves it first. Only when the user asked for it.",
   inputSchema: z.object({
     messageId: z.string().trim().min(1).max(40).describe("The messageId of a mail that you read."),
+    threadId: threadId.optional().describe("The threadId of the same mail. Always give it."),
     to: recipients,
     note: z.string().trim().max(5_000).optional().describe("What the user wants to say above it."),
   }),

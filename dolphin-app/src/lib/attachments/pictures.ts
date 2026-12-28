@@ -29,6 +29,11 @@ export class Pictures {
     return this.kept.get(id);
   }
 
+  /** The system makes room by itself. */
+  show(_id: string): () => void {
+    return () => {};
+  }
+
   async load(id: string): Promise<PictureSource> {
     const known = this.kept.get(id);
     if (known) return known;

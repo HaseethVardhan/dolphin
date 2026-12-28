@@ -20,9 +20,8 @@ import type {
   PatchEventInput,
   QuickAddEventInput,
   RemoveAttendeeInput,
-  UpdateEventInput,
 } from "../../agent-core/tools/calendar-access.ts";
-import { ComposioService } from "../composio.service.ts";
+import { type Account, ComposioService } from "../composio.service.ts";
 import { ConnectorError } from "../connector-error.ts";
 
 /**
@@ -31,7 +30,7 @@ import { ConnectorError } from "../connector-error.ts";
  */
 export const GOOGLE_CALENDAR_VERSION = "20261221_00";
 
-/** All 19 Google Calendar operations offered to Dolphin. */
+/** All 18 Google Calendar operations offered to Dolphin. */
 export const GOOGLE_CALENDAR_TOOLS = {
   GOOGLECALENDAR_EVENTS_LIST: [
     "calendarId",
@@ -92,37 +91,13 @@ export const GOOGLE_CALENDAR_TOOLS = {
     "reminders",
     "visibility",
     "transparency",
-    "eventType",
     "send_updates",
     "create_meeting_room",
-    "exclude_organizer",
     "guestsCanModify",
     "guestsCanInviteOthers",
     "guestsCanSeeOtherGuests",
   ],
   GOOGLECALENDAR_QUICK_ADD: ["text", "calendar_id", "send_updates"],
-  GOOGLECALENDAR_UPDATE_EVENT: [
-    "event_id",
-    "calendar_id",
-    "start_datetime",
-    "end_datetime",
-    "summary",
-    "description",
-    "location",
-    "timezone",
-    "event_duration_hour",
-    "event_duration_minutes",
-    "attendees",
-    "recurrence",
-    "visibility",
-    "transparency",
-    "eventType",
-    "send_updates",
-    "create_meeting_room",
-    "guestsCanModify",
-    "guestsCanInviteOthers",
-    "guestsCanSeeOtherGuests",
-  ],
   GOOGLECALENDAR_PATCH_EVENT: [
     "calendar_id",
     "event_id",
@@ -172,12 +147,6 @@ export const GOOGLE_CALENDAR_TOOLS = {
 type GoogleCalendarTool = keyof typeof GOOGLE_CALENDAR_TOOLS;
 type Input<T extends GoogleCalendarTool> = Partial<Record<(typeof GOOGLE_CALENDAR_TOOLS)[T][number], unknown>>;
 
-/** Whose calendar it is, with the id that Composio gave the account. */
-export interface CalendarAccount {
-  userId: string;
-  accountId: string;
-}
-
 const getCalendarSchema = z.object({ calendar_data: z.object({ id: z.email() }).loose() }).loose();
 const listCalendarsSchema = z.object({ calendars: z.array(z.record(z.string(), z.unknown())) }).loose();
 const recordSchema = z.record(z.string(), z.unknown());
@@ -187,12 +156,12 @@ const recordSchema = z.record(z.string(), z.unknown());
 export class CalendarClient {
   constructor(@Inject(ComposioService) private readonly composio: ComposioService) {}
 
-  async accountOf(account: CalendarAccount): Promise<string> {
+  async accountOf(account: Account): Promise<string> {
     const data = await this.run(account, "GOOGLECALENDAR_GET_CALENDAR", { calendar_id: "primary" });
     return parse(getCalendarSchema, data).calendar_data.id.toLowerCase();
   }
 
-  async listEvents(account: CalendarAccount, input: ListEventsInput): Promise<Record<string, unknown>> {
+  async listEvents(account: Account, input: ListEventsInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_EVENTS_LIST",
@@ -217,7 +186,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async listAllCalendarEvents(account: CalendarAccount, input: ListAllCalendarEventsInput): Promise<Record<string, unknown>> {
+  async listAllCalendarEvents(account: Account, input: ListAllCalendarEventsInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_EVENTS_LIST_ALL_CALENDARS",
@@ -236,7 +205,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async findEvents(account: CalendarAccount, input: FindEventsInput): Promise<Record<string, unknown>> {
+  async findEvents(account: Account, input: FindEventsInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_FIND_EVENT",
@@ -257,7 +226,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async getEvent(account: CalendarAccount, input: GetEventInput): Promise<Record<string, unknown>> {
+  async getEvent(account: Account, input: GetEventInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_EVENTS_GET",
@@ -271,7 +240,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async createEvent(account: CalendarAccount, input: CreateEventInput): Promise<Record<string, unknown>> {
+  async createEvent(account: Account, input: CreateEventInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_CREATE_EVENT",
@@ -292,10 +261,8 @@ export class CalendarClient {
         reminders: input.reminders,
         visibility: input.visibility,
         transparency: input.transparency,
-        eventType: input.eventType,
         send_updates: input.sendUpdates,
         create_meeting_room: input.createMeetingRoom ?? false,
-        exclude_organizer: input.excludeOrganizer,
         guestsCanModify: input.guestsCanModify,
         guestsCanInviteOthers: input.guestsCanInviteOthers,
         guestsCanSeeOtherGuests: input.guestsCanSeeOtherGuests,
@@ -305,7 +272,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async quickAddEvent(account: CalendarAccount, input: QuickAddEventInput): Promise<Record<string, unknown>> {
+  async quickAddEvent(account: Account, input: QuickAddEventInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_QUICK_ADD",
@@ -319,38 +286,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async updateEvent(account: CalendarAccount, input: UpdateEventInput): Promise<Record<string, unknown>> {
-    const data = await this.run(
-      account,
-      "GOOGLECALENDAR_UPDATE_EVENT",
-      defined({
-        event_id: input.eventId,
-        calendar_id: input.calendarId ?? "primary",
-        start_datetime: input.startDatetime,
-        end_datetime: input.endDatetime,
-        summary: input.summary,
-        description: input.description,
-        location: input.location,
-        timezone: input.timezone,
-        event_duration_hour: input.eventDurationHour,
-        event_duration_minutes: input.eventDurationMinutes,
-        attendees: input.attendees,
-        recurrence: input.recurrence,
-        visibility: input.visibility,
-        transparency: input.transparency,
-        eventType: input.eventType,
-        send_updates: input.sendUpdates,
-        create_meeting_room: input.createMeetingRoom ?? false,
-        guestsCanModify: input.guestsCanModify,
-        guestsCanInviteOthers: input.guestsCanInviteOthers,
-        guestsCanSeeOtherGuests: input.guestsCanSeeOtherGuests,
-      }),
-      true,
-    );
-    return parse(recordSchema, data);
-  }
-
-  async patchEvent(account: CalendarAccount, input: PatchEventInput): Promise<Record<string, unknown>> {
+  async patchEvent(account: Account, input: PatchEventInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_PATCH_EVENT",
@@ -381,7 +317,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async deleteEvent(account: CalendarAccount, input: DeleteEventInput): Promise<Record<string, unknown>> {
+  async deleteEvent(account: Account, input: DeleteEventInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_DELETE_EVENT",
@@ -395,7 +331,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async listEventInstances(account: CalendarAccount, input: ListEventInstancesInput): Promise<Record<string, unknown>> {
+  async listEventInstances(account: Account, input: ListEventInstancesInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_EVENTS_INSTANCES",
@@ -415,7 +351,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async moveEvent(account: CalendarAccount, input: MoveEventInput): Promise<Record<string, unknown>> {
+  async moveEvent(account: Account, input: MoveEventInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_EVENTS_MOVE",
@@ -430,7 +366,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async removeAttendee(account: CalendarAccount, input: RemoveAttendeeInput): Promise<Record<string, unknown>> {
+  async removeAttendee(account: Account, input: RemoveAttendeeInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_REMOVE_ATTENDEE",
@@ -444,7 +380,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async freeBusyQuery(account: CalendarAccount, input: FreeBusyQueryInput): Promise<Record<string, unknown>> {
+  async freeBusyQuery(account: Account, input: FreeBusyQueryInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_FREE_BUSY_QUERY",
@@ -460,7 +396,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async findFreeSlots(account: CalendarAccount, input: FindFreeSlotsInput): Promise<Record<string, unknown>> {
+  async findFreeSlots(account: Account, input: FindFreeSlotsInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_FIND_FREE_SLOTS",
@@ -476,7 +412,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async listCalendars(account: CalendarAccount, input: ListCalendarsInput): Promise<Record<string, unknown>> {
+  async listCalendars(account: Account, input: ListCalendarsInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_LIST_CALENDARS",
@@ -492,7 +428,7 @@ export class CalendarClient {
     return parse(listCalendarsSchema, data);
   }
 
-  async getCalendar(account: CalendarAccount, input: GetCalendarInput): Promise<Record<string, unknown>> {
+  async getCalendar(account: Account, input: GetCalendarInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_GET_CALENDAR",
@@ -501,7 +437,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async createCalendar(account: CalendarAccount, input: CreateCalendarInput): Promise<Record<string, unknown>> {
+  async createCalendar(account: Account, input: CreateCalendarInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_CREATE_CALENDAR",
@@ -516,7 +452,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async patchCalendar(account: CalendarAccount, input: PatchCalendarInput): Promise<Record<string, unknown>> {
+  async patchCalendar(account: Account, input: PatchCalendarInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_PATCH_CALENDAR",
@@ -532,7 +468,7 @@ export class CalendarClient {
     return parse(recordSchema, data);
   }
 
-  async deleteCalendar(account: CalendarAccount, input: DeleteCalendarInput): Promise<Record<string, unknown>> {
+  async deleteCalendar(account: Account, input: DeleteCalendarInput): Promise<Record<string, unknown>> {
     const data = await this.run(
       account,
       "GOOGLECALENDAR_CALENDARS_DELETE",
@@ -543,7 +479,7 @@ export class CalendarClient {
   }
 
   private run<T extends GoogleCalendarTool>(
-    account: CalendarAccount,
+    account: Account,
     tool: T,
     input: Input<T>,
     isWrite = false,

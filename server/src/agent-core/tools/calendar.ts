@@ -38,9 +38,6 @@ const attendee = z.union([
     email: z.email(),
     optional: z.boolean().optional(),
     displayName: z.string().trim().max(200).optional(),
-    comment: z.string().trim().max(1_000).optional(),
-    additionalGuests: z.number().int().min(0).max(100).optional(),
-    resource: z.boolean().optional(),
   }),
 ]);
 const reminders = z.object({
@@ -74,7 +71,7 @@ export function calendarQueryOf({ query }: { query?: unknown }): string | null {
 
 const listEvents = tool({
   description:
-    "List events from one Google Calendar within a date range. Defaults to the primary calendar. Use `singleEvents: true` to expand recurring events into individual occurrences.",
+    "List events from one Google Calendar within a date range, in the order in which they come. Defaults to the primary calendar. With `timeMin`, each time that a recurring event comes is an event of its own, with an ID of its own.",
   inputSchema: z.object({
     calendarId: calendarId.optional(),
     timeMin: z.string().trim().optional().describe("RFC3339 lower bound (exclusive) for event end time."),
@@ -115,7 +112,8 @@ const listAllCalendarEvents = tool({
 });
 
 const findEvents = tool({
-  description: "Search for events in a Google Calendar using free text, time range, or event type.",
+  description:
+    "Search for events in a Google Calendar using free text, time range, or event type. With `timeMin`, each time that a recurring event comes is an event of its own, with an ID of its own.",
   inputSchema: z.object({
     calendarId: calendarId.optional(),
     query: z.string().trim().max(300).optional().describe("Search query matching summary, description, location, or attendees."),
@@ -165,10 +163,8 @@ const createEvent = tool({
     reminders: reminders.optional(),
     visibility: visibility.optional(),
     transparency: transparency.optional(),
-    eventType: eventType.optional(),
     sendUpdates: sendUpdates.optional(),
     createMeetingRoom: z.boolean().optional().describe("Set true only when the user wants a Google Meet link."),
-    excludeOrganizer: z.boolean().optional(),
     guestsCanModify: z.boolean().optional(),
     guestsCanInviteOthers: z.boolean().optional(),
     guestsCanSeeOtherGuests: z.boolean().optional(),
@@ -189,38 +185,9 @@ const quickAddEvent = tool({
   execute: (input, { context }) => context.quickAddEvent(input),
 });
 
-const updateEvent = tool({
-  description:
-    "Replace an existing Google Calendar event using its `eventId` and required `startDatetime`. Omitted fields can be cleared; prefer `patch_event` when modifying only specific fields.",
-  inputSchema: z.object({
-    eventId,
-    calendarId: calendarId.optional(),
-    startDatetime: z.string().trim().min(1).describe("Required start time (`YYYY-MM-DDTHH:MM:SS`)."),
-    endDatetime: z.string().trim().optional(),
-    summary: z.string().trim().max(500).optional(),
-    description: z.string().trim().max(8_000).optional(),
-    location: z.string().trim().max(1_000).optional(),
-    timezone: z.string().trim().optional(),
-    eventDurationHour: z.number().int().min(0).max(168).optional(),
-    eventDurationMinutes: z.number().int().min(0).max(59).optional(),
-    attendees: z.array(attendee).max(100).optional(),
-    recurrence: recurrence.optional(),
-    visibility: visibility.optional(),
-    transparency: transparency.optional(),
-    eventType: eventType.optional(),
-    sendUpdates: sendUpdates.optional(),
-    createMeetingRoom: z.boolean().optional(),
-    guestsCanModify: z.boolean().optional(),
-    guestsCanInviteOthers: z.boolean().optional(),
-    guestsCanSeeOtherGuests: z.boolean().optional(),
-  }),
-  contextSchema: calendarAccessSchema,
-  execute: (input, { context }) => context.updateEvent(input),
-});
-
 const patchEvent = tool({
   description:
-    "Partially update specific fields of an existing Google Calendar event (title, time, description, location, attendees, recurrence, reminders, visibility, status, or RSVP response). Note: passing `attendees` replaces the entire attendee list.",
+    "Partially update specific fields of an existing Google Calendar event (title, time, description, location, attendees, recurrence, reminders, visibility, status, or RSVP response). Passing `attendees` replaces the entire guest list. The ID of a recurring event changes every time that it comes, and the ID of one time only that one.",
   inputSchema: z.object({
     eventId,
     calendarId: calendarId.optional(),
@@ -248,7 +215,8 @@ const patchEvent = tool({
 });
 
 const deleteEvent = tool({
-  description: "Delete or cancel an event from Google Calendar by its `eventId`.",
+  description:
+    "Delete or cancel an event from Google Calendar by its `eventId`. For one time of a recurring event use the ID of that time, from `list_events` with `timeMin`. Its `recurringEventId` deletes the whole series, so use that only when the user wants all of it gone.",
   inputSchema: z.object({
     eventId,
     calendarId: calendarId.optional(),
@@ -392,7 +360,6 @@ export const calendarTools = {
   get_event: getEvent,
   create_event: createEvent,
   quick_add_event: quickAddEvent,
-  update_event: updateEvent,
   patch_event: patchEvent,
   delete_event: deleteEvent,
   list_event_instances: listEventInstances,

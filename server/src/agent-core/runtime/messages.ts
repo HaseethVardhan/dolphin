@@ -1,4 +1,4 @@
-import { extractSummary, mapToolResults, type ModelMessage, splitMessages } from "ai";
+import { extractSummary, mapToolResults, type ModelMessage } from "ai";
 
 export function textOf({ role, content }: ModelMessage): string {
   if (role !== "assistant") return "";
@@ -51,17 +51,10 @@ export function fitContext(
   const latest = turn.slice(Math.max(last, 0));
   const { summary, messages } = extractSummary(shortenToolResults(history, SHORT_RESULT));
   const kept = [...(summary ? [summary] : []), ...earlier];
-  const { recent } = splitMessages({
-    messages,
-    maxRecentTokens: Math.max(0, mostTokens - estimateTokens([...kept, ...latest])),
-    countTokens: estimateTokens,
-  });
-
-  // What is left has to start with a question, or the model takes the answer for its own idea.
-  const start = Math.max(recent.findIndex(({ role }) => role === "user"), 0);
+  const recent = newestOf(messages, mostTokens - estimateTokens([...kept, ...latest]));
   const withLatest = (results: ModelMessage[]) => [
     ...(summary ? [summary] : []),
-    ...recent.slice(start),
+    ...recent,
     ...earlier,
     ...results,
   ];
@@ -74,6 +67,21 @@ export function fitContext(
   return fitted;
 }
 
+/**
+ * As many of the newest messages as fit, and the last question whether it fits or not. They start with a question, or
+ * the model takes the answer for its own idea. Each is counted once: this holds up everything else that the server does.
+ */
+function newestOf(messages: ModelMessage[], mostTokens: number): ModelMessage[] {
+  let start = Math.max(messages.map(({ role }) => role).lastIndexOf("user"), 0);
+  let left = mostTokens - estimateTokens(messages.slice(start));
+  for (let index = start - 1; index >= 0; index -= 1) {
+    left -= estimateTokens(messages.slice(index, index + 1));
+    if (left < 0) break;
+    if (messages[index]?.role === "user") start = index;
+  }
+  return messages.slice(start);
+}
+
 function longestToolResult(messages: ModelMessage[]): number {
   const results = messages.flatMap(({ role, content }) =>
     role === "tool" ? content.map((part) => JSON.stringify(part).length) : [],
@@ -82,11 +90,32 @@ function longestToolResult(messages: ModelMessage[]): number {
 }
 
 /** What a model writes when it means to call a tool, but has none, or loses its way. */
-const TOOL_SYNTAX = /\s*(?:\(Earlier I used the tool|<\|tool_|<tool_call|<function=)[\s\S]*$/;
+const TOOL_SYNTAX = /\(Earlier I used the tool|<\|tool_|<tool_call|<function=/g;
+/** A block of code, also one that has not come to its end, or code within a line. */
+export const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]+`/g;
 
-/** The text before the first call that was written as text. Nothing that comes after it makes sense. */
+/**
+ * The text before the first call that was written as text. Nothing that comes after it makes sense. In code it is there
+ * on purpose, as in an answer about how models call tools.
+ */
 export function withoutToolSyntax(text: string): string {
-  return text.replace(TOOL_SYNTAX, "");
+  const code = [...text.matchAll(CODE)].map(({ 0: { length }, index }) => ({ from: index, to: index + length }));
+  const call = [...text.matchAll(TOOL_SYNTAX)].find(({ index }) => !code.some(({ from, to }) => index > from && index < to));
+  return call ? text.slice(0, call.index).trimEnd() : text;
+}
+
+/** How much of the end is looked for in what came before it, how far back, and how often it has to be there. */
+const REPEATED = 200;
+const LOOK_BACK = 4_000;
+const MOST_REPEATS = 3;
+
+/** The text up to where it begins to say the same again and again, or null when it does not. Small models get stuck like that. */
+export function withoutRepeats(text: string): string | null {
+  if (text.length < REPEATED) return null;
+  const end = text.slice(-REPEATED);
+  let times = 0;
+  for (let at = text.indexOf(end, Math.max(0, text.length - LOOK_BACK)); at !== -1; at = text.indexOf(end, at + 1)) times += 1;
+  return times > MOST_REPEATS ? text.slice(0, text.indexOf(end) + REPEATED) : null;
 }
 
 /** The start of a text in one line, cut between words. */

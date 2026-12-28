@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { BadRequestException, Inject, Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, Logger } from "@nestjs/common";
 import { and, or } from "@prisma/orm-postgres/orm-client";
 import { Temporal } from "temporal-polyfill";
 
@@ -11,6 +11,7 @@ import { deleteFiles } from "../files/attachment.store.ts";
 import { PrismaService } from "../prisma.service.ts";
 import type { Models } from "../prisma/contract.d.ts";
 import { changeForUser } from "../prisma/user-lock.ts";
+import { dayOf } from "../usage/limits.ts";
 import {
   type AlwaysLoadedMemory,
   computeMemoryRankScore,
@@ -28,8 +29,10 @@ import {
   type SearchMemoryResult,
 } from "./memory.types.ts";
 import { PineconeService } from "./pinecone.service.ts";
-import { isRepeatRule, nextOccurrence, withoutTime } from "./repeat-rule.ts";
+import { isRepeatRule, movedRule, nextOccurrence } from "./repeat-rule.ts";
+import { hasOutsideWords } from "./outside-words.ts";
 import { holdsSecret } from "./secrets.ts";
+import { lockMemories } from "./user-clock.ts";
 
 type MemoryRow = Models.public_Memory;
 type ReminderRow = Models.public_Reminder;
@@ -43,9 +46,14 @@ const FORGET_AGAIN_MS = 3 * 60_000;
 const LONGEST_FORGET_AGAIN_MS = 6 * 60 * 60_000;
 /** More than anyone sends before a reply is done. */
 const MOST_EARLIER_MESSAGES = 20;
+const SHORT_ANSWER = 30;
+/** How many old rows are looked at together. */
+const MOST_UNREAD = 500;
 /** "In a minute" can be over by the time Dolphin has saved it. What is older than this was never meant to be due. */
 const LATEST_DUE_MS = 5 * 60_000;
 const HAS_PASSED = "That time has already passed. Look up what time it is now, and ask the user when they mean if it is not clear.";
+const IS_DELETED = "The user has just deleted everything, so nothing is saved.";
+const NO_RULE = "The repeatRule cannot be read, or it comes more often than once an hour, which is the most. Use an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.";
 /** How many reminders are looked at together. */
 const REMINDER_BATCH = 100;
 
@@ -55,6 +63,8 @@ interface Origin {
   replyId?: string;
   /** When the user said it. What they said later is newer, whichever is saved first. */
   saidAt?: Date;
+  /** When the work on it began. If the user has deleted everything since then, it is not saved. */
+  begunAt?: Date;
 }
 
 interface SavedMemory {
@@ -68,7 +78,12 @@ interface SavedMemory {
 export interface Exchange {
   /** Also those that got no answer, because the user went on writing. Or a call, which has both sides in it. */
   userMessages: MessageRow[];
+  /** Null for a call. */
   assistantMessage: MessageRow | null;
+  /** Of the answer, or of the call. */
+  position: number;
+  /** Whether what Dolphin said may be read too. Not when a stranger had a say in it, and the words of the user stand alone. */
+  isAnswerRead: boolean;
 }
 
 export interface DueReminder {
@@ -77,9 +92,10 @@ export interface DueReminder {
   content: string;
   kind: ReminderKind;
   dueAt: Date;
-  needsApproval: boolean;
-  isRepeating: boolean;
 }
+
+/** The last one that was looked at. */
+export type Place = Pick<DueReminder, "dueAt" | "memoryId">;
 
 export interface EpisodeInput {
   title: string;
@@ -166,23 +182,25 @@ function parseOptionalDate(raw: string | undefined, options: { endOfDay?: boolea
     }
   }
 
-  // Naive local datetime without timezone offset: interpret in user's timezone instead of server UTC.
-  if (
-    options.timezone &&
-    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)
-  ) {
+  // Without a zone it is what the clock of the user shows, however it is written. The server has another clock.
+  const local = /^(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2}(?::\d{2}(?:\.\d+)?)?)$/.exec(trimmed);
+  if (local) {
+    const [, day, hour = "", rest] = local;
     try {
-      const epochMs = Temporal.PlainDateTime.from(trimmed)
-        .toZonedDateTime(sanitizeTimezone(options.timezone))
-        .epochMilliseconds;
-      return new Date(epochMs);
+      const time = Temporal.PlainDateTime.from(`${day}T${hour.padStart(2, "0")}:${rest}`);
+      return withinReach(new Date(time.toZonedDateTime(sanitizeTimezone(options.timezone)).epochMilliseconds));
     } catch {
-      // Fall through to standard Date parsing.
+      return null;
     }
   }
+  // Anything else that says no zone would be read by the clock of the server.
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed) ? withinReach(new Date(trimmed)) : null;
+}
 
-  const parsed = new Date(trimmed);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+/** Null for a day that nobody means, such as one of the year 1000. */
+function withinReach(time: Date): Date | null {
+  const year = time.getUTCFullYear();
+  return year >= 1800 && year <= 2200 ? time : null;
 }
 
 /** When it comes first. "Every day at 8", asked for at 9, begins tomorrow. Null when that has passed. */
@@ -209,6 +227,12 @@ function notSaved({ type, content }: RememberInput, warning: string): SavedMemor
     updatedAt: now,
   };
   return { memory, warning };
+}
+
+/** Deleting waits for the same lock, so it is either over by now, or takes this away with the rest. */
+async function isDeletedSince(tx: Transaction, userId: string, begunAt: Date | undefined): Promise<boolean> {
+  const deletion = begunAt && (await tx.orm.public.AccountDeletion.first({ userId }));
+  return Boolean(deletion && deletion.createdAt >= begunAt);
 }
 
 async function timezoneOf(tx: Pick<Transaction, "orm">, userId: string): Promise<string> {
@@ -296,7 +320,7 @@ function topOf(ranked: Ranked[]): Ranked[] {
 }
 
 /** Validates an IANA timezone string, falling back to Asia/Kolkata. */
-export function sanitizeTimezone(raw: string | undefined): string {
+function sanitizeTimezone(raw: string | undefined): string {
   if (!raw || typeof raw !== "string") return "Asia/Kolkata";
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 64) return "Asia/Kolkata";
@@ -320,20 +344,13 @@ export class MemoryStore {
   /** Per-user transaction lock so memory updates for one user run strictly sequentially. */
   withUserLock<T>(userId: string, apply: (tx: Transaction) => Promise<T>): Promise<T> {
     return this.prisma.db.transaction(async (tx) => {
-      const lock = tx.raw.sql`SELECT pg_advisory_xact_lock(hashtextextended(${userId}, 1))`;
-      await tx.execute(lock.affectedCount().build());
+      await lockMemories(tx, userId);
       return apply(tx);
     });
   }
 
   async getUserTimezone(userId: string): Promise<string> {
     return timezoneOf(this.prisma.db, userId);
-  }
-
-  async setUserTimezone(userId: string, timezone: string): Promise<string> {
-    const safe = sanitizeTimezone(timezone);
-    await this.prisma.db.orm.public.UserProfile.where({ id: userId }).updateFirst({ timezone: safe });
-    return safe;
   }
 
   async getSummary(userId: string): Promise<ChatSummaryRow | null> {
@@ -344,7 +361,7 @@ export class MemoryStore {
    * Loads everything that is ALWAYS included in the system prompt:
    * - Pinned active unexpired semantic memories (up to 20)
    * - All active procedural rules (up to 30)
-   * - Prospective reminders/tasks due in the next 24h (plus overdue pending/waiting_approval)
+   * - Prospective reminders/tasks due in the next 24h (plus overdue ones)
    * - Reminders that wait for a topic (up to 20), because the model does not search for each topic
    */
   async loadAlwaysLoaded(userId: string, now = new Date()): Promise<AlwaysLoadedMemory> {
@@ -360,13 +377,8 @@ export class MemoryStore {
         .orderBy((m) => m.createdAt.asc())
         .limit(MEMORY_LIMITS.loadedRows)
         .all(),
-      this.prisma.db.orm.public.Reminder.where({ userId, triggerType: "time" })
-        .where((r) =>
-          and(
-            or(r.status.eq("pending"), r.status.eq("waiting_approval")),
-            r.dueAt.lte(windowEnd),
-          ),
-        )
+      this.prisma.db.orm.public.Reminder.where({ userId, triggerType: "time", status: "pending" })
+        .where((r) => r.dueAt.lte(windowEnd))
         .orderBy((r) => r.dueAt.asc())
         .limit(20)
         .all(),
@@ -406,30 +418,40 @@ export class MemoryStore {
     };
   }
 
-  /** Lists active memories for the Memory screen (optionally filtered by type). */
-  async listActive(userId: string, type?: MemoryType, now = new Date()): Promise<MemoryItem[]> {
-    const rows = await this.prisma.db.orm.public.Memory.where({
-      userId,
-      status: "active",
-      ...(type && { type }),
-    })
-      .orderBy((m) => m.updatedAt.desc())
-      .limit(200)
+  /**
+   * A page of the active memories for the Memory screen, the newest first, and how many there are. Reminders that are over
+   * are only in the list of reminders. `before` is the last one of the page before.
+   */
+  async listPage(
+    userId: string,
+    { type, before, limit }: { type?: MemoryType; before?: { updatedAt: Date; id: string }; limit: number },
+    now = new Date(),
+  ): Promise<{ memories: MemoryItem[]; total: number; hasMore: boolean }> {
+    const { orm } = this.prisma.db;
+    const open = type === undefined ? await orm.public.Reminder.where({ userId, status: "pending" }).select("memoryId").all() : [];
+    const openIds = open.map(({ memoryId }) => memoryId);
+    const all = orm.public.Memory.where({ userId, status: "active" })
+      .where((m) => (type ? m.type.eq(type) : or(m.type.neq("prospective"), m.id.in(openIds))))
+      .where((m) => or(m.expiresAt.isNull(), m.expiresAt.gt(now)));
+    const { total } = await all.aggregate((rows) => ({ total: rows.count() }));
+    const rows = await all
+      .with((memories) => before !== undefined && memories.where((m) => or(m.updatedAt.lt(before.updatedAt), and(m.updatedAt.eq(before.updatedAt), m.id.lt(before.id)))))
+      .orderBy([(m) => m.updatedAt.desc(), (m) => m.id.desc()])
+      .limit(limit + 1)
       .all();
+    const page = rows.slice(0, limit);
+    const ids = page.filter((row) => row.type === "prospective").map(({ id }) => id);
+    const reminders = ids.length > 0 ? await orm.public.Reminder.where({ userId }).where((r) => r.memoryId.in(ids)).all() : [];
+    const reminderOf = new Map(reminders.map((reminder) => [reminder.memoryId, reminder]));
+    return {
+      memories: page.map((row) => toMemoryItem(row, row.type === "prospective" ? (reminderOf.get(row.id) ?? null) : undefined)),
+      total,
+      hasMore: rows.length > limit,
+    };
+  }
 
-    const active = rows.filter((row) => isUnexpired(row, now));
-    const prospectiveIds = active.filter((r) => r.type === "prospective").map((r) => r.id);
-    const reminders =
-      prospectiveIds.length > 0
-        ? await this.prisma.db.orm.public.Reminder.where({ userId })
-            .where((r) => r.memoryId.in(prospectiveIds))
-            .all()
-        : [];
-    const reminderMap = new Map(reminders.map((r) => [r.memoryId, r]));
-
-    return active.map((row) =>
-      toMemoryItem(row, row.type === "prospective" ? (reminderMap.get(row.id) ?? null) : undefined),
-    );
+  async listActive(userId: string, type?: MemoryType, now = new Date()): Promise<MemoryItem[]> {
+    return (await this.listPage(userId, { type, limit: MEMORY_LIMITS.loadedRows }, now)).memories;
   }
 
   /** Lists reminders & tasks for the user (for Tasks screen / tool inspection). */
@@ -500,19 +522,20 @@ export class MemoryStore {
   ): Promise<SavedMemory> {
     const now = new Date();
     // The label too, because the text may leave out what the number is.
-    if (holdsSecret(`${input.key?.replaceAll("_", " ") ?? ""} ${input.content} ${input.value ?? ""}`)) {
-      return notSaved(input, "Passwords, codes and card numbers are never saved. Tell the user so.");
+    if (holdsSecret(`${input.key?.replaceAll("_", " ") ?? ""} ${input.content} ${input.value ?? ""} ${input.trigger ?? ""}`)) {
+      return notSaved(input, "Passwords, PINs, codes, and the numbers of cards, Aadhaar and PAN are never saved. Tell the user so.");
     }
     const timezone = await this.getUserTimezone(userId);
     const expiresAt = parseOptionalDate(input.expiresAt, { timezone, endOfDay: true });
     const importance = input.importance ?? (input.type === "procedural" ? 4 : 3);
 
     if (input.type === "prospective") {
-      return this.saveReminderMemory(userId, input, sourceMessageIds, { importance, expiresAt, timezone, replyId: origin.replyId });
+      return this.saveReminderMemory(userId, input, sourceMessageIds, { ...origin, importance, expiresAt, timezone });
     }
 
     if (input.type === "procedural") {
       const result = await this.withUserLock(userId, async (tx) => {
+        if (await isDeletedSince(tx, userId, origin.begunAt)) return notSaved(input, IS_DELETED);
         const rules = await tx.orm.public.Memory.where({
           userId,
           type: "procedural",
@@ -557,6 +580,7 @@ export class MemoryStore {
     const autoPinned = key ? PINNED_SEMANTIC_KEYS.has(key) : false;
 
     const result = await this.withUserLock(userId, async (tx) => {
+      if (await isDeletedSince(tx, userId, origin.begunAt)) return { ...notSaved(input, IS_DELETED), isNew: false };
       let replaced: SavedMemory["replaced"] = null;
       let existingPinned = false;
 
@@ -589,6 +613,11 @@ export class MemoryStore {
           await tx.orm.public.Memory.where({ id: match.id })
             .updateAndCount({ status: "replaced", needsIndexing: true });
         }
+      }
+
+      if (!replaced && candidates.filter((row) => isUnexpired(row, now)).length >= MEMORY_LIMITS.facts) {
+        const warning = `There are already ${MEMORY_LIMITS.facts} facts, which is the most. Ask the user what can go, forget it, and then save this.`;
+        return { ...notSaved(input, warning), isNew: false };
       }
 
       const pinnedCount =
@@ -629,8 +658,9 @@ export class MemoryStore {
       return { memory: toMemoryItem(created), replaced, isNew: true };
     });
 
-    if (result.isNew) await this.index(userId, result.memory.id);
-    return { memory: result.memory, replaced: result.replaced };
+    const { isNew, ...saved } = result;
+    if (isNew) await this.index(userId, saved.memory.id);
+    return saved;
   }
 
   /** Replaces an existing procedural rule by ID with a new conflicting rule. */
@@ -640,8 +670,10 @@ export class MemoryStore {
     content: string,
     trigger: string,
     sourceMessageIds: string[] = [],
+    { begunAt }: Origin = {},
   ): Promise<MemoryItem | null> {
     return this.withUserLock(userId, async (tx) => {
+      if (await isDeletedSince(tx, userId, begunAt)) return null;
       const old = await tx.orm.public.Memory.first({
         id: oldId,
         userId,
@@ -697,7 +729,7 @@ export class MemoryStore {
     userId: string,
     input: RememberInput,
     sourceMessageIds: string[],
-    { importance, expiresAt, timezone, replyId }: { importance: number; expiresAt: Date | null; timezone: string; replyId?: string },
+    { importance, expiresAt, timezone, replyId, begunAt }: Origin & { importance: number; expiresAt: Date | null; timezone: string },
   ): Promise<SavedMemory> {
     const kind: ReminderKind = input.kind ?? "remind";
     const triggerType: ReminderTriggerType = input.triggerType ?? (input.dueAt ? "time" : "topic");
@@ -715,23 +747,19 @@ export class MemoryStore {
       return notSaved(input, "Missing trigger. Call this again with the topic that has to come up as the trigger. Ask the user if you do not know it.");
     }
     if (repeatRule && !isRepeatRule(repeatRule)) {
-      return notSaved(input, "The repeatRule cannot be read. Call this again with an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.");
+      return notSaved(input, NO_RULE);
     }
 
     const dueAt = askedFor && firstDue(askedFor, repeatRule, timezone);
     if (askedFor && !dueAt) return notSaved(input, HAS_PASSED);
 
-    // Spec Section 7.4: tasks default to needing approval only when caller says so (or unclear). When a topic
-    // comes up Dolphin only tells the user, so there is nothing to approve.
-    const needsApproval = kind === "task" && isTimed && Boolean(input.needsApproval);
     const content = input.content.trim();
     const schedule = {
       kind,
       triggerType,
       dueAt,
       repeatRule,
-      needsApproval,
-      status: needsApproval ? ("waiting_approval" as const) : ("pending" as const),
+      status: "pending" as const,
       lastRunAt: null,
     };
     const values = {
@@ -744,10 +772,10 @@ export class MemoryStore {
       needsIndexing: !isTimed,
     };
 
-    const { memory, reminder } = await this.withUserLock(userId, async (tx) => {
-      const open = await tx.orm.public.Reminder.where({ userId, triggerType })
-        .where((r) => or(r.status.eq("pending"), r.status.eq("waiting_approval")))
-        .all();
+    const saved = await this.withUserLock(userId, async (tx) => {
+      if (await isDeletedSince(tx, userId, begunAt)) return { warning: IS_DELETED };
+      const allOpen = await tx.orm.public.Reminder.where({ userId, status: "pending" }).all();
+      const open = allOpen.filter((reminder) => reminder.triggerType === triggerType);
       const rows = await tx.orm.public.Memory.where({ userId, status: "active" })
         .where((m) => m.id.in(open.map(({ memoryId }) => memoryId)))
         .all();
@@ -776,6 +804,9 @@ export class MemoryStore {
         const moved = await tx.orm.public.Reminder.where({ memoryId: earlier.id }).updateFirst(schedule);
         if (updated && moved) return { memory: updated, reminder: moved };
       }
+      if (allOpen.length >= MEMORY_LIMITS.openReminders) {
+        return { warning: `There are already ${MEMORY_LIMITS.openReminders} open reminders, which is the most. Ask the user which ones can go, cancel them, and then save this one.` };
+      }
 
       const id = randomUUID();
       const createdMemory = await tx.orm.public.Memory.create({ id, userId, type: "prospective", pinned: false, status: "active", ...values });
@@ -783,6 +814,8 @@ export class MemoryStore {
       return { memory: createdMemory, reminder: createdReminder };
     });
 
+    if (saved.warning !== undefined) return notSaved(input, saved.warning);
+    const { memory, reminder } = saved;
     if (memory.needsIndexing) await this.index(userId, memory.id);
     return { memory: toMemoryItem(memory, reminder) };
   }
@@ -815,9 +848,7 @@ export class MemoryStore {
     const toDate = parseOptionalDate(options.toDate, { timezone, endOfDay: true });
 
     // Those that are over are never found, however many there are.
-    const open = await this.prisma.db.orm.public.Reminder.where({ userId })
-      .where((r) => or(r.status.eq("pending"), r.status.eq("waiting_approval")))
-      .all();
+    const open = await this.prisma.db.orm.public.Reminder.where({ userId, status: "pending" }).all();
     const dueAtOf = new Map(open.map(({ memoryId, dueAt }) => [memoryId, dueAt]));
     const isFindable = (row: MemoryRow) =>
       isUnexpired(row, now) && (!options.type || row.type === options.type) && (row.type !== "prospective" || dueAtOf.has(row.id));
@@ -839,7 +870,7 @@ export class MemoryStore {
     if (fromDate || toDate) {
       const matching = (await newest(MEMORY_LIMITS.searchedByDate)).filter((row) => {
         const data = dataOf(row);
-        const timeOf = (value: unknown) => (typeof value === "string" && row.type === "episodic" ? parseOptionalDate(value) : null);
+        const timeOf = (value: unknown) => (typeof value === "string" && row.type === "episodic" ? parseOptionalDate(value, { timezone }) : null);
         const start = timeOf(data.startedAt) ?? dueAtOf.get(row.id) ?? row.createdAt;
         const end = timeOf(data.endedAt) ?? start;
         return (!fromDate || end >= fromDate) && (!toDate || start <= toDate);
@@ -1078,6 +1109,7 @@ export class MemoryStore {
         status: ReminderStatus;
         dueAt: Date | null;
         repeatRule: string | null;
+        needsApproval: boolean;
         triggerType: ReminderTriggerType;
         lastRunAt: Date | null;
       }> = {};
@@ -1092,21 +1124,19 @@ export class MemoryStore {
           patch = { status: "cancelled" };
           break;
         case "approve":
-          if (reminder.status !== "waiting_approval") break;
-          patch = { status: "pending" };
+          // An older app still offers it, for a task from before it was a question in the chat.
+          if (reminder.status === "waiting_approval") patch = { status: "pending", needsApproval: false };
           break;
         case "skip": {
           // On a screen that is out of date it may still look open.
-          if (reminder.status !== "pending" && reminder.status !== "waiting_approval") break;
+          if (reminder.status !== "pending") break;
           const now = new Date();
           const from = reminder.dueAt && reminder.dueAt > now ? reminder.dueAt : now;
           const next =
             reminder.repeatRule && reminder.dueAt
               ? nextOccurrence(reminder.repeatRule, reminder.dueAt, from, await timezoneOf(tx, userId))
               : null;
-          patch = next
-            ? { ...next, status: reminder.needsApproval ? "waiting_approval" : "pending", lastRunAt: null }
-            : { status: "cancelled" };
+          patch = next ? { ...next, lastRunAt: null } : { status: "cancelled" };
           break;
         }
         case "reschedule": {
@@ -1116,9 +1146,9 @@ export class MemoryStore {
             throw new BadRequestException("Invalid dueAt timestamp for reschedule. Ask the user for the exact date and time.");
           }
           if (options.repeatRule && !isRepeatRule(options.repeatRule)) {
-            throw new BadRequestException("The repeatRule cannot be read. Use an RFC 5545 RRULE, like FREQ=WEEKLY;BYDAY=MO.");
+            throw new BadRequestException(NO_RULE);
           }
-          const repeatRule = options.repeatRule ?? (reminder.repeatRule && withoutTime(reminder.repeatRule));
+          const repeatRule = options.repeatRule ?? (reminder.repeatRule && movedRule(reminder.repeatRule, reminder.dueAt, askedFor, timezone));
           const nextDue = firstDue(askedFor, repeatRule, timezone);
           if (!nextDue) throw new BadRequestException(HAS_PASSED);
           // It would be cancelled instead of coming then.
@@ -1126,7 +1156,7 @@ export class MemoryStore {
             .where((m) => m.expiresAt.lte(nextDue))
             .updateAndCount({ expiresAt: null });
           patch = {
-            status: reminder.needsApproval ? "waiting_approval" : "pending",
+            status: "pending",
             // Also one that waited for a topic, which has a time now.
             triggerType: "time",
             lastRunAt: null,
@@ -1151,50 +1181,42 @@ export class MemoryStore {
     });
   }
 
-  /** Those whose time has come, and tasks whose approval nobody has asked for yet. */
-  async dueReminders(now = new Date()): Promise<DueReminder[]> {
-    await this.dropUnanswered(now);
-    const due = await this.prisma.db.orm.public.Reminder.where({ triggerType: "time" })
-      .where((r) => or(r.status.eq("pending"), and(r.status.eq("waiting_approval"), r.lastRunAt.isNull())))
+  /**
+   * Some of those whose time has come, the oldest first, and where to go on from. One that cannot be posted now stays
+   * due, so whoever goes through them has to go past it.
+   */
+  async dueReminders(now = new Date(), after: Place | null = null): Promise<{ due: DueReminder[]; last: Place | null }> {
+    const rows = await this.prisma.db.orm.public.Reminder.where({ triggerType: "time", status: "pending" })
       .where((r) => r.dueAt.lte(now))
-      .orderBy((r) => r.dueAt.asc())
+      .with((reminders) => after !== null && reminders.where((r) => or(r.dueAt.gt(after.dueAt), and(r.dueAt.eq(after.dueAt), r.memoryId.gt(after.memoryId)))))
+      .orderBy([(r) => r.dueAt.asc(), (r) => r.memoryId.asc()])
       .limit(REMINDER_BATCH)
       .all();
-    const ids = due.map(({ memoryId }) => memoryId);
+    const ids = rows.map(({ memoryId }) => memoryId);
     const memories = await this.prisma.db.orm.public.Memory.where((m) => m.id.in(ids)).all();
     const byId = new Map(memories.map((memory) => [memory.id, memory]));
 
-    const reminders: DueReminder[] = [];
-    for (const { memoryId, userId, kind, dueAt, status, repeatRule } of due) {
+    const due: DueReminder[] = [];
+    for (const { memoryId, userId, kind, dueAt } of rows) {
       const memory = byId.get(memoryId);
       if (memory?.status === "active" && isUnexpired(memory, now) && dueAt) {
-        reminders.push({ userId, memoryId, content: memory.content, kind, dueAt, needsApproval: status === "waiting_approval", isRepeating: repeatRule !== null });
+        due.push({ userId, memoryId, content: memory.content, kind, dueAt });
       } else {
         await this.prisma.db.orm.public.Reminder.where({ memoryId }).updateAndCount({ status: "cancelled" });
       }
     }
-    return reminders;
+    const last = rows.at(-1);
+    return { due, last: rows.length === REMINDER_BATCH && last?.dueAt ? { dueAt: last.dueAt, memoryId: last.memoryId } : null };
   }
 
-  /** An approval that nobody gave is over once the task comes round again, which asks for its own. */
-  private async dropUnanswered(now: Date, after?: string): Promise<void> {
-    let unanswered = this.prisma.db.orm.public.Reminder.where({ triggerType: "time", status: "waiting_approval" })
-      .where((r) => and(r.repeatRule.isNotNull(), r.lastRunAt.isNotNull()));
-    if (after) unanswered = unanswered.where((r) => r.memoryId.gt(after));
-    const asked = await unanswered.orderBy((r) => r.memoryId.asc()).limit(REMINDER_BATCH).all();
-    for (const { memoryId, userId, repeatRule, dueAt } of asked) {
-      if (!repeatRule || !dueAt) continue;
-      const timezone = await this.getUserTimezone(userId);
-      const following = (from: { dueAt: Date; repeatRule: string }) => nextOccurrence(from.repeatRule, from.dueAt, from.dueAt, timezone);
-      // The last one that has come, so that nobody is asked for each day that the server was away.
-      let next = following({ dueAt, repeatRule });
-      if (!next || next.dueAt > now) continue;
-      for (let later = following(next); later && later.dueAt <= now; later = following(later)) next = later;
-      await this.prisma.db.orm.public.Reminder.where({ memoryId, dueAt, status: "waiting_approval" })
-        .updateAndCount({ ...next, lastRunAt: null });
-    }
-    const last = asked.at(-1);
-    if (last && asked.length === REMINDER_BATCH) await this.dropUnanswered(now, last.memoryId);
+  /**
+   * Tasks once waited for a yes that nothing came of. Now each is a question itself when it is due. Those that come once
+   * and were asked about already are over.
+   */
+  async releaseWaiting(): Promise<void> {
+    const waiting = this.prisma.db.orm.public.Reminder.where({ status: "waiting_approval" });
+    await waiting.where((r) => and(r.repeatRule.isNull(), r.lastRunAt.isNotNull())).updateAndCount({ status: "done", needsApproval: false });
+    await waiting.updateAndCount({ status: "pending", needsApproval: false });
   }
 
   /**
@@ -1209,24 +1231,18 @@ export class MemoryStore {
    * Tells the user, and notes that they were told, or neither: a crash in between would otherwise lose the
    * reminder, or bring it twice. False when another server was faster, the user changed it, or a reply is open.
    */
-  async postReminder({ userId, memoryId, dueAt, needsApproval }: DueReminder, text: string, now = new Date()): Promise<boolean> {
+  async postReminder({ userId, memoryId, dueAt }: DueReminder, text: string, now = new Date()): Promise<boolean> {
     const timezone = await this.getUserTimezone(userId);
     return changeForUser(this.prisma, userId, async (tx) => {
-      const status = needsApproval ? "waiting_approval" : "pending";
-      const reminder = await tx.orm.public.Reminder.where({ memoryId, status, dueAt }).forUpdate().first();
-      if (!reminder || (needsApproval && reminder.lastRunAt)) return false;
+      const reminder = await tx.orm.public.Reminder.where({ memoryId, status: "pending", dueAt }).forUpdate().first();
+      if (!reminder) return false;
       if (!(await this.isChatFree(userId, tx))) return false;
       const latest = await latestMessage(tx, userId);
       if (latest?.status === "paused") await stopReply(tx, latest);
 
       await tx.orm.public.ChatMessage.create({ id: randomUUID(), userId, role: "assistant", text, status: "finished", steps: [] });
-      const next = !needsApproval && reminder.repeatRule ? nextOccurrence(reminder.repeatRule, dueAt, now, timezone) : null;
-      await tx.orm.public.Reminder.where({ memoryId }).updateAndCount(
-        next
-          ? // Each time needs an approval of its own.
-            { ...next, status: reminder.needsApproval ? "waiting_approval" : "pending", lastRunAt: reminder.needsApproval ? null : now }
-          : { lastRunAt: now, ...(!needsApproval && { status: "done" as const }) },
-      );
+      const next = reminder.repeatRule ? nextOccurrence(reminder.repeatRule, dueAt, now, timezone) : null;
+      await tx.orm.public.Reminder.where({ memoryId }).updateAndCount(next ? { ...next, lastRunAt: now } : { lastRunAt: now, status: "done" });
       return true;
     });
   }
@@ -1362,8 +1378,11 @@ export class MemoryStore {
    */
   async getExchange(userId: string, replyId: string): Promise<Exchange | null> {
     const assistantMessage = await this.prisma.db.orm.public.ChatMessage.first({ id: replyId, userId });
-    if (!assistantMessage || assistantMessage.hiddenFromAi || assistantMessage.sourceConnectionId !== null) return null;
-    if (assistantMessage.callSeconds !== null) return { userMessages: [assistantMessage], assistantMessage: null };
+    if (!assistantMessage || assistantMessage.hiddenFromAi) return null;
+    if (assistantMessage.callSeconds !== null) {
+      // What was said of a mail stands between the words of the user, and cannot be told from them.
+      return assistantMessage.sourceConnectionId === null ? { userMessages: [assistantMessage], assistantMessage: null, position: assistantMessage.position, isAnswerRead: true } : null;
+    }
     if (assistantMessage.role !== "assistant") return null;
     const earlier = await this.prisma.db.orm.public.ChatMessage.where({ userId })
       .where((m) => m.position.lt(assistantMessage.position))
@@ -1377,13 +1396,58 @@ export class MemoryStore {
     const userMessages = (lastRead === -1 ? earlier : earlier.slice(0, lastRead))
       .filter((row) => row.role === "user" && row.callSeconds === null && !row.hiddenFromAi)
       .reverse();
-    return userMessages.length > 0 ? { userMessages, assistantMessage } : null;
+    if (userMessages.length === 0) return null;
+    // "Yes, both" means nothing without what it answers. A mail is never read for that.
+    const isShort = userMessages.reduce((sum, { text }) => sum + text.length, 0) < SHORT_ANSWER;
+    const isAnswerRead = !hasOutsideWords(assistantMessage) || (isShort && assistantMessage.sourceConnectionId === null);
+    return { userMessages, assistantMessage, position: assistantMessage.position, isAnswerRead };
   }
 
-  /** Whether the reply has read or changed something in another app of the user, such as a mail. */
-  async hasUsedConnection(userId: string, replyId: string): Promise<boolean> {
-    const reply = await this.prisma.db.orm.public.ChatMessage.first({ id: replyId, userId });
-    return (reply?.sourceConnectionId ?? null) !== null;
+  /** Notes that facts were looked for up to this message. */
+  async markFactsRead(userId: string, position: number, begunAt: Date): Promise<void> {
+    await this.withUserLock(userId, async (tx) => {
+      if (await isDeletedSince(tx, userId, begunAt)) return;
+      const { EpisodeProgress } = tx.orm.public;
+      const before = await EpisodeProgress.first({ userId });
+      if ((before?.factsUpTo ?? 0) >= position) return;
+      await EpisodeProgress.upsert({ create: { userId, upTo: 0, factsUpTo: position }, update: { factsUpTo: position } });
+    });
+  }
+
+  /**
+   * Answers and calls since `since` in which nobody has looked for facts, the oldest first. Without those of users from
+   * before that was noted, because all of their last day would be read again.
+   */
+  async unreadForFacts(since: Date): Promise<{ userId: string; replyId: string }[]> {
+    const rows = await this.prisma.db.orm.public.ChatMessage.where((m) => m.createdAt.gt(since))
+      .where((m) => or(and(m.role.eq("assistant"), m.status.eq("finished")), and(m.callSeconds.isNotNull(), m.leaseExpiresAt.isNull())))
+      .select("id", "userId", "position")
+      .orderBy((m) => m.position.asc())
+      .limit(MOST_UNREAD)
+      .all();
+    const progress = await this.prisma.db.orm.public.EpisodeProgress.where((p) => p.userId.in([...new Set(rows.map(({ userId }) => userId))])).all();
+    const readUpTo = new Map(progress.map(({ userId, factsUpTo }) => [userId, factsUpTo ?? Number.MAX_SAFE_INTEGER]));
+    return rows.flatMap(({ id, userId, position }) => (position > (readUpTo.get(userId) ?? 0) ? [{ userId, replyId: id }] : []));
+  }
+
+  /** Takes away reminders that are long over. What they were about would otherwise stay for good, and nobody sees it. */
+  async deleteOldReminders(before: Date): Promise<void> {
+    const { Memory, Reminder } = this.prisma.db.orm.public;
+    const old = await Reminder.where((r) => r.status.in(["done", "cancelled"]))
+      .where((r) => r.updatedAt.lt(before))
+      .select("memoryId")
+      .limit(MOST_UNREAD)
+      .all();
+    if (old.length === 0) return;
+    const ids = old.map(({ memoryId }) => memoryId);
+    await Reminder.where((r) => r.memoryId.in(ids)).deleteAndCount();
+    await Memory.where((m) => m.id.in(ids)).deleteAndCount();
+  }
+
+  /** What these memories say. Those that are not there, or not of this user, are left out. */
+  async contentsOf(userId: string, ids: string[]): Promise<string[]> {
+    const rows = await this.prisma.db.orm.public.Memory.where({ userId }).where((m) => m.id.in(ids)).select("content").all();
+    return rows.map(({ content }) => content);
   }
 
   /** Gets the latest messages between two timestamps, oldest first (for auto-run summary tasks). */
@@ -1406,28 +1470,46 @@ export class MemoryStore {
     return rows.reverse();
   }
 
-  /** Permanently deletes ALL data belonging to a user (account deletion, spec Section 8). */
+  /**
+   * Deletes all that Postgres has of a user, so that nothing of it can be read any more. What other services have is noted
+   * in `AccountDeletion`, and `DeletionService` goes on with it. Whatever writes about a user takes one of the two locks,
+   * so it is either over by now, or finds that its messages are gone.
+   */
   async deleteAllUserData(userId: string): Promise<void> {
-    // First, because after the rest nothing here would know of it, and until then nothing is lost when it fails.
-    if (!(await this.pinecone.deleteUserNamespace(userId))) {
-      throw new ServiceUnavailableException("Try again in a minute.");
-    }
-    await this.withUserLock(userId, async (tx) => {
-      await tx.orm.public.Reminder.where({ userId }).deleteAll();
-      await tx.orm.public.Memory.where({ userId }).deleteAll();
-      await tx.orm.public.ForgottenMemory.where({ userId }).deleteAll();
-      await tx.orm.public.EpisodeProgress.where({ userId }).deleteAll();
-      await tx.orm.public.ChatSummary.where({ userId }).deleteAll();
+    await changeForUser(this.prisma, userId, async (tx) => {
+      await lockMemories(tx, userId);
+      const { orm } = tx;
+      const connections = await orm.public.ConnectorConnection.where({ userId }).all();
+      const attempts = await orm.public.ConnectionAttempt.where({ userId }).all();
+      const known = await orm.public.AccountDeletion.first({ userId });
+      const ids = [...connections, ...attempts].map(({ vendorConnectionId }) => vendorConnectionId);
+      const values = { vendorConnectionIds: [...new Set([...(known?.vendorConnectionIds ?? []), ...ids])], doneAt: null, createdAt: new Date() };
+      await orm.public.AccountDeletion.upsert({ create: { userId, isAccount: false, ...values }, update: values });
+
+      await orm.public.ConnectorConnection.where({ userId }).deleteAll();
+      await orm.public.ConnectionAttempt.where({ userId }).deleteAll();
+      await orm.public.AuditLogEntry.where({ userId }).deleteAll();
+      await orm.public.Reminder.where({ userId }).deleteAll();
+      await orm.public.Memory.where({ userId }).deleteAll();
+      await orm.public.ForgottenMemory.where({ userId }).deleteAll();
+      await orm.public.EpisodeProgress.where({ userId }).deleteAll();
+      await orm.public.ChatSummary.where({ userId }).deleteAll();
       // Their subtasks go with them, so whatever still works on one can save nothing more.
-      await tx.orm.public.Job.where({ userId }).deleteAll();
-      await tx.orm.public.PushToken.where({ userId }).deleteAll();
-      await tx.orm.public.Presence.where({ userId }).deleteAll();
+      await orm.public.Job.where({ userId }).deleteAll();
+      await orm.public.PushToken.where({ userId }).deleteAll();
+      await orm.public.Presence.where({ userId }).deleteAll();
+      await orm.public.ReportedReply.where({ userId }).deleteAll();
+      // Today stays, or this would give them the whole day once more.
+      await orm.public.Usage.where({ userId }).where((usage) => usage.day.lt(dayOf())).deleteAll();
       await deleteFiles(tx, userId);
-      await tx.orm.public.ChatMessage.where({ userId }).deleteAll();
-      await tx.orm.public.UserProfile.where({ id: userId }).deleteAll();
+      await orm.public.ChatMessage.where({ userId }).deleteAll();
+      await orm.public.UserProfile.where({ id: userId }).deleteAll();
     });
-    // Something may have been on its way there meanwhile.
-    await this.pinecone.deleteUserNamespace(userId);
     this.logger.log(`Deleted all data for user ${userId}`);
+  }
+
+  /** Has all memories of a user put in Pinecone once more. */
+  async indexAgain(userId: string): Promise<void> {
+    await this.prisma.db.orm.public.Memory.where({ userId, status: "active" }).updateAndCount({ needsIndexing: true });
   }
 }

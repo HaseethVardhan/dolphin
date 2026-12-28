@@ -97,6 +97,7 @@ Fill in `server/.env`:
 | --- | --- |
 | `DATABASE_URL` | Required. Such as `postgresql://localhost:5432/dolphin` |
 | `SUPABASE_URL` | Required. Your project's address |
+| `SUPABASE_SECRET_KEY` | Lets users delete their account, and not only their data. Never in the app |
 | `LLM_API_KEY` | Required. Your Sarvam key. It covers the chat, calls, photos, scans and memory |
 | `EXA_API_KEY` | For [web search](https://dashboard.exa.ai/api-keys). Without it, Dolphin says that it cannot look things up |
 | `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` | Optional. For notifications in browsers. See [NOTIFICATIONS_SETUP.md](NOTIFICATIONS_SETUP.md), also for phones |

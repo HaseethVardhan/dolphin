@@ -1,5 +1,5 @@
 import { isBuiltin } from "node:module";
-import { defineConfig } from "tsdown";
+import { defineConfig, type UserConfig } from "tsdown";
 
 const optionalNestDependencies = [
   /^@nestjs\/microservices(?:\/|$)/,
@@ -9,12 +9,10 @@ const optionalNestDependencies = [
   /^class-validator(?:\/|$)/,
 ];
 
-export default defineConfig({
-  entry: { server: "src/main.ts" },
+const shared: UserConfig = {
   platform: "node",
   target: "node22.18",
   format: "esm",
-  clean: true,
   hash: false,
   outputOptions: {
     codeSplitting: false,
@@ -26,4 +24,15 @@ export default defineConfig({
       !optionalNestDependencies.some((pattern) => pattern.test(id)),
     neverBundle: optionalNestDependencies,
   },
-});
+};
+
+/** Two programs: the server, and what opens a file for it in a process of its own. */
+export default defineConfig(({ watch }) => [
+  {
+    ...shared,
+    entry: { server: "src/main.ts" },
+    clean: true,
+    ...(watch && { onSuccess: "node dist/server.mjs" }),
+  },
+  { ...shared, entry: { extract: "src/files/extract.main.ts" }, clean: false },
+]);

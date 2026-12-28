@@ -1,7 +1,14 @@
+import { PageLink } from '@/components/landing/page-link';
 import { SectionHeading } from '@/components/landing/section-heading';
 import { Icon } from '@/components/ui/icon';
 
-const QUESTIONS = [
+interface Question {
+  question: string;
+  answer: string;
+  more?: { href: '/privacy'; label: string };
+}
+
+const QUESTIONS: Question[] = [
   {
     question: 'What can I hand over today?',
     answer:
@@ -10,7 +17,7 @@ const QUESTIONS = [
   {
     question: 'What can it not do yet?',
     answer:
-      'It cannot use your contacts, notes, places, SMS or WhatsApp. We are building those, in that order. On a call it cannot open your connected apps, so ask for that in the chat.',
+      'It cannot use your contacts, notes, SMS or WhatsApp, and it cannot pay for anything. On a call it looks into your apps, and what it wants to change it shows you first. For bigger edits it sends you to the chat.',
   },
   {
     question: 'Which languages can I use?',
@@ -25,7 +32,13 @@ const QUESTIONS = [
   {
     question: 'Are my chats saved?',
     answer:
-      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. You can delete all of it in Settings. To answer you, recent messages are sent to the AI model that writes the reply. When it searches the web, the search words go to a search service.',
+      'Yes. You have one chat with Dolphin, saved to your account, so it is there when you come back or sign in on another device. You can delete all of it in Settings. To answer you, what you write, say and send goes to Sarvam AI, and the words of a web search to Exa.',
+    more: { href: '/privacy', label: 'Who gets what, and for how long' },
+  },
+  {
+    question: 'Are the examples on this page real?',
+    answer:
+      'Yes. Dolphin did each of them on 26 and 27 December 2026, and we only cut its words shorter. The ones at the top were done in accounts that we made for testing, so nobody’s mail is shown.',
   },
   {
     question: 'Can it be wrong?',
@@ -41,7 +54,7 @@ export function Questions() {
       className="mx-auto grid w-full max-w-6xl grid-cols-1 scroll-mt-28 gap-x-20 gap-y-10 px-5 pb-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:pb-36">
       <SectionHeading lines={['Good to know.']} />
       <div className="reveal border-t border-border">
-        {QUESTIONS.map(({ question, answer }) => (
+        {QUESTIONS.map(({ question, answer, more }) => (
           <details key={question} name="questions" className="answer border-b border-border">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-sm py-5 text-[19px]/[27px] font-medium tracking-[-0.015em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
               {question}
@@ -49,7 +62,16 @@ export function Questions() {
                 <Icon name="plus" className="text-soft-foreground" />
               </span>
             </summary>
-            <p className="max-w-xl pb-6 text-soft-foreground">{answer}</p>
+            <p className="max-w-xl pb-6 text-soft-foreground">
+              {answer}
+              {more ? (
+                <PageLink
+                  href={more.href}
+                  className="mt-2 block w-fit rounded-sm underline decoration-border-strong underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground">
+                  {more.label}
+                </PageLink>
+              ) : null}
+            </p>
           </details>
         ))}
       </div>

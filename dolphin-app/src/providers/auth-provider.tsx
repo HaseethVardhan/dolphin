@@ -1,9 +1,9 @@
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
-import { syncUserProfile } from '@/lib/api';
+import { getDeviceTimezone, syncUserProfile } from '@/lib/api';
 import {
   attempt,
   type AuthActionResult,
@@ -11,8 +11,10 @@ import {
   emailCooldownMessage,
 } from '@/lib/auth-errors';
 import { authRedirectUrl, completeAuthRedirect } from '@/lib/auth-redirect';
+import { forgetAllKept } from '@/lib/chat/kept';
 import type { Message } from '@/lib/message';
-import { unregister } from '@/lib/notifications/device';
+import { clearShown, unregister } from '@/lib/notifications/device';
+import { setPreference } from '@/lib/preferences';
 import {
   authStorage,
   isGoogleSignInEnabled,
@@ -22,8 +24,6 @@ import {
   supabase,
   supabaseConfigError,
 } from '@/lib/supabase';
-
-WebBrowser.maybeCompleteAuthSession();
 
 interface AuthContextValue {
   session: Session | null;
@@ -55,7 +55,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [needsNewPassword, setNeedsNewPassword] = useState(false);
   const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
-  const syncedUserIdRef = useRef<string | null>(null);
+  /** Who the server knows, and in which time zone. */
+  const syncedRef = useRef<string | null>(null);
   const lastResetRef = useRef({ email: '', sentAt: 0 });
 
   useEffect(() => {
@@ -63,33 +64,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const accessToken = session?.access_token ?? null;
 
     if (!userId || !accessToken) {
-      syncedUserIdRef.current = null;
-      return;
-    }
-
-    if (syncedUserIdRef.current === userId) {
+      syncedRef.current = null;
       return;
     }
 
     let cancelled = false;
-
-    syncUserProfile(accessToken)
-      .then(() => {
-        if (!cancelled) {
-          syncedUserIdRef.current = userId;
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          console.warn(
-            '[Auth] Could not sync user profile with backend:',
-            error instanceof Error ? error.message : error,
-          );
-        }
-      });
+    const sync = () => {
+      const current = `${userId} ${getDeviceTimezone()}`;
+      if (syncedRef.current === current) return;
+      syncUserProfile(accessToken)
+        .then(() => {
+          if (!cancelled) syncedRef.current = current;
+        })
+        .catch((error) => {
+          if (!cancelled) {
+            console.warn(
+              '[Auth] Could not sync user profile with backend:',
+              error instanceof Error ? error.message : error,
+            );
+          }
+        });
+    };
+    sync();
+    // A phone keeps the app open for the length of a flight, and reminders go by the clock where the user is.
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') sync();
+    });
 
     return () => {
       cancelled = true;
+      appState.remove();
     };
   }, [session?.user?.id, session?.access_token]);
 
@@ -118,10 +122,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {
-        if (isMounted) {
-          setSession(null);
-          setIsLoading(false);
-        }
+        // The phone could not read what it keeps, as before it was unlocked for the first time. That ends no session.
+        if (isMounted) setIsLoading(false);
       });
 
     const {
@@ -137,7 +139,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           authStorage.removeItem(NEEDS_NEW_PASSWORD_KEY).catch(() => {});
         }
         // Also when the server ended it: what is meant for them is not for whoever has the device now.
-        if (event === 'SIGNED_OUT') void unregister();
+        if (event === 'SIGNED_OUT') {
+          void unregister();
+          clearShown().catch(console.warn);
+          forgetAllKept();
+          setPreference('welcomed', null);
+        }
         setSession(nextSession);
       }
     });
@@ -221,9 +228,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const { data, error } = await auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: authRedirectUrl, skipBrowserRedirect: true },
+        // A browser goes there itself. It would block a window of its own, because that opens too long after the press.
+        options: { redirectTo: authRedirectUrl, skipBrowserRedirect: Platform.OS !== 'web' },
       });
       if (error) throw error;
+      // The page is on its way, and comes back at `auth/callback`.
+      if (Platform.OS === 'web') return new Promise<never>(() => {});
 
       const result = await WebBrowser.openAuthSessionAsync(data.url, authRedirectUrl);
 

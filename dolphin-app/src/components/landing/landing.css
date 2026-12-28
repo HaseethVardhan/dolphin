@@ -1,20 +1,15 @@
 /* Movement on the landing page. Everything is visible without it: it runs only when
    someone allows motion and the browser supports it. */
 
-.landing {
-  scrollbar-width: none;
-}
-
-.landing::-webkit-scrollbar {
-  display: none;
-}
-
 .landing :is(h1, h2, h3) {
   text-wrap: balance;
 }
 
-/* Words are what the page is about, so they get a face of their own. Its one cut is for large sizes. */
-.landing :is(h1, h2) {
+/*
+ * Words are what the page is about, so they get a face of their own. Its one cut is for large sizes, and what is
+ * shown of the app keeps the face of the app.
+ */
+.landing :is(h1, h2):not(.font-sans) {
   font-family: 'Newsreader Display', 'Newsreader Fallback', Georgia, serif;
   font-weight: 400;
   letter-spacing: -0.032em;

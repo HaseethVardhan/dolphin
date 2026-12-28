@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { WebSocket } from "ws";
 
+import { RATE, voiceOf } from "./made-voice.ts";
+
 /**
  * Calls Dolphin the way the app does, with a real voice, and says when each answer began. It needs a server
  * that `.agents/skills/verify-dolphin/scripts/up.sh` has started, and costs a few rupees.
@@ -65,34 +67,9 @@ const FLOWS: Record<string, Act[]> = {
 // `server/.env` has the PORT of the developer's own server.
 const PORT = Number(process.env.CALL_PORT ?? 3111);
 const API = `http://127.0.0.1:${PORT}`;
-const RATE = 16_000;
 const CHUNK_MS = 40;
 const session = (await (await fetch(`http://127.0.0.1:${PORT + 1}`)).json()) as { access_token: string };
 const wanted = process.argv[2] ?? "";
-
-function voiceOf(text: string, language: string): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    const socket = new WebSocket("wss://api.sarvam.ai/text-to-speech/ws?model=bulbul:v4-flash&send_completion_event=true", {
-      headers: { "api-subscription-key": process.env.LLM_API_KEY },
-    });
-    socket.on("error", reject);
-    socket.on("open", () => {
-      socket.send(JSON.stringify({ type: "config", data: { language_code: language, speaker: "simran_enhi_customer", output_audio_codec: "linear16", speech_sample_rate: RATE } }));
-      socket.send(JSON.stringify({ type: "text", data: { text } }));
-      socket.send(JSON.stringify({ type: "flush" }));
-    });
-    socket.on("message", (data) => {
-      const { type, data: part } = JSON.parse(String(data));
-      if (type === "audio") chunks.push(Buffer.from(part.audio, "base64"));
-      if (type === "event") {
-        socket.close();
-        resolve(Buffer.concat(chunks));
-      }
-      if (type === "error") reject(new Error(part.message));
-    });
-  });
-}
 
 async function call(name: string, acts: Act[]): Promise<number[]> {
   const callId = randomUUID();

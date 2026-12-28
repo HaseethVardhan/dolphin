@@ -10,8 +10,8 @@ export async function prepareFile(
   const file = source as Blob;
   // A folder looks like a file until someone reads it.
   if (kind !== 'image') {
-    await file.slice(0, 1).arrayBuffer();
-    return { body: file, name, uri: '', width: null, height: null };
+    const start = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    return { body: file, name, uri: '', width: null, height: null, start };
   }
 
   const uri = URL.createObjectURL(file);
@@ -35,7 +35,14 @@ export async function prepareFile(
       canvas.toBlob(resolve, 'image/jpeg', PHOTO_QUALITY),
     );
     if (!body) throw new Error('The picture could not be saved');
-    return { body, name, uri: URL.createObjectURL(body), width: canvas.width, height: canvas.height };
+    return {
+      body,
+      name,
+      uri: URL.createObjectURL(body),
+      width: canvas.width,
+      height: canvas.height,
+      start: null,
+    };
   } finally {
     URL.revokeObjectURL(uri);
   }

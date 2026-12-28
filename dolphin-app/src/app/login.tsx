@@ -10,6 +10,7 @@ import { Button, TextLink } from '@/components/ui/button';
 import { Divider } from '@/components/ui/divider';
 import { Field } from '@/components/ui/field';
 import { Text } from '@/components/ui/text';
+import { AgreementNote } from '@/components/welcome/agreement-note';
 import type { AuthActionResult } from '@/lib/auth-errors';
 import {
   type FieldErrors,
@@ -17,6 +18,7 @@ import {
   validateEmail,
   validateNewPassword,
 } from '@/lib/auth-validation';
+import { takeFarewell } from '@/lib/farewell';
 import { useAuth } from '@/providers/auth-provider';
 
 type Mode = 'signIn' | 'signUp' | 'forgotPassword';
@@ -63,7 +65,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [result, setResult] = useState<AuthActionResult>({ error: null });
+  const [result, setResult] = useState<AuthActionResult>(() => ({ error: null, notice: takeFarewell() }));
   const [submitting, setSubmitting] = useState<Method | null>(null);
 
   const { title, submit, busy } = COPY[mode];
@@ -86,6 +88,16 @@ export default function LoginScreen() {
     });
     return () => back.remove();
   });
+
+  // Going back from Google shows the page as it was left.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const comeBack = ({ persisted }: PageTransitionEvent) => {
+      if (persisted) setSubmitting(null);
+    };
+    window.addEventListener('pageshow', comeBack);
+    return () => window.removeEventListener('pageshow', comeBack);
+  }, []);
 
   async function run(method: Method, action: () => Promise<AuthActionResult>) {
     setFieldErrors({});
@@ -245,6 +257,7 @@ export default function LoginScreen() {
         disabled={isDisabled}
         onPress={handleSubmit}
       />
+      {mode === 'signUp' ? <AgreementNote /> : null}
     </AuthScreen>
   );
 }

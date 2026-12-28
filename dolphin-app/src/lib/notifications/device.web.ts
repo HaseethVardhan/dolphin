@@ -90,6 +90,8 @@ function keyOf({ options }: PushSubscription): string | null {
 export async function unregister(userId?: string): Promise<void> {
   const subscription = await readSubscription().catch(() => null);
   if (!subscription) return;
+  // Whoever uses the browser next should not read them.
+  await clearShown().catch(console.warn);
   if (userId) await isDoneInTime(removeDevice(userId, subscription.endpoint));
   await subscription.unsubscribe().catch(console.warn);
 }

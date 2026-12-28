@@ -1,5 +1,12 @@
-import { guessKind, MOST_BYTES, MOST_FILES, WHAT_CAN_BE_READ } from '@/lib/attachments/file-kind';
-import { ChatError, toChatError } from '@/lib/chat/errors';
+import {
+  adviceAbout,
+  adviceForOldOffice,
+  guessKind,
+  isOldOffice,
+  MOST_BYTES,
+  MOST_FILES,
+} from '@/lib/attachments/file-kind';
+import { adviceFor, ChatError, toChatError } from '@/lib/chat/errors';
 import { wait } from '@/lib/chat/follow';
 import type { Attachment, FileKind } from '@/lib/chat/types';
 
@@ -22,6 +29,8 @@ export interface PreparedFile {
   uri: string;
   width: number | null;
   height: number | null;
+  /** The first bytes, which say what it really is. Null for a picture, which was opened already, or when nobody knows. */
+  start: Uint8Array | null;
 }
 
 export interface DraftFile extends Attachment {
@@ -44,6 +53,8 @@ export interface DraftTools {
   remove: (id: string) => Promise<void>;
   /** The chat shows a picture that was sent from here, and need not load it. */
   keep: (id: string, uri: string) => void;
+  /** Where one that was kept is shown from. */
+  known: (id: string) => string | null;
   forget: (uri: string) => void;
 }
 
@@ -56,6 +67,10 @@ interface Entry {
 const TRIES = 3;
 const FIRST_WAIT_MS = 800;
 const LONGEST_NAME = 40;
+/** More at once would only share the connection, and on a phone each is in memory while it goes out. */
+const AT_ONCE = 2;
+
+export const TOO_MANY = `One message can have up to ${MOST_FILES} files.`;
 
 /**
  * The files that wait in the message box, without any React. Each goes to the server as soon as it is there, so
@@ -64,6 +79,9 @@ const LONGEST_NAME = 40;
 export class AttachmentDraft {
   private state: DraftState = { files: [], notice: null };
   private readonly entries = new Map<string, Entry>();
+  /** Those whose turn it is not yet, in their order. */
+  private readonly waiting: (() => void)[] = [];
+  private underWay = 0;
   private readonly listeners = new Set<() => void>();
   private readonly tools: DraftTools;
 
@@ -86,9 +104,9 @@ export class AttachmentDraft {
       const kind = guessKind(file.name, file.type);
       const problem = problemOf(file, kind);
       if (problem || !kind) {
-        problems.push(problem ?? cannotRead(file.name));
+        problems.push(problem ?? cannotRead(file.name, file.type));
       } else if (this.state.files.length + files.length >= MOST_FILES) {
-        problems.push(`One message can have up to ${MOST_FILES} files.`);
+        problems.push(TOO_MANY);
         break;
       } else {
         const id = this.tools.createId();
@@ -118,6 +136,7 @@ export class AttachmentDraft {
   retry = (id: string): void => {
     if (this.state.files.find((file) => file.id === id)?.status !== 'failed') return;
     this.update(id, { status: 'uploading' });
+    this.set({ notice: null });
     void this.send(id);
   };
 
@@ -143,8 +162,17 @@ export class AttachmentDraft {
     }));
   };
 
+  /** Files of a message that did not get through and is changed. The server has them already. */
+  putBack = (files: Attachment[]): void => {
+    const known = new Set(this.state.files.map(({ id }) => id));
+    const back = files
+      .filter(({ id }) => !known.has(id))
+      .map((file): DraftFile => ({ ...file, status: 'ready', uri: this.tools.known(file.id) }));
+    this.set({ files: [...this.state.files, ...back].slice(0, MOST_FILES) });
+  };
+
   /** Goes on where it stopped, so a photo is made smaller only once. */
-  private async send(id: string): Promise<void> {
+  private async bring(id: string): Promise<void> {
     const entry = this.entries.get(id);
     const kind = this.state.files.find((file) => file.id === id)?.kind;
     if (!entry || !kind) return;
@@ -156,7 +184,8 @@ export class AttachmentDraft {
         const prepared = await this.tools.prepare(picked, kind);
         if (signal.aborted) return this.tools.forget(prepared.uri);
         entry.prepared = prepared;
-        const { uri, name, width, height, body } = prepared;
+        const { uri, name, width, height, body, start } = prepared;
+        if (start && isOldOffice(start)) return this.drop(id, `${shortName(name)} ${adviceForOldOffice(name)}`);
         const problem = problemOf({ ...picked, size: body.size }, kind);
         if (problem) return this.drop(id, problem);
         this.update(id, { uri: kind === 'image' ? uri : null, name, width, height, size: body.size });
@@ -181,15 +210,30 @@ export class AttachmentDraft {
         const refusal = refusalOf(chatError, picked.name);
         if (refusal) return this.drop(id, refusal);
         if (chatError.kind === 'unreachable' && attempt < TRIES) {
-          await wait(FIRST_WAIT_MS * 2 ** (attempt - 1), signal);
+          await wait(Math.max(chatError.waitMs, FIRST_WAIT_MS * 2 ** (attempt - 1)), signal);
           if (signal.aborted) return;
           continue;
         }
-        return this.update(id, { status: 'failed' });
+        this.update(id, { status: 'failed' });
+        // It stays, because it can go later. The words say when.
+        if (chatError.kind === 'limited') this.set({ notice: adviceFor(chatError) });
+        return;
       }
       const { kind, size } = uploaded;
       if (!signal.aborted) this.update(id, { kind, size, status: 'ready' });
       return;
+    }
+  }
+
+  /** Brings a file to the server once it is its turn. */
+  private async send(id: string): Promise<void> {
+    while (this.underWay >= AT_ONCE) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    this.underWay += 1;
+    try {
+      await this.bring(id);
+    } finally {
+      this.underWay -= 1;
+      this.waiting.shift()?.();
     }
   }
 
@@ -213,8 +257,8 @@ export class AttachmentDraft {
   }
 }
 
-function problemOf({ name, size }: PickedFile, kind: FileKind | null): string | null {
-  if (!kind) return cannotRead(name);
+function problemOf({ name, type, size }: PickedFile, kind: FileKind | null): string | null {
+  if (!kind) return cannotRead(name, type);
   if (size === 0) return `${shortName(name)} is empty.`;
   // A photo is made smaller before it goes anywhere.
   if (kind !== 'image' && size !== null && size > MOST_BYTES) {
@@ -224,15 +268,24 @@ function problemOf({ name, size }: PickedFile, kind: FileKind | null): string | 
 }
 
 /** What the server will never take, however often it is asked. */
-function refusalOf({ status }: ChatError, name: string): string | null {
+function refusalOf(error: ChatError, name: string): string | null {
+  const { status } = error;
+  const words = wordsOf(error);
+  if (words && (status === 413 || status === 415)) return `${shortName(name)} was not sent. ${words}`;
   if (status === 415) return cannotRead(name);
   if (status === 413) return `${shortName(name)} is too large.`;
-  if (status === 429) return 'You have sent a lot of files today. Try again tomorrow.';
   return null;
 }
 
-function cannotRead(name: string): string {
-  return `${shortName(name)} cannot be read. ${WHAT_CAN_BE_READ}`;
+/** What the server has written for the user, in one line. */
+function wordsOf(error: ChatError): string | null {
+  if (!error.words) return null;
+  const { title, advice } = error.words;
+  return [title, advice].flatMap((part) => (part ? [/[.!?]$/.test(part) ? part : `${part}.`] : [])).join(' ');
+}
+
+function cannotRead(name: string, type = ''): string {
+  return `${shortName(name)} cannot be read. ${adviceAbout(name, type)}`;
 }
 
 /** Keeps the end, which says what kind of file it is. */

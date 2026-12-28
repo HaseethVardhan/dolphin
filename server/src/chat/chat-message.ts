@@ -10,7 +10,7 @@ import {
   type ToolOutput,
   visibleTextOf,
 } from "../agent-core/index.ts";
-import { type Approval, approvalFor, type ApprovalView, approvalsOf, closed, isPending, outcomeOf, statusOf, toView } from "../approvals/approval.ts";
+import { type Approval, approvalFor, type ApprovalView, approvalsOf, closed, isOfCall, isPending, outcomeOf, statusOf, toView } from "../approvals/approval.ts";
 import { transcriptOf } from "../calls/transcript.ts";
 import { describeFiles, type FileInfo, filesOf, toFileInfo } from "../files/attached-file.ts";
 import { GOOGLE_MAPS_ENABLED } from "../connectors/catalog.ts";
@@ -19,6 +19,11 @@ import type { Models } from "../prisma/contract.d.ts";
 import { extractMapsPreview, type PlacePreview, type RoutePreview } from "./maps-preview.ts";
 
 export type MessageRow = Models.public_ChatMessage;
+/** What the app needs of a message. */
+export type ShownRow = Pick<
+  MessageRow,
+  "id" | "role" | "text" | "steps" | "approvals" | "attachments" | "status" | "failure" | "callSeconds" | "runId" | "createdAt"
+>;
 /** What came before the messages that the model still reads. */
 export type ChatSummary = Pick<Models.public_ChatSummary, "text" | "upTo">;
 
@@ -50,6 +55,8 @@ export interface AssistantMessage {
   /** The model could not be reached, and we are about to ask it again. */
   isRetrying: boolean;
   createdAt: string;
+  /** Nobody asked for it, such as a reminder, so there is no other answer to it. */
+  cameByItself?: true;
   /** Places or a route returned by Google Maps tools in this reply, for inline preview cards. */
   places?: PlacePreview[];
   route?: RoutePreview;
@@ -70,7 +77,7 @@ export type ChatMessage = UserMessage | AssistantMessage;
 /** Web pages from earlier replies would otherwise push the chat itself out. */
 const EARLIER_TOOL_RESULT = 2_000;
 
-export function toChatMessage(row: MessageRow): ChatMessage {
+export function toChatMessage(row: ShownRow): ChatMessage {
   const { id, role, text, createdAt, callSeconds, runId } = row;
   if (role === "assistant") return toReply(row, progressOf(row));
   const message = { id, role, createdAt: createdAt.toISOString() };
@@ -81,7 +88,7 @@ export function toChatMessage(row: MessageRow): ChatMessage {
 }
 
 export function toReply(
-  row: MessageRow,
+  row: ShownRow,
   progress: ReplyProgress,
   approvals: Approval[] = approvalsOf(row),
 ): AssistantMessage {
@@ -101,6 +108,7 @@ export function toReply(
     failure: failure as ReplyFailure | null,
     isRetrying: false,
     createdAt: createdAt.toISOString(),
+    ...(cameByItself(row) && { cameByItself: true as const }),
     ...(asked.length > 0 && { approvals: asked }),
     ...(maps.places.length > 0 && { places: maps.places }),
     ...(maps.route && { route: maps.route }),
@@ -109,6 +117,11 @@ export function toReply(
 
 export function progressOf({ steps, text }: Pick<MessageRow, "steps" | "text">): ReplyProgress {
   return { steps: (steps ?? []) as unknown as ModelMessage[], text };
+}
+
+/** A reminder, or what a voice call has put into the chat. What the model writes to the user has at least one step. */
+export function cameByItself(row: Pick<MessageRow, "status" | "steps" | "text" | "approvals">): boolean {
+  return row.status === "finished" && (progressOf(row).steps.length === 0 || isOfCall(approvalsOf(row)));
 }
 
 /** The tools a reply has used, what it asked the user about, and everything it says so far. */
@@ -169,6 +182,17 @@ export function toHistory(rows: MessageRow[], summary: ChatSummary | null = null
   return messages.slice(Math.max(start, 0));
 }
 
+/**
+ * The messages before a reply, with what it answers at their end. A reminder or the answer to longer work can have come
+ * after that, when the user tries a failed reply again or decides late, and the model would take it for its own last words.
+ */
+export function withQuestionLast(rows: MessageRow[]): MessageRow[] {
+  const at = rows.map(({ role }) => role).lastIndexOf("user");
+  const after = rows.slice(at + 1);
+  if (at === -1 || !after.every((row) => cameByItself(row) || reportsIn(progressOf(row).steps).length > 0)) return rows;
+  return [...rows.slice(0, at), ...after, ...rows.slice(at, at + 1)];
+}
+
 /** It comes from the user's side and not from ours, because web pages have had a say in it. */
 function toSummaryMessage({ text }: ChatSummary): ModelMessage {
   return createSummaryMessage(
@@ -217,6 +241,21 @@ export function wordsOf(row: MessageRow): string {
 /** The model needs its reasoning only while it works on a reply. */
 export function withoutReasoning(messages: ModelMessage[]): ModelMessage[] {
   return pruneMessages({ messages, reasoning: "all" });
+}
+
+/**
+ * What is kept of a reply once it is over: of what its tools found, only as much as later replies see. The rest can be a
+ * whole mail or page, and would be loaded again for each of them.
+ */
+export function toKeep(steps: ModelMessage[]): ModelMessage[] {
+  return withoutReasoning(steps).flatMap((message) =>
+    // The previews of places are made from the whole results.
+    isOfMaps(message) ? [message] : shortenToolResults([message], EARLIER_TOOL_RESULT),
+  );
+}
+
+function isOfMaps({ role, content }: ModelMessage): boolean {
+  return role === "tool" && content.some((part) => part.type === "tool-result" && part.toolName.startsWith("maps_"));
 }
 
 /** Postgres refuses NUL characters, and half of an emoji in JSON. Neither can be read anyway. */

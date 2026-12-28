@@ -3,6 +3,7 @@ import type { ModelMessage, ToolResultPart } from "ai";
 import { type CallLine, WAITING_FOR_APPROVAL } from "../tools/call.ts";
 import { LOOKING_ON_A_CALL, NAMES_ON_A_CALL } from "../tools/index.ts";
 import { textOf } from "./messages.ts";
+import { DO_IT_NOW, LOOK_AGAIN, NOT_YET } from "./notes.ts";
 
 /** The name of a tool is what it writes when it means to call it. */
 const NAMES = new RegExp(String.raw`\b(?:${NAMES_ON_A_CALL.join("|")})\b`, "u");
@@ -12,12 +13,13 @@ const NAMES = new RegExp(String.raw`\b(?:${NAMES_ON_A_CALL.join("|")})\b`, "u");
  */
 const PROMISES = [
   NAMES,
-  /\b(?:i'?ll|i will|let me|i'?m|i am|i'?m going to|gonna)\b[^.?!]{0,60}\b(?:search|look(?:ing)?|check|find|send|put|research|pull|dig|get(?:ting)? (?:it|that|those|them)|start)(?:ing)?\b/iu,
+  // The doing has to come soon after "I'll", and work on something: "I'm looking forward to it" promises nothing.
+  /\b(?:i'?ll|i will|let me|i'?m|i am|gonna)(?: (?!sure|glad|happy|not|good)[\w']+){0,3} (?:(?:search|research)(?:ing)?|look(?:ing)? (?:it|that|this|them|those|up|into|for|at|through)\b|check(?:ing)? (?!in\b|if you\b)|find(?:ing)? (?:out|you|it|that|some|a\b|the\b)|send(?:ing)?|put(?:ting)? (?:it|that|this|them) (?:in|on|into)|pull(?:ing)? (?:it|that|this|them|up)|dig(?:ging)? (?:up|into|for)|get(?:ting)? (?:it|that|those|them)\b|start(?:ing)? (?:the|a|on|with|looking|on it)\b)/iu,
   /(?:^|[.!?…]\s*|,\s*)(?:searching|sending|looking|checking|on it|got (?:it|them)[.,]? sending)\b/iu,
   /\b(?:sent|it'?s|it is|they'?re|put it|done)\b[^.?!]{0,30}\b(?:in|to|into) (?:the|your) chat\b/iu,
   /\b(?:i'?ll|i will|let me|i'?m|i am|i'?m going to|gonna)(?: just| now| go ahead and)* (?:e-?mail|mail|reply|forward|schedul|book|archiv|invit|post)(?:e|ing)?\b/iu,
-  /(?:ढूँढ|ढूंढ|खोज|भेज|check|search|research|find|send|mail|reply|schedule|book|पता)[^।.?!]{0,30}(?:रहा हूँ|रही हूँ|रहा हूं|रही हूं|ता हूँ|ती हूँ|ता हूं|ती हूं|दूँगा|दूँगी|दूंगा|दूंगी)/iu,
-  /\bi (?:don'?t|do not)\b[^.?!]{0,20}\b(?:remember|(?:have|see) (?:anything|any|it|that|this))\b/iu,
+  /(?:ढूँढ|ढूंढ|खोज|भेज|check|search|research|find|send|mail|reply|schedule|book|पता (?:कर|लगा))(?:(?!नहीं)[^।.?!]){0,30}(?:रहा हूँ|रही हूँ|रहा हूं|रही हूं|ता हूँ|ती हूँ|ता हूं|ती हूं|दूँगा|दूँगी|दूंगा|दूंगी)/iu,
+  /\bi (?:don'?t|do not)\b[^.?!]{0,20}\b(?:remember|(?:have|see) (?:anything|any|it|that) (?:about|saved|on|from|here|in)|have (?:it|that|this) (?:here|saved))\b/iu,
   /याद नहीं/iu,
 ];
 /**
@@ -38,16 +40,6 @@ const CHANGES = [
   /(?:हटा|मिटा|भुला|delete)[^।.?!]{0,20}(?:दिया|दी|गया|गई)/iu,
   /(?:याद|reminder)[^।.?!]{0,30}(?:रखूँगा|रखूँगी|रखूंगा|रखूंगी|दूँगा|दूँगी|दूंगा|दूंगी|ऊँगा|ऊँगी|ऊंगा|ऊंगी|रहा हूँ|रही हूँ|देता हूँ|देती हूँ|दिया|दी है)/iu,
 ];
-
-const DO_IT_NOW =
-  "[What you said is not true yet: nothing was looked up, saved, deleted, changed or sent. Only calling the tool for it does that. Call it now and say nothing. A rule that you agreed to is saved with remember. When forget has only found what could be meant, call it again with the ids. If you have no tool for it, say in one short sentence that it was not done, because you cannot do it here. If there is really nothing left to do, answer with one word.]";
-/** The same while it waits for the user. Calling the tool again would only ask them twice. */
-const NOT_YET =
-  "[What you said is not true yet: it waits on their screen, and nothing happens before they tap Approve. Put that right in one short sentence, and call no tool.]";
-
-/** The same when something was done before. That may be what it means, or something that it has only just been asked for. */
-const LOOK_AGAIN =
-  "[Look at the list of what you asked for in their apps. If what you just said is about something that it says is done, answer with one word. If it still waits on their screen, say that. If it is not on the list, it was not done: call the tool for it now and say nothing.]";
 
 /** These change nothing, so that one of them worked does not say that anything was sent. */
 const LOOKING: string[] = ["getCurrentTime", "searchWeb", "readWebPages", "search_memory", ...LOOKING_ON_A_CALL];

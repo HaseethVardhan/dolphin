@@ -1,64 +1,58 @@
-import { isAuthRetryableFetchError } from '@supabase/supabase-js';
-
 import { apiBaseUrl } from '@/lib/api';
-import { requireSupabaseClient } from '@/lib/supabase';
+import { authorizedFetch } from '@/lib/authorized-fetch';
+import { adviceFor, ChatError, toChatError } from '@/lib/chat/errors';
+import { wait } from '@/lib/chat/follow';
+import { watchSilence } from '@/lib/time-limit';
 
-const UNREACHABLE = 'Dolphin cannot be reached. Check your connection and try again.';
+const READ_MS = 20_000;
+/** A change can have to wait for another service, such as Google. */
+const CHANGE_MS = 60_000;
+const TRIES = 3;
+/** Someone looks at the screen meanwhile. */
+const LONGEST_WAIT_MS = 5_000;
+
+interface JsonInit {
+  method?: string;
+  body?: object;
+  keepalive?: boolean;
+  timeoutMs?: number;
+}
 
 /** Asks our server as this user. What it says went wrong is for the user to read. */
 export async function authorizedJson<T>(
   userId: string,
   path: string,
-  init: { method?: string; body?: object; keepalive?: boolean } = {},
+  { method = 'GET', body, keepalive, timeoutMs = method === 'GET' ? READ_MS : CHANGE_MS }: JsonInit = {},
 ): Promise<T> {
   if (!apiBaseUrl) {
     throw new Error('Missing API URL configuration. Set EXPO_PUBLIC_API_URL in dolphin-app/.env.');
   }
-  const { auth } = requireSupabaseClient();
-  const { data, error } = await auth.getSession();
-  // After an hour without a connection the session only could not be renewed yet.
-  if (isAuthRetryableFetchError(error)) throw new Error(UNREACHABLE);
-  if (data.session?.user.id !== userId) {
-    throw new Error('You are signed out. Sign in again to continue.');
-  }
 
-  const doFetch = (token: string) =>
-    fetch(`${apiBaseUrl}${path}`, {
-      method: init.method ?? 'GET',
-      keepalive: init.keepalive,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-        ...(init.body !== undefined && { 'Content-Type': 'application/json' }),
-      },
-      ...(init.body !== undefined && { body: JSON.stringify(init.body) }),
-    }).catch(() => {
-      // Each browser says it in its own way, and none says what to do.
-      throw new Error(UNREACHABLE);
-    });
-
-  let response = await doFetch(data.session.access_token);
-  if (response.status === 401) {
-    const refreshed = await auth.refreshSession();
-    if (isAuthRetryableFetchError(refreshed.error)) throw new Error(UNREACHABLE);
-    if (!refreshed.data.session || refreshed.data.session.user.id !== userId) {
-      throw new Error('Your session expired. Sign in again.');
+  for (let attempt = 1; ; attempt += 1) {
+    const watch = watchSilence(undefined, timeoutMs);
+    try {
+      const response = await authorizedFetch(userId, path, {
+        method,
+        signal: watch.signal,
+        ...(keepalive && { keepalive }),
+        ...(body && { body: JSON.stringify(body) }),
+      });
+      const text = await response.text();
+      return (text ? JSON.parse(text) : null) as T;
+    } catch (error) {
+      const chatError = toChatError(error);
+      if (attempt === TRIES || !isTooFast(chatError)) {
+        throw new ChatError(chatError.kind, adviceFor(chatError), chatError.status);
+      }
+      await wait(chatError.waitMs);
+    } finally {
+      watch.end();
     }
-    response = await doFetch(refreshed.data.session.access_token);
   }
-
-  if (!response.ok) {
-    throw new Error(messageIn(await response.text().catch(() => '')) ?? `Request failed (${response.status})`);
-  }
-
-  return (await response.json()) as T;
 }
 
-function messageIn(body: string): string | null {
-  try {
-    const { message } = JSON.parse(body) as { message?: unknown };
-    return typeof message === 'string' ? message : null;
-  } catch {
-    return body || null;
-  }
+/** The server has done nothing yet, and only asks for a moment. */
+function isTooFast({ kind, status, waitMs }: ChatError): boolean {
+  const isAsked = kind === 'unreachable' && (status === 429 || status === 503);
+  return isAsked && waitMs > 0 && waitMs <= LONGEST_WAIT_MS;
 }

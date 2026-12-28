@@ -18,6 +18,7 @@ export const forget = tool({
   inputSchema: z.object({
     ids: z
       .array(z.string().uuid())
+      .max(20)
       .optional()
       .describe("Exact memory IDs to permanently delete."),
     query: z

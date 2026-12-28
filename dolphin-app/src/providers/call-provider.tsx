@@ -11,11 +11,12 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import { CallNews } from '@/components/call/call-news';
 import { apiBaseUrl } from '@/lib/api';
 import { openCallAudio } from '@/lib/call/audio';
 import { stopSample } from '@/lib/call/sample';
 import { CallSession, type CallState } from '@/lib/call/session';
-import { readPreference, setPreference, usePreference } from '@/lib/preferences';
+import { agreeToCalls, readPreference, useHasAgreedToCalls, usePreference } from '@/lib/preferences';
 import { requireSupabaseClient } from '@/lib/supabase';
 import { createUuid } from '@/lib/uuid';
 import { useRefreshChat } from '@/providers/chat-provider';
@@ -58,7 +59,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
         onChatChange: refreshChat,
       }),
   );
-  const hasAgreed = usePreference('hasAgreedToCalls');
+  const hasAgreed = useHasAgreedToCalls(userId);
   const [isAsking, setIsAsking] = useState(false);
   const [isTuning, setIsTuning] = useState(false);
 
@@ -98,7 +99,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       setIsTuning,
       call: () => (hasAgreed ? start() : setIsAsking(true)),
       agree: () => {
-        setPreference('hasAgreedToCalls', true);
+        agreeToCalls(userId);
         start();
       },
       dismiss: () => {
@@ -107,9 +108,14 @@ export function CallProvider({ userId, children }: { userId: string; children: R
       },
       card,
     }),
-    [card, hasAgreed, isAsking, isTuning, session, start],
+    [card, hasAgreed, isAsking, isTuning, session, start, userId],
   );
-  return <CallContext.Provider value={value}>{children}</CallContext.Provider>;
+  return (
+    <CallContext.Provider value={value}>
+      {children}
+      <CallNews session={session} />
+    </CallContext.Provider>
+  );
 }
 
 function useIsOn(session: CallSession): boolean {

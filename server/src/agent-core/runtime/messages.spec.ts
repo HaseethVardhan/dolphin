@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import { createSummaryMessage, type ModelMessage, validateModelMessages } from "ai";
 
-import { estimateTokens, fitContext } from "./messages.ts";
+import { estimateTokens, fitContext, withoutRepeats, withoutToolSyntax } from "./messages.ts";
 
 const user = (content: string): ModelMessage => ({ role: "user", content });
 const search = (id: string, value: string): ModelMessage[] => [
@@ -75,4 +75,26 @@ describe("fitContext", () => {
     assert.equal(fitted.at(-1)?.content.length, 8);
     assert.ok(validateModelMessages({ messages: fitted }).valid);
   });
+});
+
+it("leaves an answer about tool calls whole, and takes out a call that was written as text", () => {
+  for (const answer of [
+    "Llama writes `<function=get_weather>{}</function>`, and you run it.\n\n1. Parse it.",
+    "It looks like this:\n```xml\n<tool_call>\n{}\n</tool_call>\n```\nThen send the result back.",
+  ]) {
+    assert.equal(withoutToolSyntax(answer), answer);
+    assert.equal(withoutToolSyntax(`${answer}\n<tool_call>{}`), answer);
+  }
+  assert.equal(withoutToolSyntax("On it. <function=searchWeb>"), "On it.");
+});
+
+it("cuts a text back to where it begins to say the same again and again", () => {
+  const plan = "Day one: walk through the old town, eat at the market and rest. Day two: take the early bus to the lake. ";
+  const start = Array.from({ length: 40 }, (_, index) => `${index}. Something else is said here.`).join("\n");
+  const cut = withoutRepeats(`${start}\n${plan.repeat(90)}Day one: wa`) ?? "";
+  assert.ok(cut.startsWith(start), cut.slice(0, 50));
+  assert.ok(cut.length < start.length + 3 * plan.length, String(cut.length));
+
+  const table = Array.from({ length: 200 }, (_, index) => `| Item ${index} | ₹100 | yes | yes | yes |`).join("\n");
+  for (const text of [start, table, "short ".repeat(5)]) assert.equal(withoutRepeats(text), null);
 });

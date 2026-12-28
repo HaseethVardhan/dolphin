@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { memoryAccessSchema } from "./memory-access.ts";
+import { withoutUnknownLinks } from "./known-addresses.ts";
 
 export function rememberSubjectOf({ content }: { content?: unknown }): string | null {
   if (typeof content !== "string") return null;
@@ -18,7 +19,7 @@ export const remember = tool({
     "For procedural rules, provide `trigger` (`always` or a situation like `writing emails`).",
     "For prospective reminders or tasks, provide `kind` (`remind` or `task`), `triggerType` (`time` or `topic`), and for time triggers include `dueAt` as an ISO-8601 timestamp WITH the user's timezone offset (e.g. `2026-12-26T18:00:00+05:30`). If the time is unclear, ask the user before calling this tool. For topic triggers put the topic in `trigger`.",
     "The `content` of a reminder or task says only what to do, as in `Drink water`, not `Remind me to drink water`.",
-    "Never save passwords, OTPs, or card numbers.",
+    "Never save passwords, PINs, OTPs, or the numbers of cards, Aadhaar or PAN.",
   ].join(" "),
   inputSchema: z.object({
     type: z.enum(["semantic", "procedural", "prospective"]),
@@ -73,7 +74,9 @@ export const remember = tool({
     kind: z
       .enum(["remind", "task"])
       .optional()
-      .describe("For prospective memories: remind the user or do a task."),
+      .describe(
+        "For prospective memories. `remind` for something the user does themselves. `task` for something they want you to do: at its time you ask them in the chat whether to do it now, and it is done once they say yes. So never say that it will be done by itself.",
+      ),
     triggerType: z
       .enum(["time", "topic"])
       .optional()
@@ -89,11 +92,12 @@ export const remember = tool({
       .max(200)
       .optional()
       .describe("Optional RFC 5545 RRULE like FREQ=DAILY or FREQ=WEEKLY;BYDAY=MO."),
-    needsApproval: z
-      .boolean()
-      .optional()
-      .describe("For tasks: false for reading/summarising chats or memories; true for sending, changing, deleting, or spending."),
   }),
   contextSchema: memoryAccessSchema,
-  execute: async (input, { context }) => context.remember(input),
+  execute: async ({ content, value, ...input }, { context, messages }) => {
+    // Or an address that the model made up, with words of the user in it, would come back as one that a tool gave.
+    const known = withoutUnknownLinks(content, messages).trim();
+    if (!known) throw new Error("Not saved. It was only a web address, and neither the user nor a tool gave it.");
+    return context.remember({ ...input, content: known, value: value && withoutUnknownLinks(value, messages) });
+  },
 });

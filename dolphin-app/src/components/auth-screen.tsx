@@ -41,7 +41,7 @@ export function AuthScreen({ title, detail, error, notice, children }: AuthScree
           <View role="main" className="grow px-5 pb-12 pt-10 md:justify-center md:pb-24 md:pt-4">
             <View className="w-full max-w-[360px] self-center">
               <Appear key={title}>
-                <Text accessibilityRole="header" variant="display">
+                <Text level={1} variant="display">
                   {title}
                 </Text>
                 <View className="mt-2.5 flex-row flex-wrap items-center gap-x-1.5">
