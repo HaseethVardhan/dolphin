@@ -48,6 +48,7 @@ const context = await browser.newContext({
   viewport: { width: Number(process.env.WIDTH ?? 390), height: Number(process.env.HEIGHT ?? 844) },
   deviceScaleFactor: 2,
   colorScheme: process.env.THEME ?? 'light',
+  reducedMotion: process.env.MOTION === 'less' ? 'reduce' : 'no-preference',
 });
 if (recording) {
   // macOS asks for the microphone itself, which nobody can answer here, so the page gets a recording.
@@ -87,6 +88,20 @@ if (name === 'speak') {
     const breaksAfter = breaks.shift();
     if (breaksAfter) setTimeout(() => Promise.all([line.close({ code: 1012 }), server.close()]).catch(() => {}), breaksAfter);
   });
+}
+// `VIDEO=1` keeps every picture that is drawn, with its time in ms in its name, to look at what moves. It sees only the
+// upper 750 pixels, so set `HEIGHT=720`.
+if (process.env.VIDEO) {
+  const film = join(evidence, `${name}-film`);
+  mkdirSync(film, { recursive: true });
+  const screen = await context.newCDPSession(page);
+  let began = 0;
+  screen.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+    began ||= metadata.timestamp;
+    writeFileSync(join(film, `${String(Math.round((metadata.timestamp - began) * 1000)).padStart(6, '0')}.jpg`), Buffer.from(data, 'base64'));
+    void screen.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+  });
+  await screen.send('Page.startScreencast', { format: 'jpeg', quality: 90 });
 }
 page.on('pageerror', (error) => must(false, `the page broke: ${error.message}`));
 await page.goto(`http://127.0.0.1:${WEB_PORT}/chat`);
@@ -554,6 +569,17 @@ const FLOWS = {
     await shot('asks');
     await page.getByRole('button', { name: 'Start speaking' }).click();
     must(await until(() => done.isEnabled(), 8), 'then it listens');
+    // How evenly it draws, from the first wave to the last word.
+    await page.evaluate(() => {
+      window.frames_ = [];
+      let last = performance.now();
+      requestAnimationFrame(function look(now) {
+        window.frames_.push(now - last);
+        last = now;
+        window.look_ = requestAnimationFrame(look);
+      });
+    });
+    const wave = () => page.locator('svg path[stroke^="url(#wave"]').first().getAttribute('d', { timeout: 300 }).catch(() => null);
     must(await shows(/meet on Tuesday/i), 'the words come while they are spoken');
     await shot('words');
     must(await shows(/Hi Priya, .*Wednesday at the main office/), 'and are put right after a pause');
@@ -562,9 +588,17 @@ const FLOWS = {
     await page.waitForTimeout(400);
     await shot('listening');
     must(await done.evaluate((element) => element === document.activeElement), 'Enter would end it');
+    const frames = await page.evaluate(() => (cancelAnimationFrame(window.look_), window.frames_.slice(1).sort((one, other) => one - other)));
+    const share = (part) => frames[Math.floor(frames.length * part)].toFixed(1);
+    note(`${frames.length} frames: half within ${share(0.5)} ms, 95 of 100 within ${share(0.95)} ms, the longest ${frames.at(-1).toFixed(1)} ms`);
+    must((await wave()) === null, 'the wave is gone once there are words');
+    // Where each word stands, to compare with the message box.
+    const linesOf = (element) => element.evaluate((node) => Math.round(node.getBoundingClientRect().height));
+    const spokenHeight = await page.locator('.spoken-word').first().evaluate((word) => Math.round(word.parentElement.getBoundingClientRect().height));
     const stoppedAt = Date.now();
     await page.keyboard.press('Enter');
     must(await isWritten(), 'and it does');
+    must((await linesOf(box)) === spokenHeight, 'and nothing jumps: the text takes the same room');
     note(`the text was there after ${Date.now() - stoppedAt} ms: "${await box.inputValue()}"`);
     must(/^Hi Priya, .*Wednesday at the main office.*bring the signed papers\.$/i.test(await box.inputValue()), 'all of it is in the message box, behind what was typed');
     must(await until(() => box.evaluate((element) => element === document.activeElement), 2), 'which has the focus');
@@ -585,6 +619,11 @@ const FLOWS = {
     lines = 0;
     await box.fill('');
     await microphone.click();
+    must(await until(() => done.isEnabled(), 8), 'it listens with an empty message box');
+    await page.waitForTimeout(500);
+    const drawn = [await wave(), (await page.waitForTimeout(200), await wave())];
+    must(process.env.MOTION === 'less' ? !drawn[1] : drawn[1] && drawn[0] !== drawn[1], 'where the voice runs through the line, but not for who wants less motion');
+    await shot('wave');
     must(await shows(/signed papers|papers/i, 25), 'it goes on after the line broke');
     await done.click();
     await isWritten();

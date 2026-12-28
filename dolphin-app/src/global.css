@@ -208,6 +208,45 @@
     }
   }
 
+  /* A word that is spoken comes in from the side of the microphone. It is lighter while it may still change. */
+  .spoken-word {
+    display: inline-block;
+    color: var(--color-soft-foreground);
+    transition: color 320ms var(--ease-out);
+    animation: spoken-flow 340ms var(--ease-out) var(--wait) backwards;
+  }
+
+  /* It takes the place of another, so it never leaves a gap. */
+  .spoken-word[data-enters='change'] {
+    animation: spoken-change 280ms var(--ease-out);
+  }
+
+  .spoken-word[data-finished] {
+    color: var(--color-foreground);
+  }
+
+  @keyframes spoken-flow {
+    from {
+      opacity: 0;
+      filter: blur(3px);
+      translate: 12px 0;
+    }
+  }
+
+  @keyframes spoken-change {
+    from {
+      opacity: 0.45;
+      filter: blur(2px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spoken-word,
+    .spoken-word[data-enters='change'] {
+      animation: fresh-word 160ms linear;
+    }
+  }
+
   input:-webkit-autofill {
     -webkit-text-fill-color: var(--color-foreground);
     box-shadow: inset 0 0 0 100px var(--color-card);

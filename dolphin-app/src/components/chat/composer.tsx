@@ -247,7 +247,8 @@ export const Composer = memo(function Composer({
 
   /** One button for the whole chat: it always does what makes sense now, or stays away. */
   function mainAction(): Pick<IconButtonProps, 'icon' | 'label' | 'onPress' | 'disabled'> {
-    if (spoken) return { icon: 'check', label: 'Done speaking', onPress: finish, disabled: phase !== 'listening' };
+    // The last words take a moment, and a button that goes grey for so long only flickers. A second tap does nothing.
+    if (spoken) return { icon: 'check', label: 'Done speaking', onPress: finish };
     if (!hasContent && replyStatus === 'working') {
       return { icon: 'pause', label: 'Pause', onPress: onPause };
     }
@@ -330,6 +331,8 @@ export const Composer = memo(function Composer({
               <SpokenText
                 before={text}
                 state={spoken}
+                mostHeight={MOST_HEIGHT}
+                getLevel={dictation.getLevel}
                 onHeight={(next) => setHeight(Math.min(MOST_HEIGHT, Math.max(LINE_HEIGHT, next)))}
               />
             ) : (
