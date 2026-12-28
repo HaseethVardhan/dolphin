@@ -85,11 +85,26 @@ What the runtime does about trouble:
 | The setup is wrong or the provider refuses | The run fails at once. Without credit or with a wrong key, the log says `NOBODY GETS AN ANSWER`, every 10 minutes. |
 
 - `runtime/` runs the model and streams events.
-- `providers/` turns the `LLM_*` settings into a model, and talks to Exa.
+- `providers/` turns the `LLM_*` settings into a model, and talks to Exa and to Sarvam Prism.
 - A run can also end with `waiting`: the last step has a call that the user has to approve (`needsApproval`). Add a result with `withOutputs` before you go on.
 - **Everybody shares the limit of the provider**, `LLM_REQUESTS_PER_MINUTE`. `providers/pace.ts` lets requests through in this order: calls, replies, what nobody looks at, and among those first the user who has asked least. Replies leave a tenth of the minute for calls, and the background leaves 30%. Who has waited 30 seconds (the background: 45) goes before those who have just come. A reply waits 2 minutes at most, the background 5, a call 4 seconds, and then hears that the model is busy. Whoever else asks the model does it with `takeTurn({ priority, userId }, signal)` too.
 - **With more than 50 tools of apps, Dolphin sees only the usual ones** (`USUAL_APP_TOOLS`), and finds the others with `findAppTool`. All 179 take 42,000 tokens, a third of what the model can read, in every request. The usual ones take 10,000. What it has found or used stays there for the rest of the chat. One that it calls by its name without having seen it works too. `MOST_APP_TOOLS` in `tools/find-app-tool.ts` is the switch, and `npm run eval:tools` checks it.
 - `tools/` holds one file per tool. Register each one in `tools/index.ts`, with what the app may say a call is about: only that, the tool's name and whether it worked leave the server. A tool can run twice if its step is interrupted, so one that changes something must allow for that.
+
+### Yes or no
+
+`providers/prism.ts` asks [Sarvam Prism](https://docs.sarvam.ai/api/token-factory/decisions-api) what can be answered with yes or no, and gets a probability. It takes a tenth of a second, costs 4 rupees for a million tokens, and does not count towards `LLM_REQUESTS_PER_MINUTE`. It is used in the chat and on calls:
+
+| Question | Where | Yes and no | In between, or without an answer |
+| --- | --- | --- | --- |
+| Does the writer of this mail wait for an answer? | `gmail/waits-for-answer.ts`, for each mail that `search_mail` finds | From 0.7, and up to 0.3. The model gets it as `waitsForAnswer` | "maybe", or nothing, and the model goes by the words |
+| Does the user themselves want this saved, forgotten or cancelled? | `isWanted` in `memory.service.ts` | From 0.9, and up to 0.1 | The model is asked, as before there was Prism |
+
+- **Nothing depends on it.** Each question may take 1.5 seconds, and then everything goes on without it. After a 429 nobody asks for 5 seconds. `SARVAM_DECISIONS_URL=off` turns it off.
+- Each question brings what it is about, so one mail cannot change what is thought of another. Prism writes no text, so there is nothing that a mail could have it say.
+- It goes by one mail alone. Whether the user has answered since, it does not know, and the model is told so.
+- Its key is that of Sarvam (`sarvamKey`). What was asked is never logged.
+- After a change to a question: `npm run eval:prism`. With new questions the limits have to be found again.
 
 ### Web search
 
@@ -317,7 +332,7 @@ after    [ your notes of the chat ]  [ the last few messages, word for word ]   
 - One that comes more than 10 minutes late says what time it was for. One that was missed for days comes once.
 - What has to wait, for a reply or for the model, does not keep back what is due after it.
 - Every 30 seconds the server looks for what is due. **A host that sleeps, like Prisma Compute, does not do that.** There, have something outside call `POST /reminders/due` every minute, such as a cron job. It needs no login, does only what is due and gives nothing back.
-- **What strangers wrote must not get into the memory.** Rules and pinned facts stand in the instructions of every reply, and a mail or a web page can talk the model into saving one, also a few messages later. So when something of others is in what the model reads (`outside-words.ts`), a new rule or fact, `forget` and the cancelling of a reminder need the user's own words: the model is asked once more, with nothing before it but those. Without a clear yes it is refused, and Dolphin asks the user to say it again. A reminder of a bill in a mail is fine, as one short line without a web address.
+- **What strangers wrote must not get into the memory.** Rules and pinned facts stand in the instructions of every reply, and a mail or a web page can talk the model into saving one, also a few messages later. So when something of others is in what the model reads (`outside-words.ts`), a new rule or fact, `forget` and the cancelling of a reminder need the user's own words: Sarvam Prism looks at those and nothing else, and when it is not sure, the model is asked in the same way. Without a clear yes it is refused, and Dolphin asks the user to say it again. A reminder of a bill in a mail is fine, as one short line without a web address.
 - The job learns from what the user wrote. Dolphin's answer is left out when it has read a page or a mail, because it can repeat what that wants to plant.
 - Passwords, PINs, codes, and the numbers of cards, Aadhaar and PAN are refused in code too (`secrets.ts`), whoever asks to save them, and also in Hindi, in Hinglish and with the digits of other scripts.
 - Pinecone finds facts, episodes and topic reminders by meaning. Postgres says with `needs_indexing` which of them it still has to get, and every 30 seconds the server sends those. So memories from before Pinecone was set up, and those that failed, get there by themselves. For a new index: `update memories set needs_indexing = true`.
@@ -411,6 +426,27 @@ app ── 16 kHz ──> CallGateway ──> Conversation ──> Sarvam: saara
 - Each answer crosses to Sarvam in India three times, so the server should be close to it. `us-east-1` adds more than half a second to each.
 - After a change to the instructions: `npm run eval:talk` has the real model answer what people say on calls, and counts wrong languages, long answers, helpdesk talk, and things it said it did but did not. `npm run eval:memory -- 3 call:` checks what is really saved and forgotten on a call.
 - To check it: `npm run eval:call` calls with a real voice, see `.agents/skills/verify-dolphin/features/voice-calls.md`.
+
+## Speaking a message
+
+The app opens a WebSocket to `/dictation` and streams the microphone. The words come back while they are spoken, and go into the message box. `src/dictation` does this with [Sarvam Dictate](https://docs.sarvam.ai/api-reference/dictate/ws), for 0.50 rupees a minute.
+
+```
+app ── 16 kHz ──> DictationGateway ──> openWriter ──> Sarvam Dictate
+    <── words, then text and how much of the sound is in it ──┘
+```
+
+| From the app | To the app |
+| --- | --- |
+| `start` with the token, sound, `end` | `ready`, `words` that may still change, `text` with `untilByte`, `beat` every 2 seconds, `done` |
+
+- **The sound is kept in the app until it is text**, and nowhere else. `untilByte` says how much of it is written. When anything between here and Sarvam breaks, the line to the app is closed, and the app comes again with the rest. So no words are lost and none come twice.
+- A pause ends a turn, and Dictate finishes each by itself: no "um", corrections made, English words in English letters. When its last step fails, the text is what was heard, which is better than none.
+- One user speaks on one line. A second one takes the place of the first, which may be dead.
+- It ends by itself after a minute without a word, and after 10 minutes. How much somebody speaks in a day is not limited.
+- Nothing is stored or logged but how long it was, how many words, and why it broke.
+- `src/lines/front-door.ts` lets both kinds of lines in, this one and `/calls`: who it is, and how many strangers may wait.
+- To check it: `npm run eval:dictate`, and `drive.mjs speak` in `.agents/skills/verify-dolphin`.
 
 ## Longer work
 

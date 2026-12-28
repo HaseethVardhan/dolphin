@@ -22,6 +22,8 @@ All paths below are from the root of the repository.
 | `src/memory`, or what the model is told about memory | `cd server && npm run eval:memory -- 3` | 1 min | model only |
 | Instructions of helpers or of answers, the web tools | `cd server && npm run eval:answers -- /tmp/answers.md`, then **read the file** | 3 min | about $0.40 |
 | `src/calls`, the instructions of the caller | launch, then `cd server && npm run eval:call`, and read what was said | 1 min a flow | about 3 rupees a flow |
+| `src/dictation`, `src/lines`, `lib/dictation` in the app | `npm test` in both, `cd server && npm run eval:dictate`, then launch and `drive.mjs speak`. After `src/lines` also `drive.mjs call` | 2 min | about 3 rupees |
+| `providers/prism.ts`, or what it is asked | `cd server && npm run eval:prism` | 5 s | less than a rupee |
 | `src/connectors`, the mail tools | `npm test`, `npm run check:gmail`, then launch and `drive.mjs mail` | 2 min | model only |
 | `src/approvals`, or a tool that changes something | `npm test`, then launch and `drive.mjs approve`, and `npm run eval:talk -- 3 mail` for calls | 1 min | model only |
 | `src/notifications`, `public/sw.js` | `npm test`, then launch and `notify.mjs` | 1 min | almost nothing |
@@ -64,7 +66,7 @@ It only reads. Run it first whenever something looks off.
 node .agents/skills/verify-dolphin/scripts/drive.mjs work
 ```
 
-Each run is a new user with an empty chat, and ends with `good` or `BROKEN` and that exit code. Flows: `work`, `several`, `stop`, `change`, `away`, `call`, `files`, `mail`, `approve`, `welcome`, `keys`. Notifications have a script of their own, `notify.mjs`. [features/](features/README.md) says what each proves. Run them one after another.
+Each run is a new user with an empty chat, and ends with `good` or `BROKEN` and that exit code. Flows: `work`, `several`, `stop`, `change`, `away`, `call`, `speak`, `files`, `mail`, `approve`, `welcome`, `keys`. Notifications have a script of their own, `notify.mjs`. [features/](features/README.md) says what each proves. Run them one after another.
 
 To drive it by hand, use these handles:
 
