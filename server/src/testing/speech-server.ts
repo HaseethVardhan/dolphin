@@ -8,6 +8,8 @@ export async function startSpeech() {
   const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await once(server, "listening");
   process.env.SARVAM_API_KEY = "test-key";
+  // With a key it would be asked, and it is not part of this.
+  process.env.SARVAM_DECISIONS_URL = "off";
   process.env.SARVAM_SPEECH_URL = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   let ears: WebSocket | null = null;

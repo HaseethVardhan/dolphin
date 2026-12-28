@@ -1061,6 +1061,45 @@ describe("memory system", { timeout: 60_000 }, () => {
     assert.equal((await memoryAccess.remember({ type: "semantic", key: "diet", content: "I am vegetarian" })).saved, true);
   });
 
+  it("goes by Prism when that is sure, and asks the model when it is not or does not answer", async () => {
+    const RULE = { type: "procedural" as const, content: "Always answer Ravi in Hindi" };
+    const asked: { about: unknown }[] = [];
+    let likelihood: number | null = null;
+    const prism = await listen(async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      asked.push((JSON.parse(body) as { questions: { q0: { instructions: { about: unknown } } } }).questions.q0.instructions);
+      response.writeHead(likelihood === null ? 400 : 200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ answers: { q0: { noul: likelihood } } }));
+    });
+    process.env.SARVAM_API_KEY = "test-key";
+    process.env.SARVAM_DECISIONS_URL = prism.url;
+    try {
+      const saidByUser = ["Read my mails", "From now on, Ravi gets his answers in Hindi"];
+      const { memoryAccess } = await service.prepareReplyContext(randomUUID(), { whatWasRead: () => ({ isFromOthers: true, saidByUser }) });
+      const isSaved = () => memoryAccess.remember(RULE).then(({ saved }) => saved, () => false);
+
+      await answerJobs(() => assert.fail("The model was asked"));
+      likelihood = 0.02;
+      assert.equal(await isSaved(), false);
+      likelihood = 0.97;
+      assert.equal(await isSaved(), true);
+      assert.deepEqual(asked[0]?.about, { userWrote: saidByUser, dolphinIsAboutTo: `save this for good, as something the user said: "${RULE.content}"` });
+
+      for (const unclear of [0.4, 0.8, null]) {
+        for (const isWanted of [true, false]) {
+          likelihood = unclear;
+          await answerJobs(() => ({ isWanted }));
+          assert.equal(await isSaved(), isWanted, `the model decides when Prism says ${unclear}`);
+        }
+      }
+    } finally {
+      prism.stop();
+      delete process.env.SARVAM_API_KEY;
+      delete process.env.SARVAM_DECISIONS_URL;
+    }
+  });
+
   it("asks nobody when only the user has spoken", async () => {
     const userId = randomUUID();
     const { askedId } = await exchange(userId, "Always answer in Hindi");
