@@ -1,6 +1,6 @@
 import type { Metadata } from 'expo-router/server';
 import { type ReactNode, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { VoiceList } from '@/components/call/voice-picker';
@@ -17,6 +17,8 @@ import { Segmented } from '@/components/ui/segmented';
 import { Text } from '@/components/ui/text';
 import { Toggle } from '@/components/ui/toggle';
 import { UsageCard } from '@/components/usage-card';
+import { getInstalledAndroidVersion, UpdateModal } from '@/components/update-prompt';
+import { type AppUpdateManifest, checkForAppUpdate } from '@/lib/app-update';
 import { CONTACT_EMAIL } from '@/lib/contact';
 import type { Message } from '@/lib/message';
 import { type Preferences, setPreference, usePreference } from '@/lib/preferences';
@@ -86,6 +88,7 @@ export default function SettingsScreen() {
         </View>
       </Card>
       <KeyboardCard />
+      {Platform.OS === 'android' ? <AppUpdatesCard /> : null}
       <Help />
       {user ? <DeleteData userId={user.id} /> : null}
       {user ? <DeleteAccount userId={user.id} /> : null}
@@ -152,6 +155,62 @@ function Help() {
           <InlineLink href="/terms">Terms</InlineLink>
         </Text>
       </View>
+    </Card>
+  );
+}
+
+function AppUpdatesCard() {
+  const { versionName, versionCode } = getInstalledAndroidVersion();
+  const [isChecking, setIsChecking] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [available, setAvailable] = useState<AppUpdateManifest | null>(null);
+
+  async function handleCheck() {
+    setIsChecking(true);
+    setStatus(null);
+    const result = await checkForAppUpdate({ currentVersionCode: versionCode });
+    setIsChecking(false);
+
+    if (result.status === 'available') {
+      setAvailable(result.latest);
+    } else if (result.status === 'up-to-date') {
+      setStatus(`You are on the latest version (${result.latest.versionName}).`);
+    } else if (result.status === 'unconfigured') {
+      setStatus('Update URL is not configured yet.');
+    } else {
+      setStatus(result.message);
+    }
+  }
+
+  return (
+    <Card>
+      <View className="flex-row flex-wrap items-center justify-between gap-3">
+        <View className="flex-1 gap-0.5">
+          <Text level={2} variant="title">
+            App updates
+          </Text>
+          <Text variant="small" tone="soft">
+            Version {versionName}
+            {versionCode !== null ? ` (build ${versionCode})` : ''}
+          </Text>
+        </View>
+        <Button
+          title="Check for updates"
+          busyTitle={isChecking ? 'Checking…' : undefined}
+          onPress={() => void handleCheck()}
+        />
+      </View>
+      {status ? (
+        <Text variant="small" tone="muted">
+          {status}
+        </Text>
+      ) : null}
+      {available ? (
+        <UpdateModal
+          update={available}
+          onClose={available.forceUpdate ? undefined : () => setAvailable(null)}
+        />
+      ) : null}
     </Card>
   );
 }

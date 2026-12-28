@@ -15,6 +15,7 @@ import { Platform, View } from 'react-native';
 import { useCSSVariable, useUniwind } from 'uniwind';
 
 import { KeyboardProvider } from '@/components/keyboard/keyboard';
+import { UpdatePrompt } from '@/components/update-prompt';
 import { Waiting } from '@/components/ui/waiting';
 import { useAppFonts } from '@/lib/fonts';
 import { applyTheme } from '@/lib/preferences';
@@ -122,6 +123,7 @@ export default function RootLayout() {
       <KeyboardProvider>
         <AuthProvider>
           <AuthGate />
+          <UpdatePrompt />
         </AuthProvider>
       </KeyboardProvider>
     </NavigationTheme>
