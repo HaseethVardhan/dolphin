@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Alert } from '@/components/ui/alert';
-import { Button, TextLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Reveal } from '@/components/ui/motion';
 import { Text } from '@/components/ui/text';
 import { Toggle } from '@/components/ui/toggle';
@@ -15,7 +15,7 @@ import {
 } from '@/hooks/use-notifications';
 import type { Access } from '@/lib/notifications/access';
 import type { NotificationKind } from '@/lib/notifications/api';
-import { openSystemSettings, testThisDevice } from '@/lib/notifications/device';
+import { openSystemSettings } from '@/lib/notifications/device';
 import { type Message, messageOf } from '@/lib/message';
 
 const KINDS: { id: NotificationKind; label: string; detail: string }[] = [
@@ -105,7 +105,6 @@ export function NotificationsCard({ userId }: { userId: string }) {
                   }
                 />
               ) : null}
-              <SendTest userId={userId} />
             </View>
           ) : null}
         </Reveal>
@@ -132,41 +131,6 @@ function Choice({ label, detail, isOn, onChange }: ChoiceProps) {
         </Text>
       </View>
       <Toggle label={label} isOn={isOn} onChange={onChange} />
-    </View>
-  );
-}
-
-/** The system can hold notifications back in many ways, and only the user sees whether one arrives. */
-function SendTest({ userId }: { userId: string }) {
-  const [result, setResult] = useState<string | null>(null);
-  const [isSending, setIsSending] = useState(false);
-
-  async function send() {
-    setIsSending(true);
-    setResult(null);
-    try {
-      const isSent = await testThisDevice(userId);
-      setResult(
-        isSent
-          ? 'Sent. If nothing shows, look at Focus or Do Not Disturb.'
-          : 'It could not be sent. Turn notifications off and on again.',
-      );
-    } catch (error) {
-      setResult(error instanceof Error ? error.message : 'It could not be sent.');
-    }
-    setIsSending(false);
-  }
-
-  return (
-    <View className="min-h-6 flex-row flex-wrap items-center gap-x-3 gap-y-1 pt-2">
-      <TextLink title={isSending ? 'Sending…' : 'Send a test'} onPress={() => void send()} disabled={isSending} />
-      <View accessibilityLiveRegion="polite" className="shrink">
-        {result ? (
-          <Text variant="note" tone="muted">
-            {result}
-          </Text>
-        ) : null}
-      </View>
     </View>
   );
 }

@@ -20,7 +20,11 @@ it('resolves the update URL from explicit config or site URL', () => {
     resolveUpdateUrl('', 'https://example.com/'),
     'https://example.com/app/version.json',
   );
-  assert.equal(resolveUpdateUrl('', ''), '');
+  assert.equal(resolveUpdateUrl('', ''), 'https://usedolphin.app/app/version.json');
+  assert.equal(
+    resolveUpdateUrl('', 'http://localhost:8081'),
+    'https://usedolphin.app/app/version.json',
+  );
 });
 
 it('validates update manifests and rejects insecure or malformed entries', () => {
