@@ -14,6 +14,9 @@ export interface AudioHandlers {
   onDeaf: (isDeaf: boolean) => void;
 }
 
+/** What the sound is for: to talk with Dolphin, also while another app is in front, or to speak a message. */
+export type AudioUse = 'call' | 'dictation';
+
 /** What the device says of its microphone. Null where it does not say. */
 export interface MicrophoneSettings {
   device: string;

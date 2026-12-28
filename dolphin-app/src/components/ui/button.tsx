@@ -120,6 +120,7 @@ export interface IconButtonProps {
   variant?: 'primary' | 'ghost';
   size?: keyof typeof ICON_SIZES;
   disabled?: boolean;
+  ref?: Ref<ComponentRef<typeof Pressable>>;
 }
 
 export function IconButton({
@@ -129,11 +130,13 @@ export function IconButton({
   variant = 'ghost',
   size = 'md',
   disabled = false,
+  ref,
 }: IconButtonProps) {
   const look = disabled ? DISABLED : VARIANTS[variant];
 
   return (
     <Press
+      ref={ref}
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}

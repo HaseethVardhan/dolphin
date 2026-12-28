@@ -9,6 +9,7 @@ import {
 import {
   AudioError,
   type AudioHandlers,
+  type AudioUse,
   type CallAudio,
   loudness,
   MIC_CHUNK,
@@ -28,7 +29,10 @@ const HEARS_ITSELF = Platform.OS === 'android';
 const ECHO_MS = 300;
 const TRY_AGAIN_MS = 1_000;
 
-export async function openDeviceAudio({ onSound, onTaken, onDeaf }: AudioHandlers): Promise<CallAudio> {
+export async function openDeviceAudio(
+  { onSound, onTaken, onDeaf }: AudioHandlers,
+  use: AudioUse,
+): Promise<CallAudio> {
   if ((await AudioManager.requestRecordingPermissions()) !== 'Granted') throw new AudioError('blocked');
 
   AudioManager.setSystemOptions({
@@ -118,7 +122,7 @@ export async function openDeviceAudio({ onSound, onTaken, onDeaf }: AudioHandler
       AudioManager.observeAudioInterruptions(null);
     });
 
-    if (Platform.OS === 'android') {
+    if (Platform.OS === 'android' && use === 'call') {
       // Android lets an app that is out of sight listen only while it says so.
       RecordingNotificationManager.show({
         title: 'On a call with Dolphin',

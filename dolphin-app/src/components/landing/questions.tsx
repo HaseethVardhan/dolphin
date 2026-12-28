@@ -22,7 +22,7 @@ const QUESTIONS: Question[] = [
   {
     question: 'Which languages can I use?',
     answer:
-      'Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia and English, on a call and in the chat. Dolphin answers in the language and script you use. Write Hindi in English letters and it does too.',
+      'Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia and English, on a call and in the chat. Dolphin answers in the language and script you use. Write Hindi in English letters and it does too. You can also speak a message, and change the words before you send it.',
   },
   {
     question: 'What happens to the task I type here?',

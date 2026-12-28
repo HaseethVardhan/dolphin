@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { type AudioError, type CallAudio, VOICE_RATE } from '@/lib/call/audio-types';
-import { openCallAudio } from '@/lib/call/audio.web';
+import { openAudio } from '@/lib/call/audio.web';
 import { hearsItself } from '@/lib/call/echo';
 
 const ANDROID = 'Mozilla/5.0 (Linux; Android 13; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36';
@@ -122,7 +122,7 @@ function setUp({ userAgent = MAC, ways = [true, false, 'all'] as (boolean | stri
   }
   const log: string[] = [];
   const open = (): Promise<CallAudio> =>
-    openCallAudio({
+    openAudio({
       onSound: () => log.push('sound'),
       onTaken: () => log.push('taken'),
       onDeaf: (isDeaf) => log.push(isDeaf ? 'deaf' : 'hears'),
@@ -139,7 +139,7 @@ function setUp({ userAgent = MAC, ways = [true, false, 'all'] as (boolean | stri
   };
 }
 
-describe('openCallAudio in a browser', () => {
+describe('openAudio in a browser', () => {
   beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'] }));
   afterEach(() => mock.timers.reset());
 

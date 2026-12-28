@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Uses the web app the way a user does, with the real model, and fails when it does not do what it should.
-//   drive.mjs <work|several|stop|change|away|call|files|mail|approve|welcome|keys>
+//   drive.mjs <work|several|stop|change|away|call|speak|files|mail|approve|welcome|keys>
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -21,12 +21,15 @@ const must = (isSo, what) => {
   if (!isSo) process.exitCode = 1;
 };
 
-/** What the microphone of a call hears: silence, and these words at these seconds. */
-const SAYS = [[16, 'Please send me a simple recipe for lemon rice in the chat.'], [33, 'Thank you. Goodbye, you can hang up now.']];
+/** What the microphone hears: silence, and these words at these seconds after it was opened. */
+const SAYS = {
+  call: [[16, 'Please send me a simple recipe for lemon rice in the chat.'], [33, 'Thank you. Goodbye, you can hang up now.']],
+  speak: [[1, "Um, let's meet on Tuesday, no sorry, Wednesday at the main office."], [8, 'And bring the signed papers.']],
+}[name];
 /** Needs `say` of macOS, and ffmpeg. */
 function recordMicrophone() {
   const files = SAYS.map(([, words], index) => {
-    const file = join(run, `says-${index}.aiff`);
+    const file = join(run, `says-${name}-${index}.aiff`);
     execFileSync('say', ['-v', 'Samantha', '-o', file, words]);
     return file;
   });
@@ -34,19 +37,20 @@ function recordMicrophone() {
   // With the faint sound of a room: a microphone that gives nothing but zeros is broken, and the app says so.
   const room = `anoisesrc=color=pink:amplitude=0.001:duration=90:sample_rate=48000[room]`;
   const mix = `${room};${SAYS.map((_, index) => `[a${index}]`).join('')}amix=inputs=${SAYS.length}:normalize=0,apad=pad_dur=30[words];[words][room]amix=inputs=2:normalize=0:duration=longest`;
-  const output = join(run, 'microphone.wav');
+  const output = join(run, `microphone-${name}.wav`);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...files.flatMap((file) => ['-i', file]), '-filter_complex', `${delays};${mix}`, '-ar', '48000', '-ac', '1', output]);
   return output;
 }
 
-const recording = name === 'call' ? recordMicrophone() : null;
+const recording = SAYS ? recordMicrophone() : null;
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const context = await browser.newContext({
   viewport: { width: Number(process.env.WIDTH ?? 390), height: Number(process.env.HEIGHT ?? 844) },
   deviceScaleFactor: 2,
   colorScheme: process.env.THEME ?? 'light',
+  reducedMotion: process.env.MOTION === 'less' ? 'reduce' : 'no-preference',
 });
-if (name === 'call') {
+if (recording) {
   // macOS asks for the microphone itself, which nobody can answer here, so the page gets a recording.
   await context.route('**/microphone.wav', (route) => route.fulfill({ path: recording }));
   await context.addInitScript(() => {
@@ -74,6 +78,31 @@ await context.addInitScript(([value, hasMet]) => {
   if (hasMet && isNew) localStorage.setItem('dolphin-preferences', JSON.stringify({ welcomed }));
 }, [session, name !== 'welcome']);
 const page = await context.newPage();
+/** After how long the next lines for speaking a message break. Playwright has to be there before the page is. */
+const breaks = [];
+let lines = 0;
+if (name === 'speak') {
+  await page.routeWebSocket(/\/dictation$/, (line) => {
+    lines += 1;
+    const server = line.connectToServer();
+    const breaksAfter = breaks.shift();
+    if (breaksAfter) setTimeout(() => Promise.all([line.close({ code: 1012 }), server.close()]).catch(() => {}), breaksAfter);
+  });
+}
+// `VIDEO=1` keeps every picture that is drawn, with its time in ms in its name, to look at what moves. It sees only the
+// upper 750 pixels, so set `HEIGHT=720`.
+if (process.env.VIDEO) {
+  const film = join(evidence, `${name}-film`);
+  mkdirSync(film, { recursive: true });
+  const screen = await context.newCDPSession(page);
+  let began = 0;
+  screen.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+    began ||= metadata.timestamp;
+    writeFileSync(join(film, `${String(Math.round((metadata.timestamp - began) * 1000)).padStart(6, '0')}.jpg`), Buffer.from(data, 'base64'));
+    void screen.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+  });
+  await screen.send('Page.startScreencast', { format: 'jpeg', quality: 90 });
+}
 page.on('pageerror', (error) => must(false, `the page broke: ${error.message}`));
 await page.goto(`http://127.0.0.1:${WEB_PORT}/chat`);
 
@@ -524,6 +553,120 @@ const FLOWS = {
     await page.getByRole('button', { name: 'Yes, disconnect' }).click();
     must(await until(async () => (await page.getByRole('button', { name: 'Manage' }).count()) === 0, 15), 'and it can be disconnected');
     await shot('disconnected');
+  },
+  async speak() {
+    const microphone = page.getByRole('button', { name: 'Speak your message' });
+    const done = page.getByRole('button', { name: 'Done speaking' });
+    const shows = (words, seconds = 15) => until(() => page.getByText(words).first().isVisible(), seconds);
+    const isWritten = () => until(() => box.isVisible(), 8);
+    must(await until(() => microphone.isVisible(), 30), 'the message box has a microphone');
+    await page.waitForTimeout(700);
+    await shot('empty');
+    await box.fill('Hi Priya,');
+    await microphone.click();
+    must(await shows('Your voice goes to Dolphin and to Sarvam AI'), 'it says first where the voice goes');
+    await page.waitForTimeout(500);
+    await shot('asks');
+    await page.getByRole('button', { name: 'Start speaking' }).click();
+    must(await until(() => done.isEnabled(), 8), 'then it listens');
+    // How evenly it draws, from the first wave to the last word.
+    await page.evaluate(() => {
+      window.frames_ = [];
+      let last = performance.now();
+      requestAnimationFrame(function look(now) {
+        window.frames_.push(now - last);
+        last = now;
+        window.look_ = requestAnimationFrame(look);
+      });
+    });
+    const wave = () => page.locator('svg path[stroke^="url(#wave"]').first().getAttribute('d', { timeout: 300 }).catch(() => null);
+    must(await shows(/meet on Tuesday/i), 'the words come while they are spoken');
+    await shot('words');
+    must(await shows(/Hi Priya, .*Wednesday at the main office/), 'and are put right after a pause');
+    must(await until(async () => !(await page.getByText(/Tuesday/).count()), 2), 'what the user corrected is corrected');
+    must(await shows(/papers/i), 'it goes on listening');
+    await page.waitForTimeout(400);
+    await shot('listening');
+    must(await done.evaluate((element) => element === document.activeElement), 'Enter would end it');
+    const frames = await page.evaluate(() => (cancelAnimationFrame(window.look_), window.frames_.slice(1).sort((one, other) => one - other)));
+    const share = (part) => frames[Math.floor(frames.length * part)].toFixed(1);
+    note(`${frames.length} frames: half within ${share(0.5)} ms, 95 of 100 within ${share(0.95)} ms, the longest ${frames.at(-1).toFixed(1)} ms`);
+    must((await wave()) === null, 'the wave is gone once there are words');
+    // Where each word stands, to compare with the message box.
+    const linesOf = (element) => element.evaluate((node) => Math.round(node.getBoundingClientRect().height));
+    const spokenHeight = await page.locator('.spoken-word').first().evaluate((word) => Math.round(word.parentElement.getBoundingClientRect().height));
+    const stoppedAt = Date.now();
+    await page.keyboard.press('Enter');
+    must(await isWritten(), 'and it does');
+    must((await linesOf(box)) === spokenHeight, 'and nothing jumps: the text takes the same room');
+    note(`the text was there after ${Date.now() - stoppedAt} ms: "${await box.inputValue()}"`);
+    must(/^Hi Priya, .*Wednesday at the main office.*bring the signed papers\.$/i.test(await box.inputValue()), 'all of it is in the message box, behind what was typed');
+    must(await until(() => box.evaluate((element) => element === document.activeElement), 2), 'which has the focus');
+    await page.keyboard.type(' Bye');
+    must((await box.inputValue()).endsWith('papers. Bye'), 'at its end');
+    await page.waitForTimeout(400);
+    await shot('written');
+
+    const before = await box.inputValue();
+    await microphone.click();
+    must(await until(() => done.isEnabled(), 8), 'the next time it asks nothing');
+    must(await shows(/meet on/i), 'and hears again');
+    await page.keyboard.press('Escape');
+    must((await isWritten()) && (await box.inputValue()) === before, 'Escape forgets what was spoken, and nothing else');
+
+    // The line breaks in the middle of the first sentence, and again before the end.
+    breaks.push(3_500, 4_000);
+    lines = 0;
+    await box.fill('');
+    await microphone.click();
+    must(await until(() => done.isEnabled(), 8), 'it listens with an empty message box');
+    await page.waitForTimeout(500);
+    const drawn = [await wave(), (await page.waitForTimeout(200), await wave())];
+    must(process.env.MOTION === 'less' ? !drawn[1] : drawn[1] && drawn[0] !== drawn[1], 'where the voice runs through the line, but not for who wants less motion');
+    await shot('wave');
+    must(await shows(/signed papers|papers/i, 25), 'it goes on after the line broke');
+    await done.click();
+    await isWritten();
+    const text = await box.inputValue();
+    note(`over ${lines} lines: "${text}"`);
+    must(lines === 3, 'the line broke twice');
+    must((text.match(/main office/gi) ?? []).length === 1 && (text.match(/papers/gi) ?? []).length === 1, 'no words are lost, and none are there twice');
+
+    // Somebody who goes elsewhere is no longer listened to.
+    await microphone.click();
+    must(await shows(/Wednesday at the main office\. .*meet|papers\. .*meet/i), 'it goes behind what is there');
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+k`);
+    await page.keyboard.type('memory');
+    await page.keyboard.press('Enter');
+    must(await until(() => page.url().endsWith('/memory'), 5), 'the user goes to another screen');
+    // What was said may still be on its way.
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(1_500);
+    must(await box.evaluate((element) => element !== document.activeElement), 'and keys there do nothing to the message');
+    await page.goBack();
+    must((await isWritten()) && (await box.inputValue()).length > text.length, 'which ends it, and keeps what was said');
+
+    // A call needs the microphone too.
+    await box.fill('');
+    await microphone.click();
+    must(await shows(/meet on/i), 'the user speaks again');
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+k`);
+    await page.keyboard.type('call');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Start call' }).click();
+    must(await until(() => page.getByText(/^0:0\d$/).isVisible(), 10), 'and calls Dolphin in the middle of it');
+    must((await isWritten()) && /meet on/i.test(await box.inputValue()), 'what was said until then is in the message box');
+    must((await microphone.count()) === 0, 'and nothing else can take the microphone during the call');
+    await page.waitForTimeout(500);
+    await shot('on-call');
+    await page.getByRole('button', { name: 'End call' }).click();
+    must(await until(() => microphone.isVisible(), 5), 'after it there is a microphone again');
+    must(!(await page.getByText('Your voice goes to Dolphin and to Sarvam AI').count()), 'and nobody is asked again');
+
+    await box.fill('Reply with the one word: heard.');
+    await page.getByLabel('Send', { exact: true }).click();
+    await answers(0, 'and a message goes out as always', [/heard/i]);
+    await shot('sent');
   },
   async call() {
     await page.goto(`http://127.0.0.1:${WEB_PORT}/settings`);

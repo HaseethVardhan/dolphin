@@ -6,12 +6,12 @@ import type { Voice } from "./voices.ts";
 
 const KEEP_ALIVE_MS = 20_000;
 /** A line can be gone without a word, and then takes everything that is sent without an error. */
-const PING_MS = 10_000;
+export const PING_MS = 10_000;
 const OPEN_MS = 8_000;
 const HEARD_RATE = 16_000;
 export const SPOKEN_RATE = 24_000;
 /** A tenth of a second. Sarvam takes at most 16,000 bytes at once. */
-const PIECE_BYTES = 3_200;
+export const PIECE_BYTES = 3_200;
 /** Quiet for this long is the end of what somebody says, whatever is set below. */
 const END_OF_WORDS_BYTES = 6 * PIECE_BYTES;
 /** Sarvam says so for a text that it does not take. The line stays, and the next sentence is fine. */
@@ -29,8 +29,8 @@ export function canSpeak(): boolean {
   return settings() !== null;
 }
 
-/** Stays open while nothing is said. `onEnd` is called once, whatever ends it but `close`. */
-function connect(
+/** A line to Sarvam. `onEnd` is called once, whatever ends it but `close`. */
+export function connect(
   path: string,
   { onMessage, onEnd }: { onMessage: (message: unknown) => void; onEnd: (why: string) => void },
 ) {

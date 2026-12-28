@@ -152,7 +152,10 @@ export default function ChatScreen() {
             onSend={session.send}
             onPause={session.pause}
             onResume={session.resume}
+            isShown={isShown}
             isOnCall={callState !== null && callState.phase !== 'ended'}
+            // A call that is over still has it for a moment, to play its end.
+            isMicrophoneFree={callState === null || callState.problem !== null}
             onCall={call}
             onHangUp={callSession.hangUp}
           />

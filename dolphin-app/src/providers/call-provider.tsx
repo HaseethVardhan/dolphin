@@ -1,4 +1,3 @@
-import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import {
   createContext,
   type ReactNode,
@@ -12,12 +11,13 @@ import {
 } from 'react';
 
 import { CallNews } from '@/components/call/call-news';
-import { apiBaseUrl } from '@/lib/api';
-import { openCallAudio } from '@/lib/call/audio';
+import { openAudio } from '@/lib/call/audio';
+import { inTurn } from '@/lib/call/in-turn';
 import { stopSample } from '@/lib/call/sample';
 import { CallSession, type CallState } from '@/lib/call/session';
+import { stopDictation } from '@/lib/dictation/session';
+import { openLine, tokenOf } from '@/lib/open-line';
 import { agreeToCalls, readPreference, useHasAgreedToCalls, usePreference } from '@/lib/preferences';
-import { requireSupabaseClient } from '@/lib/supabase';
 import { createUuid } from '@/lib/uuid';
 import { useRefreshChat } from '@/providers/chat-provider';
 import { type CallCard, useCallCard } from '@/hooks/use-call-card';
@@ -45,15 +45,9 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const [session] = useState(
     () =>
       new CallSession({
-        openAudio: openCallAudio,
-        openLine: () => new WebSocket(`${apiBaseUrl.replace(/^http/, 'ws')}/calls`),
-        getToken: async (wasRefused) => {
-          const { auth } = requireSupabaseClient();
-          const { data, error } = await (wasRefused ? auth.refreshSession() : auth.getSession());
-          // Without a connection an old session cannot be renewed, but the user is still signed in.
-          if (isAuthRetryableFetchError(error)) throw error;
-          return data.session?.user.id === userId ? data.session.access_token : null;
-        },
+        openAudio: (handlers) => inTurn(() => openAudio(handlers, 'call')),
+        openLine: () => openLine('/calls'),
+        getToken: (wasRefused) => tokenOf(userId, wasRefused),
         createId: createUuid,
         getVoice: () => ({ voice: readPreference('voice'), pace: readPreference('callPace') }),
         onChatChange: refreshChat,
@@ -89,6 +83,8 @@ export function CallProvider({ userId, children }: { userId: string; children: R
     setIsAsking(false);
     setIsTuning(false);
     stopSample();
+    // It would take the microphone away again when it is done with it.
+    stopDictation();
     void session.start();
   }, [session]);
   const value = useMemo(
