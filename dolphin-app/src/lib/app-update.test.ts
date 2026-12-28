@@ -105,4 +105,13 @@ it('reports available and up-to-date responses from checkForAppUpdate', async ()
 
   const unconfigured = await checkForAppUpdate({ currentVersionCode: 1, url: '' });
   assert.equal(unconfigured.status, 'unconfigured');
+
+  const missingVersion = await checkForAppUpdate({
+    currentVersionCode: null,
+    url: 'https://example.com/app/version.json',
+  });
+  assert.deepEqual(missingVersion, {
+    status: 'error',
+    message: 'Could not read the installed app version.',
+  });
 });

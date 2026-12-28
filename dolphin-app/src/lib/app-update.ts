@@ -85,7 +85,7 @@ export async function checkForAppUpdate(options: {
     return { status: 'unconfigured' };
   }
   if (options.currentVersionCode === null) {
-    return { status: 'unconfigured' };
+    return { status: 'error', message: 'Could not read the installed app version.' };
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;

@@ -13,7 +13,9 @@ import {
 export function getInstalledAndroidVersion() {
   return {
     versionName: Constants.expoConfig?.version ?? '1.0.0',
-    versionCode: parseVersionCode(Constants.nativeBuildVersion),
+    versionCode: parseVersionCode(
+      Constants.expoConfig?.android?.versionCode ?? Constants.expoConfig?.version,
+    ),
   };
 }
 
