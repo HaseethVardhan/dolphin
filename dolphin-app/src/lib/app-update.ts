@@ -16,8 +16,9 @@ export type AppUpdateCheckResult =
   | { status: 'error'; message: string };
 
 const CHECK_TIMEOUT_MS = 10_000;
+const DEFAULT_UPDATE_URL = 'https://usedolphin.app/app/version.json';
 
-/** Returns the manifest URL from EXPO_PUBLIC_UPDATE_URL, or `<EXPO_PUBLIC_SITE_URL>/app/version.json`. */
+/** Returns the manifest URL from EXPO_PUBLIC_UPDATE_URL, `<EXPO_PUBLIC_SITE_URL>/app/version.json`, or the default production URL. */
 export function resolveUpdateUrl(
   configuredUrl = process.env.EXPO_PUBLIC_UPDATE_URL,
   siteUrl = SITE_URL,
@@ -25,7 +26,8 @@ export function resolveUpdateUrl(
   const explicit = (configuredUrl ?? '').trim();
   if (explicit) return explicit;
   const site = (siteUrl ?? '').trim().replace(/\/+$/, '');
-  return site ? `${site}/app/version.json` : '';
+  if (site && isSafeDownloadUrl(site)) return `${site}/app/version.json`;
+  return DEFAULT_UPDATE_URL;
 }
 
 function isSafeDownloadUrl(value: string): boolean {
