@@ -1,7 +1,7 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "apkUrl": "https://github.com/HaseethVardhan/dolphin/releases/download/v1.0.0/dolphin-v1.0.0.apk",
-  "forceUpdate": false,
-  "notes": "Initial release with in-app update checks."
+  "versionCode": 2,
+  "versionName": "1.1.0",
+  "apkUrl": "https://github.com/HaseethVardhan/dolphin/releases/download/v1.1.0/dolphin-v1.1.0.apk",
+  "forceUpdate": true,
+  "notes": "Dictation feature"
 }
