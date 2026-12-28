@@ -212,14 +212,13 @@ pill with the time, Voice, Mute and End, on every screen, and the user goes on t
   and the call says that Dolphin cannot hear, with a button that opens the microphone again.
 - `audio-device.ts` and `audio.web.ts` ask the device to take Dolphin's voice out of what the microphone hears.
 - **After a change to the version of `react-native-audio-api` or its settings in `app.json`, the apps need a new build.**
-- In a call Android uses the small speaker at the ear, so `audio-device.ts` asks for the loudspeaker, and gives way to a
-  headset (`route.ts`).
 - **Expo Go does not have that library**, so `audio.ts` loads it only when a call starts, and `sample.ts`
   when a sample is played. Never import it at the top of a file that a screen needs: where it is missing, the
   import alone breaks every screen. In Expo Go `audio-expo-go.ts` does
   the job with `expo-audio`. That cannot listen and speak at once, so the microphone rests while Dolphin speaks,
   and a tap on Dolphin cuts it off. `package.json` keeps `expo-audio` out of the apps we build.
-- The same goes for phones before Android 12, which have no echo cancellation for this, and for Chrome on phones that
+- The same goes for the Android app: as a call its sound would come out of the small speaker at the ear, and as media,
+  which is loud, it cannot rely on echo cancellation. And for Chrome on phones that
   cannot do it themselves (`echo.ts`): it takes out the voice of a person in a video call, but not what a page plays.
 - Nothing that is said is shown. The chat shows how long the call was, and Dolphin remembers what it was about.
 - Google Play asks why the app uses a microphone service: the call goes on while the user looks at another app.

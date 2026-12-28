@@ -18,21 +18,15 @@ import {
   VOICE_RATE,
 } from '@/lib/call/audio-types';
 import { watchForSound } from '@/lib/call/deaf';
-import { routeFor } from '@/lib/call/route';
 
-/** Before Android 12 there is no way to ask for a call's sound, and with it for echo cancellation. */
-const HEARS_ITSELF = Platform.OS === 'android' && Number(Platform.Version) < 31;
+/**
+ * As a call, Android plays Dolphin through the small speaker at the ear. As media it is loud, but then its echo
+ * cancellation cannot be relied on, so the microphone rests while Dolphin speaks.
+ */
+const HEARS_ITSELF = Platform.OS === 'android';
+/** How long Dolphin's voice is still in the room after its last sound. */
+const ECHO_MS = 300;
 const TRY_AGAIN_MS = 1_000;
-
-/** For Android. An iPhone has `defaultToSpeaker` for it. A phone that refuses still has the call, only quieter. */
-async function askForLoudspeaker(): Promise<void> {
-  const [{ availableOutputs }, current] = await Promise.all([
-    AudioManager.getDevicesInfo(),
-    AudioManager.getCommunicationDevice(),
-  ]);
-  const route = routeFor(availableOutputs, current);
-  if (route) await AudioManager.setCommunicationDevice(route);
-}
 
 export async function openDeviceAudio({ onSound, onTaken, onDeaf }: AudioHandlers): Promise<CallAudio> {
   if ((await AudioManager.requestRecordingPermissions()) !== 'Granted') throw new AudioError('blocked');
@@ -44,7 +38,6 @@ export async function openDeviceAudio({ onSound, onTaken, onDeaf }: AudioHandler
       options: ['defaultToSpeaker', 'allowBluetoothHFP'],
       notifyOthersOnDeactivation: true,
     },
-    ...(!HEARS_ITSELF && { android: { mode: 'inCommunication' as const } }),
   });
   const cleanUp: (() => unknown)[] = [];
   let isClosed = false;
@@ -60,17 +53,10 @@ export async function openDeviceAudio({ onSound, onTaken, onDeaf }: AudioHandler
   try {
     await AudioManager.setAudioSessionActivity(true);
     cleanUp.push(() => AudioManager.setAudioSessionActivity(false));
-    if (Platform.OS === 'android' && !HEARS_ITSELF) {
-      await askForLoudspeaker().catch(console.warn);
-      const routes = AudioManager.addSystemEventListener('routeChange', () => {
-        if (!isClosed) askForLoudspeaker().catch(console.warn);
-      });
-      cleanUp.push(() => routes.remove());
-    }
 
     const voice = new AudioContext({
       sampleRate: VOICE_RATE,
-      ...(!HEARS_ITSELF && { androidOutputProfile: 'voiceCommunication' as const }),
+      ...(Platform.OS === 'android' && { androidOutputProfile: 'media' as const }),
     });
     cleanUp.push(() => voice.close());
     const queue = voice.createBufferQueueSource();
@@ -102,7 +88,7 @@ export async function openDeviceAudio({ onSound, onTaken, onDeaf }: AudioHandler
         watch.hear(samples.every((sample) => sample === 0));
         userLevel = loudness(samples);
         // Without echo cancellation Dolphin would answer itself. There the user taps to cut in.
-        if (HEARS_ITSELF && Date.now() < playsUntil) return;
+        if (HEARS_ITSELF && Date.now() < playsUntil + ECHO_MS) return;
         onSound(toInts(samples));
       },
     );
