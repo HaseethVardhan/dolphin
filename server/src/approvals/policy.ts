@@ -33,8 +33,13 @@ export const ACTIONS = {
     share: "Share files",
     trash: "Move files to trash",
   },
-  google_docs: { create: "Create documents", edit: "Edit documents" },
-  google_sheets: { create: "Create spreadsheets", edit: "Edit spreadsheets", delete: "Delete data" },
+  google_docs: { create: "Create documents", edit: "Edit documents", delete: "Delete or replace text" },
+  google_sheets: {
+    create: "Create spreadsheets",
+    edit: "Edit spreadsheets",
+    share: "Copy or move to another place",
+    delete: "Delete data",
+  },
   google_maps: {},
   github: {
     issues: "Open and update issues",
@@ -52,6 +57,9 @@ type Rule<App extends ConnectorId> = keyof (typeof ACTIONS)[App] | null | ((inpu
 type Rules<App extends ConnectorId, Tools extends readonly string[]> = Record<Tools[number], Rule<App>>;
 
 const isInviting = ({ attendees }: Input) => Array.isArray(attendees) && attendees.length > 0;
+/** Each part of `edit_docs` is named after what it does, as `deleteContentRange` is. */
+const takesAway = ({ edit_docs: edits }: Input) =>
+  Array.isArray(edits) && edits.some((edit) => Object.keys((edit ?? {}) as Input).some((name) => /^(?:delete(?!ParagraphBullets)|replace)/i.test(name)));
 
 /** Every tool of every app is here. One that is added without saying what it does cannot be compiled. */
 const RULES: {
@@ -87,7 +95,6 @@ const RULES: {
     create_event: (input) => (isInviting(input) ? "invite" : "create"),
     quick_add_event: "create",
     create_calendar: "create",
-    update_event: (input) => (isInviting(input) ? "invite" : "edit"),
     patch_event: (input) => (input.status === "cancelled" ? "delete" : isInviting(input) ? "invite" : "edit"),
     move_event: "edit",
     remove_event_attendee: "edit",
@@ -105,7 +112,6 @@ const RULES: {
     drive_create_file: "create",
     drive_create_file_from_text: "create",
     drive_create_folder: "create",
-    drive_upload_file: "create",
     drive_copy_file_advanced: "create",
     drive_create_shortcut: "create",
     drive_move_file: "edit",
@@ -122,30 +128,18 @@ const RULES: {
     docs_get_document_end_index: null,
     docs_get_document_plaintext: null,
     docs_get_drive_file_metadata: null,
-    docs_get_spreadsheet_values: null,
     docs_list_drive_item_permissions: null,
-    docs_list_spreadsheet_charts: null,
     docs_search_documents: null,
     docs_copy_document: "create",
     docs_create_document: "create",
     docs_create_document_markdown: "create",
-    docs_create_drive_file: "create",
-    docs_upload_drive_file: "create",
     docs_create_and_populate_table: "edit",
     docs_create_footer: "edit",
     docs_create_footnote: "edit",
     docs_create_header: "edit",
-    docs_create_named_range: "edit",
     docs_create_paragraph_bullets: "edit",
     docs_create_tab: "edit",
-    docs_delete_content_range: "edit",
-    docs_delete_footer: "edit",
-    docs_delete_header: "edit",
-    docs_delete_named_range: "edit",
     docs_delete_paragraph_bullets: "edit",
-    docs_delete_tab: "edit",
-    docs_delete_table_column: "edit",
-    docs_delete_table_row: "edit",
     docs_insert_image_in_table_cell: "edit",
     docs_insert_inline_image: "edit",
     docs_insert_page_break: "edit",
@@ -154,33 +148,34 @@ const RULES: {
     docs_insert_table_row: "edit",
     docs_insert_text: "edit",
     docs_insert_text_in_table_cell: "edit",
-    docs_replace_all_text: "edit",
     docs_replace_image: "edit",
-    docs_unmerge_table_cells: "edit",
-    docs_update_document_markdown: "edit",
-    docs_update_document_section_markdown: "edit",
     docs_update_document_style: "edit",
-    docs_update_existing_document: "edit",
     docs_update_tab_properties: "edit",
-    docs_update_table_row_style: "edit",
+    // A pattern, or nothing in place of the words, can empty the whole document.
+    docs_replace_all_text: ({ search_by_regex, replace_text }) => (search_by_regex === true || replace_text === "" ? "delete" : "edit"),
+    docs_update_document_section_markdown: ({ end_index }) => (end_index === undefined ? "edit" : "delete"),
+    docs_update_existing_document: (input) => (takesAway(input) ? "delete" : "edit"),
+    docs_update_document_markdown: "delete",
+    docs_delete_content_range: "delete",
+    docs_delete_footer: "delete",
+    docs_delete_header: "delete",
+    docs_delete_tab: "delete",
+    docs_delete_table_column: "delete",
+    docs_delete_table_row: "delete",
   },
   google_sheets: {
     sheets_aggregate_column_data: null,
     sheets_batch_get: null,
-    sheets_batch_get_by_data_filter: null,
     sheets_export_drive_file: null,
     sheets_export_sheet_as_pdf: null,
     sheets_get_conditional_format_rules: null,
     sheets_get_data_validation_rules: null,
     sheets_get_drive_file_metadata: null,
     sheets_get_sheet_names: null,
-    sheets_get_spreadsheet_by_data_filter: null,
     sheets_get_spreadsheet_info: null,
     sheets_get_values: null,
     sheets_list_charts: null,
-    sheets_list_drive_changes: null,
     sheets_lookup_row: null,
-    sheets_search_developer_metadata: null,
     sheets_search_spreadsheets: null,
     sheets_create_spreadsheet: "create",
     sheets_add_sheet: "edit",
@@ -188,18 +183,14 @@ const RULES: {
     sheets_append_values: "edit",
     sheets_auto_resize_dimensions: "edit",
     sheets_batch_update_values: "edit",
-    sheets_batch_update_values_by_data_filter: "edit",
     sheets_clear_basic_filter: "edit",
-    sheets_copy_sheet_to: "edit",
     sheets_create_chart: "edit",
     sheets_create_column: "edit",
     sheets_create_row: "edit",
-    sheets_delete_chart: "edit",
-    sheets_find_replace: "edit",
+    sheets_find_replace: ({ searchByRegex, replace }) => (searchByRegex === true || replace === "" ? "delete" : "edit"),
     sheets_format_cell: "edit",
     sheets_insert_dimension: "edit",
     sheets_move_chart: "edit",
-    sheets_move_spreadsheet_to_folder: "edit",
     sheets_mutate_conditional_format_rules: "edit",
     sheets_set_basic_filter: "edit",
     sheets_set_data_validation_rule: "edit",
@@ -210,9 +201,12 @@ const RULES: {
     sheets_update_spreadsheet_properties: "edit",
     sheets_update_values: "edit",
     sheets_upsert_rows: "edit",
+    // Whoever has the other place gets to see it.
+    sheets_copy_sheet_to: "share",
+    sheets_move_spreadsheet_to_folder: "share",
     sheets_batch_clear_values: "delete",
-    sheets_batch_clear_values_by_data_filter: "delete",
     sheets_clear_values: "delete",
+    sheets_delete_chart: "delete",
     sheets_delete_dimension: "delete",
     sheets_delete_sheet: "delete",
   },
@@ -267,10 +261,8 @@ const RULES: {
     linkedin_get_share_stats: null,
     linkedin_get_network_size: null,
     linkedin_get_org_page_stats: null,
-    // Nobody sees them before they are in a post, and that is asked about.
-    linkedin_upload_image: null,
-    linkedin_upload_video: null,
-    linkedin_upload_document: null,
+    // Nobody sees it before it is in a post, but its address is opened, and that can have words of the user in it.
+    linkedin_upload_video: "post",
     linkedin_create_post: "post",
     linkedin_create_article_share: "post",
     linkedin_create_video_post: "post",
@@ -286,16 +278,18 @@ export interface Action {
   id: string;
 }
 
+/** The app that a tool is for. Null for one of no app. */
+export function appOf(tool: string): ConnectorId | null {
+  return (Object.keys(RULES) as ConnectorId[]).find((app) => Object.hasOwn(RULES[app], tool)) ?? null;
+}
+
 /** What a call does to an app of the user. Null when it only reads, or is no tool of an app. */
 export function actionOf(tool: string, input: unknown): Action | null {
-  for (const app of Object.keys(RULES) as ConnectorId[]) {
-    const rules: Record<string, null | string | ((input: Input) => string)> = RULES[app];
-    if (!Object.hasOwn(rules, tool)) continue;
-    const rule = rules[tool] ?? null;
-    const id = typeof rule === "function" ? rule((input ?? {}) as Input) : rule;
-    return id === null ? null : { app, id };
-  }
-  return null;
+  const app = appOf(tool);
+  if (!app) return null;
+  const rule = (RULES[app] as Record<string, null | string | ((input: Input) => string)>)[tool] ?? null;
+  const id = typeof rule === "function" ? rule((input ?? {}) as Input) : rule;
+  return id === null ? null : { app, id };
 }
 
 export function labelOf({ app, id }: Action): string {

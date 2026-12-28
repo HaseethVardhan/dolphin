@@ -133,7 +133,7 @@ describe("connecting LinkedIn", () => {
     const { attempt } = Object.fromEntries(new URL(back.headers.get("location") ?? "").searchParams);
     const { status, body } = await ask("POST", "/connectors/complete", { attempt });
     assert.equal(status, 403);
-    assert.match(body.message, /callback verification/);
+    assert.match(body.message, /LinkedIn cannot be connected yet/);
   });
 
   it("disconnects cleanly", async () => {
@@ -144,12 +144,10 @@ describe("connecting LinkedIn", () => {
 });
 
 describe("LinkedIn tools in chat", () => {
-  it("gates all 18 LinkedIn custom tools until connected", async () => {
-    assert.equal(LINKEDIN_TOOLS.length, 18);
-
+  it("gates all LinkedIn custom tools until connected", async () => {
     await say("Post to LinkedIn");
     assert.doesNotMatch(asked[0], /"linkedin_create_post"/);
-    assert.match(asked[0], /connect LinkedIn under Connections/);
+    assert.match(asked[0], /Not connected: [^.]*LinkedIn/);
 
     await connect();
     await say("Post to LinkedIn");
@@ -159,9 +157,8 @@ describe("LinkedIn tools in chat", () => {
     }
   });
 
-  it("executes all 18 LinkedIn operations directly, tags memory source, and deduplicates creates", async () => {
+  it("executes the LinkedIn operations directly, tags memory source, and deduplicates creates", async () => {
     await connect();
-    const file = { name: "asset.bin", s3key: "uploads/asset.bin", mimetype: "image/jpeg" };
     const reply = await say(
       "Run all LinkedIn tasks",
       call("linkedin_who_am_i", {}),
@@ -192,9 +189,6 @@ describe("LinkedIn tools in chat", () => {
           },
         },
       }),
-      call("linkedin_upload_image", { file }),
-      call("linkedin_upload_video", { video_url: "https://example.com/video.mp4" }),
-      call("linkedin_upload_document", { document_url: "https://example.com/deck.pdf" }),
       call("linkedin_create_video_post", {
         video_urn: "urn:li:video:vid123",
         commentary: "Watch this",
@@ -228,9 +222,6 @@ describe("LinkedIn tools in chat", () => {
     assert.equal(did("LINKEDIN_GET_COMPANY_INFO").length, 1);
     assert.equal(did("LINKEDIN_CREATE_LINKED_IN_POST").length, 1); // deduplicated
     assert.equal(did("LINKEDIN_CREATE_ARTICLE_OR_URL_SHARE").length, 1); // deduplicated
-    assert.equal(did("LINKEDIN_UPLOAD_IMAGE").length, 1);
-    assert.equal(did("LINKEDIN_UPLOAD_VIDEO").length, 1);
-    assert.equal(did("LINKEDIN_UPLOAD_DOCUMENT").length, 1);
     assert.equal(did("LINKEDIN_CREATE_VIDEO_POST").length, 1);
     assert.equal(did("LINKEDIN_CREATE_COMMENT_ON_POST").length, 1); // deduplicated
     assert.equal(did("LINKEDIN_GET_POST_CONTENT").length, 1);
@@ -245,7 +236,7 @@ describe("LinkedIn tools in chat", () => {
     assert.notEqual(row?.sourceConnectionId, null);
 
     const audits = (await chat.db.orm.public.AuditLogEntry.where({ userId, connectorId: "linkedin" }).all()).filter(({ action }) => action !== "always_approve");
-    assert.equal(audits.length, 9);
+    assert.equal(audits.length, 6);
     const videoAudit = audits.find((entry) => entry.action === "create_video_post");
     assert.deepEqual(videoAudit?.targetIds, ["urn:li:ugcPost:7003"]);
   });
@@ -255,7 +246,6 @@ describe("LinkedIn tools in chat", () => {
     await say(
       "Share invalid URLs",
       call("linkedin_upload_video", { video_url: "ftp://example.com/video.mp4" }),
-      call("linkedin_upload_document", { document_url: "javascript:alert(1)" }),
       call("linkedin_create_article_share", {
         author: "urn:li:person:person123",
         visibility: { "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC" },
@@ -269,22 +259,7 @@ describe("LinkedIn tools in chat", () => {
       }),
     );
     assert.equal(did("LINKEDIN_UPLOAD_VIDEO").length, 0);
-    assert.equal(did("LINKEDIN_UPLOAD_DOCUMENT").length, 0);
     assert.equal(did("LINKEDIN_CREATE_ARTICLE_OR_URL_SHARE").length, 0);
-  });
-
-  it("rejects passing both file and URL (or neither) to video and document uploads", async () => {
-    await connect();
-    const file = { name: "clip.mp4", s3key: "uploads/clip.mp4", mimetype: "video/mp4" };
-    await say(
-      "Upload media",
-      call("linkedin_upload_video", { file, video_url: "https://example.com/video.mp4" }),
-      call("linkedin_upload_video", {}),
-      call("linkedin_upload_document", { document_url: "https://example.com/a.pdf", file }),
-    );
-    assert.equal(did("LINKEDIN_UPLOAD_VIDEO").length, 0);
-    assert.equal(did("LINKEDIN_UPLOAD_DOCUMENT").length, 0);
-    assert.match(asked.slice(1).join("\n"), /not both/);
   });
 
   it("marks LinkedIn for reconnect when Composio reports the account ended", async () => {

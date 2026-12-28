@@ -1,8 +1,10 @@
-import { lexer, type MarkedToken, type Token, type Tokens } from 'marked';
+import type { MarkedToken, Token, Tokens } from 'marked';
+
+import { readMarkdown } from '@/lib/markdown/read-markdown';
 
 /** The words without the marks, for pasting somewhere that does not know Markdown. */
 export function toPlainText(text: string): string {
-  return blocks(lexer(text), '\n\n').trim();
+  return blocks(readMarkdown(text), '\n\n').trim();
 }
 
 function blocks(tokens: Token[], between: string): string {

@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 
 import { ApprovalService } from "../approvals/approval.service.ts";
 import { ApprovalStore } from "../approvals/approval.store.ts";
+import { AuthModule } from "../auth/auth.module.ts";
 import { CallGateway } from "../calls/call.gateway.ts";
 import { CallService } from "../calls/call.service.ts";
 import { CallStore } from "../calls/call.store.ts";
@@ -13,13 +14,15 @@ import { ConnectorsModule } from "../connectors/connectors.module.ts";
 import { MemoryModule } from "../memory/memory.module.ts";
 import { NotificationsModule } from "../notifications/notifications.module.ts";
 import { PrismaService } from "../prisma.service.ts";
+import { UsageModule } from "../usage/usage.module.ts";
 import { ChatController } from "./chat.controller.ts";
 import { ChatService } from "./chat.service.ts";
 import { ChatStore } from "./chat.store.ts";
 import { CompactionService } from "./compaction.service.ts";
+import { ReportService } from "./report.service.ts";
 
 @Module({
-  imports: [MemoryModule, FilesModule, ConnectorsModule, NotificationsModule],
+  imports: [AuthModule, UsageModule, MemoryModule, FilesModule, ConnectorsModule, NotificationsModule],
   controllers: [AttachmentController, ChatController],
   providers: [
     ApprovalService,
@@ -33,6 +36,7 @@ import { CompactionService } from "./compaction.service.ts";
     JobService,
     JobStore,
     PrismaService,
+    ReportService,
   ],
 })
 export class ChatModule {}

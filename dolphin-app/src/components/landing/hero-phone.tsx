@@ -1,17 +1,17 @@
 import type { Ref } from 'react';
 
+import { Question } from '@/components/chat/approval-card';
 import { Reply } from '@/components/chat/reply';
 import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
 import { Dolphin } from '@/components/dolphin/dolphin';
 import { AppLogo } from '@/components/landing/app-logo';
 import type { Example, Result } from '@/components/landing/examples';
-import { usePlayback } from '@/components/landing/playback';
+import { useExample } from '@/components/landing/use-example';
 import { Icon } from '@/components/ui/icon';
 import { Appear } from '@/components/ui/motion';
 import { cn } from '@/components/ui/styles';
 import { Text } from '@/components/ui/text';
-
-const STEP_MS = 1500;
+import type { Approval } from '@/lib/chat/types';
 
 function ResultView({ result }: { result: Result }) {
   switch (result.kind) {
@@ -78,10 +78,30 @@ function titleOf(result: Result): string {
   }
 }
 
+const PILL = 'flex h-9 items-center justify-center rounded-full text-[14px]/[20px] font-medium';
+
+/** The card of the app, before anything is sent or changed. It answers itself here, so its buttons are only drawn. */
+function Asking({ approval, isPressed }: { approval: Approval; isPressed: boolean }) {
+  if (!approval.card) return null;
+  return (
+    <Appear className="gap-3 rounded-[20px] border border-border bg-card p-3.5">
+      <Question approval={approval} card={approval.card} more={0} isWhole />
+      <div aria-hidden="true" className="flex gap-2">
+        <span
+          data-pressed={isPressed}
+          className={cn(PILL, 'flex-1 bg-primary text-primary-foreground transition-[scale,opacity] duration-100 data-[pressed=true]:scale-95 data-[pressed=true]:opacity-80')}>
+          Approve now
+        </span>
+        <span className={cn(PILL, 'px-3 text-soft-foreground')}>Decline</span>
+      </div>
+    </Appear>
+  );
+}
+
 /** The chat of the app, with the parts that the app itself is made of. */
 function Chat({ example }: { example: Example }) {
-  const answer = usePlayback(example, STEP_MS);
-  const isDone = answer.status === 'finished';
+  const { message, question } = useExample(example);
+  const isDone = message.status === 'finished';
 
   return (
     <>
@@ -95,7 +115,7 @@ function Chat({ example }: { example: Example }) {
           <Appear className={cn(BUBBLE_PLACE, BUBBLE, 'px-3.5 py-2')}>
             <Text variant="message">{example.question}</Text>
           </Appear>
-          <Reply message={answer} />
+          {question ? <Asking {...question} /> : <Reply message={message} />}
         </div>
         <div
           aria-hidden="true"
@@ -108,7 +128,7 @@ function Chat({ example }: { example: Example }) {
         </div>
       </div>
       {isDone ? (
-        <div className="deliver absolute -left-7 top-[326px] w-[236px] rounded-[20px] border border-border bg-card p-4 text-[14px]/[20px] shadow-float lg:-left-20 lg:w-[264px] xl:-left-40">
+        <div className="deliver absolute -left-7 top-[366px] w-[236px] rounded-[20px] border border-border bg-card p-4 text-[14px]/[20px] shadow-float lg:-left-20 lg:w-[264px] xl:-left-40">
           <p className="mb-2.5 flex items-center gap-2.5 font-medium">
             <AppLogo app={example.app} />
             <span className="min-w-0 truncate">{titleOf(example.result)}</span>

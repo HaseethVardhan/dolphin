@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { AccessibilityInfo, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Answer, Hint, Question } from '@/components/chat/approval-card';
+import { Answer, Hint, NARROW, Question } from '@/components/chat/approval-card';
 import { FadeIn } from '@/components/chat/fade-in';
 import { Icon } from '@/components/ui/icon';
 import { Swap, TravelDot } from '@/components/ui/motion';
@@ -15,22 +15,21 @@ import type { Approval } from '@/lib/chat/types';
 const AROUND = 380;
 /** The hint is in two lines at most as a rule. */
 const HINT = 52;
+/** On a narrow screen the buttons stand under each other. */
+const ONE_MORE_BUTTON = 44;
 const LEAST_HEIGHT = 96;
 
 /** What Dolphin asks for during a call, or what came of it, right under the controls of the call. */
 export function CallApproval({ card }: { card: CallCard }) {
   return (
-    <View>
-      <View className="mx-3.5 h-px bg-border" />
-      <FadeIn key={`${card.is} ${card.approval.id}`}>
-        {card.is === 'asking' ? <Asking {...card} /> : <Decided approval={card.approval} />}
-      </FadeIn>
-    </View>
+    <FadeIn key={`${card.is} ${card.approval.id}`}>
+      {card.is === 'asking' ? <Asking {...card} /> : <Decided approval={card.approval} />}
+    </FadeIn>
   );
 }
 
 function Asking({ approval, more, decide }: Extract<CallCard, { is: 'asking' }>) {
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { app, card, scope } = approval;
   const title = card?.title;
@@ -40,18 +39,19 @@ function Asking({ approval, more, decide }: Extract<CallCard, { is: 'asking' }>)
   }, [title]);
 
   if (!card) return null;
+  const around = AROUND + (card.hint ? HINT : 0) + (width < NARROW ? ONE_MORE_BUTTON : 0);
   return (
     <View aria-label={card.title} role="group">
       {/* However long it is, all of it can be read and the buttons stay in sight. */}
       <ScrollView
         className="grow-0"
         contentContainerClassName="gap-3.5 px-3.5 pb-1 pt-3.5"
-        style={{ maxHeight: Math.max(LEAST_HEIGHT, height - insets.top - insets.bottom - AROUND - (card.hint ? HINT : 0)) }}>
+        style={{ maxHeight: Math.max(LEAST_HEIGHT, height - insets.top - insets.bottom - around) }}>
         <Question approval={approval} card={card} more={more} isWhole />
       </ScrollView>
       <View className="gap-3 p-3.5 pt-3">
         <Hint card={card} />
-        <Answer appName={app.name} scope={scope} onDecide={decide} isInCall />
+        <Answer appName={app.name} card={card} scope={scope} onDecide={decide} isInCall />
       </View>
     </View>
   );
@@ -59,17 +59,17 @@ function Asking({ approval, more, decide }: Extract<CallCard, { is: 'asking' }>)
 
 function Decided({ approval }: { approval: Approval }) {
   const { what } = approvalLabelsOf(approval);
-  const { status, outcome } = approval;
+  const { status, outcome, remark } = approval;
   const state = outcome ?? status;
   const mark =
-    outcome === 'failed'
+    outcome === 'failed' || remark !== undefined
       ? ({ icon: 'alert', tone: 'text-warning' } as const)
       : status === 'approved'
         ? ({ icon: 'check', tone: 'text-success' } as const)
         : ({ icon: 'minus', tone: 'text-control' } as const);
 
   return (
-    <View role="status" aria-label={what} className="h-11 flex-row items-center gap-2 px-4">
+    <View role="status" aria-label={what} className="min-h-11 flex-row items-center gap-2 px-4">
       <View className="w-[18px] items-center">
         <Swap id={state}>
           {outcome === 'running' ? <TravelDot /> : <Icon name={mark.icon} size={16} className={mark.tone} />}

@@ -10,12 +10,29 @@ export interface AudioHandlers {
   onSound: (sound: ArrayBuffer) => void;
   /** Something else took the microphone for good, such as a phone call. */
   onTaken: () => void;
+  /** Nothing comes from the microphone, not even the sound of a quiet room, or it does again. */
+  onDeaf: (isDeaf: boolean) => void;
+}
+
+/** What the device says of its microphone. Null where it does not say. */
+export interface MicrophoneSettings {
+  device: string;
+  /** What the sound comes in before it is ours. */
+  rate: number | null;
+  cancelsEcho: boolean | null;
+  suppressesNoise: boolean | null;
+  controlsGain: boolean | null;
 }
 
 /** The microphone and the loudspeaker of a call. The device takes Dolphin's voice out of what it hears. */
 export interface CallAudio {
+  /** Where the device cannot do that, the microphone rests while Dolphin speaks, and only a tap cuts in. */
+  readonly takesTurns: boolean;
+  readonly settings: MicrophoneSettings;
   /** Plays mono sound, 16 bit, after everything before it. */
   play: (sound: ArrayBuffer) => void;
+  /** Plays a short sound at once, over whatever there is. */
+  chime: (sound: ArrayBuffer) => void;
   /** Quiet for now, and later on from there. */
   hold: () => void;
   goOn: () => void;
@@ -23,11 +40,16 @@ export interface CallAudio {
   drop: () => void;
   /** How loud each side is right now, from 0 to 1. */
   levels: () => { user: number; dolphin: number };
+  /** Opens the microphone again. Call it right after a tap, or an iPhone says no. */
+  listenAgain: () => Promise<void>;
   close: () => void;
 }
 
-/** `outdated`: this build of the app has nothing to make a call with. */
-export type AudioProblem = 'blocked' | 'missing' | 'failed' | 'outdated';
+/**
+ * `blocked`: by the settings of the phone. `refused`: by the browser. `unsupported`: this browser cannot do it, whoever
+ * allows it. `outdated`: this build of the app has nothing to make a call with.
+ */
+export type AudioProblem = 'blocked' | 'refused' | 'unsupported' | 'missing' | 'failed' | 'outdated';
 
 export class AudioError extends Error {
   readonly kind: AudioProblem;

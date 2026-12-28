@@ -2,7 +2,8 @@ import "dotenv/config";
 
 import { runAgent } from "../src/agent-core/index.ts";
 import { openEars, openMouth } from "../src/calls/sarvam.ts";
-import { languageOf, languageToSpeak } from "../src/calls/spoken.ts";
+import { languageToSpeak } from "../src/calls/heard.ts";
+import { languageOf } from "../src/calls/spoken.ts";
 import { voiceOf } from "../src/calls/voices.ts";
 
 /**

@@ -5,7 +5,7 @@ import { listen } from "./model-server.ts";
 /** A bucket that answers as Cloudflare R2 does, and what is in it. Points the server that starts next at it. */
 export async function startBucket() {
   const files = new Map<string, Buffer>();
-  const state = { isDown: false, beforePut: async () => {} };
+  const state = { isDown: false, beforePut: async () => {}, beforeRest: async () => {} };
   const { url, stop } = await listen(async (request, response) => {
     const refuse = (status: number, code: string) => {
       response.writeHead(status, { "content-type": "application/xml" });
@@ -28,7 +28,9 @@ export async function startBucket() {
     } else if (request.method === "GET") {
       const file = files.get(key);
       if (!file) return refuse(404, "NoSuchKey");
-      response.end(file);
+      response.write(file.subarray(0, 1_000));
+      await state.beforeRest();
+      response.end(file.subarray(1_000));
     } else {
       files.delete(key);
       response.writeHead(204).end();

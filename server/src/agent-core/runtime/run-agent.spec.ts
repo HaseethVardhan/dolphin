@@ -3,6 +3,7 @@ import { once } from "node:events";
 import type { IncomingHttpHeaders, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
+import { Logger } from "@nestjs/common";
 import { APICallError } from "ai";
 
 import {
@@ -26,6 +27,7 @@ import {
   type WorkDesk,
   withoutUnknownLinks,
 } from "../index.ts";
+import { CALENDAR_TOOLS, MAIL_TOOLS, READING_TOOLS } from "../tools/index.ts";
 import { classifyFailure } from "./failure.ts";
 
 interface ModelRequest {
@@ -111,6 +113,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
     process.env.LLM_BASE_URL = `${server.url}/v2`;
     process.env.LLM_API_KEY = "test-key";
     process.env.LLM_MODEL = "test-model";
+    process.env.LLM_REQUESTS_PER_MINUTE = "100000";
   });
 
   afterEach(() => {
@@ -202,8 +205,8 @@ describe("runAgent", { timeout: 10_000 }, () => {
     });
   }
 
-  it("lets the model work until it is done, without an output limit", async () => {
-    const steps = Array.from({ length: 50 }, (_, index) =>
+  it("lets the model work through many steps", async () => {
+    const steps = Array.from({ length: 39 }, (_, index) =>
       replyWithToolCall("getCurrentTime", JSON.stringify({ timeZone: `Etc/GMT+${index % 12}` })),
     );
     replies = [...steps, replyWithText(["Done."])];
@@ -211,8 +214,9 @@ describe("runAgent", { timeout: 10_000 }, () => {
     const last = (await collect(runAgent({ history: question }))).at(-1);
 
     assert.deepEqual(last, { type: "finished" });
-    assert.equal(requests.length, 51);
-    assert.ok(requests.every((request) => request.body.max_tokens === undefined));
+    assert.equal(requests.length, 40);
+    // Without a limit, a model that is stuck writes until its window is full.
+    assert.ok(requests.every((request) => request.body.max_tokens === 4_096));
   });
 
   it("makes a model that goes in circles answer with what it has", async () => {
@@ -224,6 +228,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
     assert.equal(sentText(events), "It is 5.");
     assert.equal(requests.length, 4);
     assert.equal(requests[3]?.body.tools?.length, 1);
+    assert.match(String(requests[3]?.body.messages.at(-1)?.content), /can use no more tools\. Answer now/);
   });
 
   for (const syntax of [
@@ -247,7 +252,8 @@ describe("runAgent", { timeout: 10_000 }, () => {
     const events = await collect(runAgent({ history: question }));
 
     assert.equal(events.at(-1)?.type, "failed");
-    assert.equal(requests.length, 63);
+    // Three to see that it goes in circles, and three after it was told to answer, the last two without any tool.
+    assert.deepEqual(requests.map(({ body }) => body.tools?.length ?? 0), [3, 3, 3, 1, 0, 0]);
   });
 
   it("lets the writer link only what it was given", async () => {
@@ -280,6 +286,193 @@ describe("runAgent", { timeout: 10_000 }, () => {
     assert.equal(requests.length, 2);
     // A call without a result would make every later request of this reply fail.
     assert.doesNotMatch(JSON.stringify(stepsOf(events)), /tool-call/);
+  });
+
+  it("asks for a shorter call after one that was cut off, and not for the same again", async () => {
+    replies = [replyWithToolCalls([["getCurrentTime", {}]], { finishReason: "length" }), replyWithText(["It is 5."])];
+    await collect(runAgent({ history: question, limits: FAST }));
+
+    assert.match(String(requests[1]?.body.messages.at(-1)?.content), /too long and was cut off/);
+  });
+
+  it("goes on for a few answers at most, also when each is cut off", async () => {
+    replies = Array.from({ length: 9 }, (_, index) => replyWithText([`Part ${index} of it. `], "length"));
+    const events = await collect(runAgent({ history: question }));
+
+    assert.equal(requests.length, 4);
+    assert.deepEqual(events.at(-1), { type: "finished" });
+    assert.match(stepsOf(events).map(textOf).join(""), /^Part 0 .*Part 3 of it\. $/);
+  });
+
+  it("stops a model that says the same again and again, and shows it once", async () => {
+    const line = "Day one is for the old town, the market and a long lunch by the river. Day two is for the fort and the lake. ";
+    replies = [replyWithText(["Here is your plan. ", ...Array.from({ length: 60 }, () => line)], "length")];
+    const events = await collect(runAgent({ history: question }));
+
+    assert.equal(requests.length, 1);
+    assert.deepEqual(events.at(-1), { type: "finished" });
+    assert.ok(sentText(events).startsWith("Here is your plan. Day one"));
+    assert.ok(sentText(events).length < 4 * line.length, String(sentText(events).length));
+  });
+
+  it("asks without thinking after a thought that took all the room", async () => {
+    replies = [
+      (response) => {
+        sendChunk(response, { reasoning_content: "Hmm, " });
+        sendChunk(response, {}, "length");
+        response.end("data: [DONE]\n\n");
+      },
+      replyWithText(["It is 5."]),
+    ];
+    const events = await collect(runAgent({ history: question, limits: FAST }));
+
+    assert.equal(sentText(events), "It is 5.");
+    assert.deepEqual(requests.map(({ body }) => (body as { reasoning_effort?: string }).reasoning_effort), [undefined, "none"]);
+  });
+
+  it("carries out no call when the model ends for a reason that nobody knows", async () => {
+    replies = [replyWithToolCalls([["getCurrentTime", {}]], { finishReason: "eos" }), replyWithText(["It is 5."])];
+    const events = await collect(runAgent({ history: question, limits: FAST }));
+
+    assert.equal(sentText(events), "It is 5.");
+    assert.ok(events.every(({ type }) => type !== "waiting"));
+  });
+
+  describe("at the end of what a reply may use", () => {
+    const steps = (calls: [string, unknown][] = [["getCurrentTime", {}]]) => [replyWithToolCalls(calls), replyWithText(["Here is what I have."])];
+
+    it("answers with what it has when the time is up", async () => {
+      for (const input of [{ wrapUpAt: new Date(Date.now() - 1) }, { limits: { finishAfterMs: 0 } }]) {
+        requests = [];
+        replies = steps();
+        const events = await collect(runAgent({ history: question, ...input }));
+        assert.equal(sentText(events), "Here is what I have.");
+        assert.deepEqual(events.at(-1), { type: "finished" });
+        assert.match(String(requests.at(-1)?.body.messages.at(-1)?.content), /Answer now with what you have/);
+      }
+    });
+
+    it("carries out eight calls of a step, and tells the model of the others", async () => {
+      replies = steps(Array.from({ length: 11 }, (_, index) => ["getCurrentTime", { timeZone: `Etc/GMT+${index}` }]));
+      const events = await collect(runAgent({ history: question }));
+
+      assert.equal(events.filter(({ type }) => type === "tool-result").length, 8);
+      const refused = events.flatMap((event) => (event.type === "tool-error" ? [event.message] : []));
+      assert.equal(refused.length, 3);
+      assert.match(refused[0] ?? "", /too many at once/);
+      assert.deepEqual(events.at(-1), { type: "finished" });
+    });
+  });
+
+  it("goes on without a tool that never answers", async () => {
+    replies = [replyWithToolCall("search_memory", '{"query":"Goa"}'), replyWithText(["I cannot look right now."])];
+    const memoryAccess = { userId: "u", timezone: "Asia/Kolkata", searchMemory: () => new Promise(() => {}) } as unknown as MemoryAccess;
+    const events = await collect(runAgent({ history: question, memoryAccess, limits: { toolMs: 50 } }));
+
+    assert.equal(sentText(events), "I cannot look right now.");
+    assert.match(JSON.stringify(events), /It took too long/);
+  });
+
+  it("knows after a pause that a change was under way, and does not do it again by itself", async () => {
+    let added = 0;
+    const appendValues = async () => {
+      added += 1;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return { status: "done" };
+    };
+    const sheets = { account: "asha@example.com", appendValues } as unknown as AgentInput["sheets"];
+    replies = [
+      replyWithToolCalls([["getCurrentTime", {}], ["sheets_append_values", { spreadsheetId: "s", range: "A1", valueInputOption: "USER_ENTERED", values: [["Milk", 60]] }]]),
+      replyWithText(["I was adding it. Look whether it is there."]),
+    ];
+    const controller = new AbortController();
+    const events: AgentEvent[] = [];
+    setTimeout(() => controller.abort(), 100);
+    for await (const event of runAgent({ history: question, sheets, signal: controller.signal })) events.push(event);
+
+    assert.deepEqual(events.at(-1), { type: "cancelled" });
+    const steps = stepsOf(events);
+    assert.equal(added, 1);
+    assert.match(JSON.stringify(steps.at(-1)), /not known whether it was done/);
+
+    await collect(runAgent({ history: question, sheets, progress: { steps, text: "" } }));
+    const [time, row] = requests.at(-1)?.body.messages.slice(-2) ?? [];
+    assert.match(String(time?.content), /dateTime/);
+    assert.match(String(row?.content), /never do it a second time/);
+  });
+
+  it("leaves no trace of a search that was stopped", async () => {
+    replies = [replyWithToolCall("search_memory", '{"query":"Goa"}')];
+    const memoryAccess = { userId: "u", timezone: "Asia/Kolkata", searchMemory: () => new Promise(() => {}) } as unknown as MemoryAccess;
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 50);
+    const events = await collect(runAgent({ history: question, memoryAccess, signal: controller.signal }));
+
+    assert.deepEqual(events.map(({ type }) => type), ["tool-call", "cancelled"]);
+  });
+
+  describe("with the apps of the user", () => {
+    const app = { account: "asha@example.com" } as never;
+    const names = (index: number) => (requests[index]?.body.tools ?? []).map((tool) => (tool as { function: { name: string } }).function.name);
+
+    it("offers every tool of a few apps", async () => {
+      replies = [replyWithText(["Hi."])];
+      await collect(runAgent({ history: question, mail: app, calendar: app }));
+
+      assert.equal(names(0).length, READING_TOOLS.length + MAIL_TOOLS.length + CALENDAR_TOOLS.length);
+      assert.ok(!names(0).includes("findAppTool"));
+      assert.doesNotMatch(String(requests[0]?.body.messages[0]?.content), /findAppTool/);
+    });
+
+    it("offers the usual ones of many apps, and what it finds from then on", async () => {
+      replies = [replyWithToolCall("findAppTool", '{"query":"make a chart in a sheet"}'), replyWithText(["Which numbers?"])];
+      const events = await collect(runAgent({ history: question, mail: app, drive: app, docs: app, sheets: app }));
+
+      assert.ok(names(0).length < 40, String(names(0).length));
+      assert.ok(names(0).includes("send_mail") && names(0).includes("sheets_append_values") && !names(0).includes("sheets_create_chart"));
+      assert.match(String(requests[0]?.body.messages[0]?.content), /call `findAppTool` before you say that you cannot/);
+      assert.ok(names(1).includes("sheets_create_chart"));
+      assert.deepEqual(names(1).slice(0, names(0).length), names(0));
+
+      await collect(runAgent({ history: [...question, ...stepsOf(events), ...question], mail: app, drive: app, docs: app, sheets: app }));
+      assert.ok(names(2).includes("sheets_create_chart"));
+      // It may know the name from before, and then it needs no search.
+      const charts: unknown[] = [];
+      const withCharts = { account: "a", createChart: async (input: unknown) => void charts.push(input) } as never;
+      replies = [replyWithToolCall("sheets_create_chart", '{"spreadsheet_id":"s","chart_type":"PIE","sheet_id":0,"data_range":"A1:B6"}'), replyWithText(["Done."])];
+      await collect(runAgent({ history: question, mail: app, drive: app, docs: app, sheets: withCharts }));
+      assert.equal(charts.length, 1);
+      assert.ok(!names(3).includes("sheets_create_chart") && names(4).includes("sheets_create_chart"));
+      // One that is not connected is not found.
+      replies = [replyWithToolCall("findAppTool", '{"query":"make a chart in a sheet"}'), replyWithText(["No."])];
+      const others = await collect(runAgent({ history: question, mail: app, drive: app, docs: app }));
+      assert.doesNotMatch(JSON.stringify(stepsOf(others)), /sheets_/);
+    });
+
+    it("leaves room for the tools when a chat is long, and says how much was sent", async () => {
+      // About 113,700 tokens, which fit when there are no apps.
+      const long = Array.from({ length: 198 }, (_, index) => ({ role: index % 2 ? ("assistant" as const) : ("user" as const), content: `${index} ${"शब्द ".repeat(174)}` }));
+      const compact = mock.fn(async () => question);
+      replies = [replyWithText(["Yes."])];
+      await collect(runAgent({ history: [...long, ...question], compact }));
+      assert.equal(compact.mock.callCount(), 0);
+      requests = [];
+      const events = await collect(runAgent({ history: [...long, ...question], mail: app, drive: app, docs: app, sheets: app, compact }));
+
+      assert.equal(compact.mock.callCount(), 1);
+      const sent = events.flatMap((event) => (event.type === "step" ? [event.sentTokens ?? 0] : []))[0] ?? 0;
+      assert.ok(Math.abs(sent / (Buffer.byteLength(JSON.stringify(requests[0]?.body)) / 4) - 1) < 0.05, String(sent));
+    });
+  });
+
+  it("goes on without the oldest messages when there can be no summary", async () => {
+    const long = Array.from({ length: 40 }, (_, index) => ({ role: index % 2 ? ("assistant" as const) : ("user" as const), content: `${index} ${"word ".repeat(4_000)}` }));
+    replies = [replyWithText(["Yes."])];
+    const compact = async () => {
+      throw new Error("The database is away");
+    };
+    const events = await collect(runAgent({ history: [...long, ...question], compact }));
+    assert.deepEqual(events.at(-1), { type: "finished" });
   });
 
   it("shortens what it read earlier when it gets too much for the model", async () => {
@@ -379,19 +572,35 @@ describe("runAgent", { timeout: 10_000 }, () => {
   });
 
   it("lets replies go first when the background has used its share of the minute", async () => {
-    process.env.LLM_REQUESTS_PER_MINUTE = "1";
+    // Nothing that the tests before this one asked counts any more.
+    mock.timers.enable({ apis: ["Date"], now: Date.now() + 60 * 60_000 });
+    process.env.LLM_REQUESTS_PER_MINUTE = "10";
     replies = [replyWithText(["Done."])];
-    await collect(runAgent({ history: question }));
+    for (let index = 0; index < 7; index += 1) await collect(runAgent({ history: question }));
     const controller = new AbortController();
+    const signal = controller.signal;
 
-    const background = collect(runAgent({ history: question, isBackground: true, signal: controller.signal }));
+    const background = collect(runAgent({ history: question, isBackground: true, signal }));
+    const summary = collect(runAgent({ role: "summarizer", history: question, signal }));
     const reply = await collect(runAgent({ history: question }));
     controller.abort();
-    delete process.env.LLM_REQUESTS_PER_MINUTE;
 
     assert.deepEqual(reply.at(-1), { type: "finished" });
-    assert.deepEqual(await background, [{ type: "cancelled" }]);
-    assert.equal(requests.length, 2);
+    for (const events of await Promise.all([background, summary])) assert.deepEqual(events, [{ type: "cancelled" }]);
+    assert.equal(requests.length, 8);
+  });
+
+  it("tries for longer than a few seconds when the provider gets too much, but not on a call", async () => {
+    replies = [...Array.from({ length: 6 }, () => replyWithError(429, "Rate limit exceeded")), replyWithText(["Hello"])];
+    const events = await collect(runAgent({ history: question, limits: FAST }));
+    assert.deepEqual(events.at(-1), { type: "finished" });
+
+    replies = [replyWithError(429, "Rate limit exceeded")];
+    requests = [];
+    const line = { sendToChat: async () => {}, endCall: () => {}, dropCard: async () => [], cards: { isWaiting: false, isDone: false } };
+    const last = (await collect(runAgent({ role: "caller", history: question, line, limits: FAST }))).at(-1);
+    assert.ok(last?.type === "failed" && last.failure.reason === "busy");
+    assert.equal(requests.length, FAST.attempts);
   });
 
   it("waits a minute at most, whether the provider gives seconds or a date", () => {
@@ -414,6 +623,19 @@ describe("runAgent", { timeout: 10_000 }, () => {
       { type: "failed", failure: { reason: "internal", message: "Invalid API key" } },
     ]);
     assert.equal(requests.length, 1);
+  });
+
+  it("tells whoever runs this when the credit is used up, once and not for each reply", async () => {
+    const logs: string[] = [];
+    Logger.overrideLogger({ log() {}, warn() {}, error: (message: unknown) => void logs.push(String(message)) });
+    // It may have said so in a test before.
+    mock.timers.enable({ apis: ["Date"], now: Date.now() + 24 * 60 * 60_000 });
+    replies = [replyWithError(402, "No credits available.")];
+    const events = [await collect(runAgent({ history: question })), await collect(runAgent({ history: question }))];
+    Logger.overrideLogger(true as never);
+
+    for (const [event] of events) assert.ok(event?.type === "failed" && event.failure.reason === "internal");
+    assert.deepEqual(logs, ['NOBODY GETS AN ANSWER: the model provider says 402, "No credits available.". The credit is used up. Add some at the provider']);
   });
 
   it("waits as long as an overloaded provider asks, then recovers", async () => {
@@ -440,7 +662,7 @@ describe("runAgent", { timeout: 10_000 }, () => {
     it(`gives up with "${reason}" when the provider keeps answering ${status}`, async () => {
       replies = [replyWithError(status, "Not now")];
 
-      const events = await collect(runAgent({ history: question, limits: { attempts: 3 } }));
+      const events = await collect(runAgent({ history: question, limits: { ...FAST, busyMs: 0 } }));
 
       assert.deepEqual(
         events.map((event) => event.type),

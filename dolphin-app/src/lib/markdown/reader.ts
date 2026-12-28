@@ -1,5 +1,6 @@
-import { lexer, type MarkedToken } from 'marked';
+import type { MarkedToken } from 'marked';
 
+import { readMarkdown } from '@/lib/markdown/read-markdown';
 import { closeMarks } from '@/lib/markdown/unfinished';
 
 /**
@@ -18,7 +19,7 @@ export class MarkdownReader {
       this.doneBlocks = [];
     }
 
-    const rest = lexer(text.slice(this.done.length));
+    const rest = readMarkdown(text.slice(this.done.length));
     const last = rest.findLastIndex(({ type }) => type !== 'space');
     for (const token of rest.slice(0, Math.max(0, last))) {
       this.done += token.raw;
@@ -29,5 +30,5 @@ export class MarkdownReader {
 }
 
 function blocksOf(text: string): MarkedToken[] {
-  return lexer(text).filter(({ type }) => type !== 'space') as MarkedToken[];
+  return readMarkdown(text).filter(({ type }) => type !== 'space') as MarkedToken[];
 }

@@ -11,12 +11,17 @@ export async function startSpeech() {
   process.env.SARVAM_SPEECH_URL = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   let ears: WebSocket | null = null;
+  let voices = 0;
   const spoken: string[] = [];
   server.on("connection", (socket, request) => {
     if (request.url?.startsWith("/speech-to-text")) {
       ears = socket;
+      socket.on("message", (data, isBinary) => {
+        if (!isBinary && String(data).includes("ping")) socket.send(JSON.stringify({ event: "pong" }));
+      });
       return;
     }
+    voices += 1;
     socket.on("message", (data) => {
       const { type, data: part } = JSON.parse(String(data)) as { type: string; data?: { text?: string } };
       if (type === "text") spoken.push(part?.text ?? "");
@@ -28,6 +33,8 @@ export async function startSpeech() {
 
   return {
     spoken,
+    /** How often somebody opened a line to the voice. */
+    voices: () => voices,
     /** The user says this to whoever listens. */
     hear: (text: string) => {
       const events = [{ event: "vad.speech_start" }, { event: "transcript.partial", text }, { event: "vad.speech_end" }, { event: "transcript.final", text }];

@@ -196,6 +196,28 @@ describe("notifications", () => {
     assert.equal((await ask("PATCH", "", { kind: "mail", isOn: false })).status, 400);
   });
 
+  it("says only that there is something, when the user wants it so", TEST, async () => {
+    await add(phone());
+    assert.equal((await ask("GET")).body.hidesWords, false);
+    assert.equal((await ask("PATCH", "", { hidesWords: true })).body.hidesWords, true);
+    await ask("PATCH", "", { kind: "answers", isOn: false });
+    await tell({ title: "Reminder", body: "Take the HIV tablet" });
+    assert.match(sent.at(-1)?.body.toString() ?? "", /"title":"Reminder","body":"Open Dolphin to see it\."/);
+    assert.doesNotMatch(sent.map(({ body }) => body.toString()).join(), /HIV/);
+    await ask("PATCH", "", { hidesWords: false });
+    await tell({ body: "Take the HIV tablet" });
+    assert.match(sent.at(-1)?.body.toString() ?? "", /HIV/);
+  });
+
+  it("keeps the newest open tabs, however many say that they are there", TEST, async () => {
+    const newest = randomUUID();
+    for (let count = 0; count < 25; count += 1) await here(randomUUID(), true);
+    await here(newest, true);
+    const rows = await chat.db.orm.public.Presence.where({ userId }).all();
+    assert.equal(rows.length, 20);
+    assert.ok(rows.some(({ id }) => id === newest));
+  });
+
   it("tells who has put Dolphin away that it replied, without what it said", TEST, async () => {
     await add(phone());
     await here(randomUUID(), false);

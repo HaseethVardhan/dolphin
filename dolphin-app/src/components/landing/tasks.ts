@@ -3,7 +3,7 @@ import type { ToolStep } from '@/lib/chat/types';
 export interface FinishedTask {
   id: string;
   label: string;
-  /** Language shown next to the task label. */
+  /** What it was asked and answered in. */
   language: string;
   question: string;
   /** How long Dolphin took for it. */
@@ -13,92 +13,82 @@ export interface FinishedTask {
 }
 
 /**
- * Curated showcase tasks highlighting cross-app workflows, memory, reminders, and multilingual use
- * across India's most spoken languages mixed with English so every visitor can follow along.
+ * What Dolphin did and wrote when it was given these tasks on 26 December 2026. The replies are only
+ * cut shorter. To change one, run the task again: nothing here is made up.
  */
 export const FINISHED_TASKS: FinishedTask[] = [
   {
-    id: 'insurance',
-    label: 'File a health claim',
-    language: 'Hinglish',
-    question:
-      'Papa ke hospital bills aur insurance policy Drive mein hain. Claim summary Doc banao aur TPA ko email draft kar do.',
-    seconds: 18,
-    steps: [
-      { tool: 'drive_find_file', subject: 'hospital bills insurance' },
-      { tool: 'docs_create_document_markdown', subject: 'Health Claim Summary' },
-      { tool: 'draft_mail', subject: null },
-    ],
-    answer: `Teenon bills check karke **Health Claim Summary** Doc Drive mein bana diya — total **₹48,250** (hospital ₹39,400, pharmacy ₹5,650, diagnostics ₹3,200). Policy ke hisaab se room rent covered hai.
-
-TPA (\`claims@mediassist.in\`) ke liye email draft saved hai, bheja nahi hai:
-
-> Please find attached the reimbursement claim summary and bills for policy **#MA-44821** totalling **₹48,250**. Kindly share the acknowledgement number and confirm if any document is missing.
-
-Ek check: **discharge summary** par hospital stamp missing hai — bhejne se pehle add kar lena.`,
-  },
-  {
-    id: 'invoices',
-    label: 'Chase unpaid invoices',
-    language: 'Bengali + English',
-    question:
-      'Amar last month-er client invoices Gmail e khojo. Jeta unpaid ache, Calendar e follow-up ar reminder set kore dao.',
-    seconds: 14,
-    steps: [
-      { tool: 'search_mail', subject: 'invoice unpaid' },
-      { tool: 'read_mail', subject: null },
-      { tool: 'create_event', subject: 'Follow up: Kaveri Studio invoice' },
-      { tool: 'update_reminder', subject: null },
-    ],
-    answer: `Last month-er 3 te invoice peyechi — 2 to ekhono unpaid:
-
-| Client | Amount | Status |
-|---|---|---|
-| Kaveri Studio | ₹28,000 | 12 days overdue |
-| Northwind Labs | ₹15,500 | 4 days overdue |
-| Brightleaf Co. | ₹22,000 | Paid |
-
-Mon, 10 AM e du-to client-er jonno **Calendar follow-up** ar **reminder** set kore diyechi.`,
-  },
-  {
-    id: 'notice',
-    label: 'Decode a society notice',
-    language: 'Telugu + English',
-    question:
-      'Drive lo unna AGM notice PDF read chesi, important deadlines and penalties Calendar lo add cheyandi.',
-    seconds: 16,
-    steps: [
-      { tool: 'drive_find_file', subject: 'AGM notice' },
-      { tool: 'search_memory', subject: 'flat Block B' },
-      { tool: 'create_event', subject: 'Sinking fund deadline' },
-    ],
-    answer: `6-page notice read chesanu. Mee remembered flat **B-402** kosam important points:
-
-- **10 Jan** — New parking sticker submit cheyali, lekapothe **₹1,000 fine**.
-- **15 Jan** — Sinking fund **₹6,500** pay cheyali (late fee **₹2,500**).
-- **24 Jan** — AGM voting **11:00 AM**, clubhouse.
-
-Moodu dates **Calendar** lo add chesanu. Water meter replacement already Block B lo done — action avasaram ledu.`,
-  },
-  {
-    id: 'weekly',
-    label: 'Write a weekly update',
+    id: 'deposit',
+    label: 'Get a deposit back',
     language: 'English',
     question:
-      'Check merged PRs in my payments-api repo this week and draft a short Friday update email for my co-founder. Skip dependency bumps.',
-    seconds: 15,
+      'My landlord in Pune won’t return my deposit, two months after I moved out. Find out what the rules say and write him a firm but polite message.',
+    seconds: 8,
     steps: [
-      { tool: 'github_get_repository', subject: 'payments-api' },
-      { tool: 'github_list_pull_requests', subject: 'payments-api' },
-      { tool: 'draft_mail', subject: null },
+      { tool: 'searchWeb', subject: 'Pune landlord tenant security deposit return rules…' },
     ],
-    answer: `Checked 6 merged PRs in **payments-api**, skipped 2 dependency bumps, and saved a Gmail draft for Rohan:
+    answer: `The Maharashtra Rent Control Act does **not** set a fixed deadline for returning a deposit. Your agreement usually decides it. Any deduction must be itemised and backed by evidence, and normal wear and tear cannot be deducted. [Advocate in Pune](https://advocateinpune.in/landlord-refusing-to-return-security-deposit-in-pune-legal-remedies-for-tenants)
 
-> **Shipped this week**
-> - **UPI retry fix (#142):** Retries timed-out callbacks automatically, cutting failed checkouts.
-> - **Webhook alerts (#145):** Pings Slack if delivery stays delayed past 2 minutes.
-> - **Refund CSV export (#148):** Finance can pull daily settlements without SQL.
+> It has now been over two months since I returned possession. I request you to either return the full deposit by [date], or provide a written, itemised account of any deductions, along with supporting bills.
 >
-> Next week: Razorpay webhook deduping.`,
+> I value our past relationship and hope we can resolve this promptly.`,
+  },
+  {
+    id: 'jaipur',
+    label: 'Plan a family trip',
+    language: 'Hinglish',
+    question: 'Mummy papa ke liye Jaipur ka 3 din ka plan banao. Woh zyada chal nahi sakte.',
+    seconds: 13,
+    steps: [
+      { tool: 'searchWeb', subject: 'Jaipur tourist places suitable for elderly less walking…' },
+    ],
+    answer: `Mummy papa ke liye low-walking plan:
+
+- **Day 1, Old City.** Subah City Palace, yahan wheelchair aur golf cart milta hai. [City Palace](https://citypalace.org/visit) Phir Jantar Mantar, bilkul bagal mein.
+- **Day 2, Amer Road.** Jal Mahal par flat lakeside walk. Amer Fort tak jeep le lo, steep chadhai bach jaati hai.
+- **Day 3, aakhri din.** Nahargarh Fort car se upar jao, bas view lo.
+
+Har din 12:30 se 3:30 lunch aur rest. Subah thand hoti hai, shawl rakho.`,
+  },
+  {
+    id: 'cooking',
+    label: 'Compare two costs',
+    language: 'English',
+    question:
+      'Induction or gas for a family of four in Pune? Compare the monthly cost in a table and tell me which to pick.',
+    seconds: 19,
+    steps: [
+      { tool: 'searchWeb', subject: 'LPG gas cylinder price Pune December 2026 domestic cooking' },
+      { tool: 'searchWeb', subject: 'induction cooking monthly electricity cost family of four…' },
+    ],
+    answer: `| | LPG gas | Induction |
+|---|---|---|
+| Monthly use | 1 cylinder | ~135 units |
+| Monthly cost | ~₹945 | ~₹1,200 |
+| Upfront | Deposit, if new | ~₹7,000 |
+
+Pick LPG if you want the lower monthly bill. In Pune it is ₹945 a cylinder as of mid-December 2026. [NDTV](https://www.ndtv.com/lpg-price/lpg-price-in-pune-city)
+
+Go induction only if you already have the cookware and value the convenience.`,
+  },
+  {
+    id: 'excel',
+    label: 'Learn a new skill',
+    language: 'English',
+    question:
+      'Find free courses to learn Excel properly and turn them into a two-week plan, 45 minutes a day.',
+    seconds: 16,
+    steps: [
+      { tool: 'searchWeb', subject: 'best free comprehensive Excel courses for beginners to…' },
+      { tool: 'searchWeb', subject: 'Excelversity free Excel course lessons 6 7 8 9 10 11 12' },
+    ],
+    answer: `[Excelversity](https://excelversity.com/excel/) is free, with 26 step-by-step lessons and quizzes.
+
+- **Days 1 to 3.** Data entry, formulas, cell references, functions
+- **Days 4 to 6.** Formatting, sorting and filtering, data validation
+- **Day 7.** Review, and build a simple budget
+- **Days 8 to 10.** Charts, PivotTables, lookups, COUNTIFS
+- **Days 11 to 13.** Dates, dynamic arrays, Power Query
+- **Day 14.** What-if analysis and a final mini-project`,
   },
 ];

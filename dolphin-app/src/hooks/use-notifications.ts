@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
 import type { Access } from '@/lib/notifications/access';
-import { changeKind, type NotificationKind, type NotificationSettings, readSettings } from '@/lib/notifications/api';
+import {
+  changeKind,
+  hideWords,
+  type NotificationKind,
+  type NotificationSettings,
+  readSettings,
+} from '@/lib/notifications/api';
 import { askForAccess, readAccess, register, unregister } from '@/lib/notifications/device';
 import { readPreference, setPreference, usePreference } from '@/lib/preferences';
 
@@ -79,6 +85,18 @@ export async function setKind(userId: string, kind: NotificationKind, isOn: bool
       const kept = state.settings.muted.filter((muted) => muted !== kind);
       set({ settings: { ...state.settings, muted: isOn ? [...kept, kind] : kept } });
     }
+    throw error;
+  }
+}
+
+/** The same for whether they say what they are about. */
+export async function setHidesWords(userId: string, hidesWords: boolean): Promise<void> {
+  const show = (next: boolean) => state.settings && set({ settings: { ...state.settings, hidesWords: next } });
+  show(hidesWords);
+  try {
+    await hideWords(userId, hidesWords);
+  } catch (error) {
+    show(!hidesWords);
     throw error;
   }
 }

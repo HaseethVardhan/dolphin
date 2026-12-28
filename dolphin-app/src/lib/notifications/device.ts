@@ -109,6 +109,8 @@ export async function unregister(_userId?: string): Promise<void> {
   if (!registered) return;
   // First, so that `register` sees it when both go on at the same time.
   await SecureStore.deleteItemAsync(REGISTERED_KEY).catch(console.warn);
+  // Whoever has the phone next should not read them on its lock screen.
+  await clearShown().catch(console.warn);
   await takeBack(registered);
 }
 

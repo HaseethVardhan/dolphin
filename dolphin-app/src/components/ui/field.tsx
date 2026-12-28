@@ -73,7 +73,7 @@ export function Field({
             hitSlop={6}
             onPress={() => setIsRevealed(!isRevealed)}
             className={cn(
-              'absolute right-1.5 top-1.5 size-8 items-center justify-center rounded-md',
+              'touch-area absolute right-1.5 top-1.5 size-8 items-center justify-center rounded-md',
               'active:bg-accent web:hover:bg-accent',
               FOCUS_RING,
               HOVER,

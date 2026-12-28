@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isGoodbye, isHelpdesk, isMoreThanListening, languageOf, languageToSpeak, patienceMs, SentenceReader, toSpeech } from "./spoken.ts";
+import { isGoodbye, isHelpdesk, languageOf, lineFor, SentenceReader, toSpeech } from "./spoken.ts";
 
 /** The sentences of a text that comes in one letter at a time, and how much was there when each was found. */
 function readSlowly(text: string): string[] {
@@ -48,25 +48,9 @@ describe("languageOf", () => {
     assert.equal(languageOf("कल का plan ready है"), "hi-IN");
     assert.equal(languageOf("நாளைக்கு meeting"), "ta-IN");
     assert.equal(languageOf("See you at 5!"), "en-IN");
+    // Hindi, as speech recognition now and then writes it.
+    assert.equal(languageOf("کل مجھے دہلی جانا ہے"), "hi-IN");
   });
-});
-
-describe("languageToSpeak", () => {
-  const cases: [string, string[]][] = [
-    ["English", []],
-    ["English", ["Hey, what's up?"]],
-    ["Hindi", ["Hey, what's up?", "यार, आज बहुत काम था।"]],
-    ["Hindi", ["Kya kar rahe ho bhai tum?"]],
-    ["Hindi", ["यार, आज बहुत काम था।", "Okay."]],
-    ["English", ["यार, आज बहुत काम था।", "So what should I cook tonight?"]],
-    ["English", ["भाई, मुझे English में बात करनी है।", "ठीक है, बताओ।"]],
-    ["Hindi", ["Speak English.", "अब Hindi में बोलो।"]],
-    ["Tamil", ["நாளைக்கு மழை வருமா?"]],
-    ["Marathi", ["मला भूक लागली आहे."]],
-  ];
-  for (const [language, said] of cases) {
-    it(`is ${language} after ${JSON.stringify(said)}`, () => assert.equal(languageToSpeak(said), language));
-  }
 });
 
 describe("isHelpdesk", () => {
@@ -76,12 +60,18 @@ describe("isHelpdesk", () => {
     }
     for (const said of ["What happened next was great.", "You want tea?", "Where'd you land?", "चाय पियोगे?"]) assert.equal(isHelpdesk(said), false, said);
   });
-});
 
-describe("isMoreThanListening", () => {
-  it("tells a sign of listening from something that is meant", () => {
-    for (const said of ["Hmm", "haan haan", "अच्छा, ठीक है।", "Okay.", "", "…"]) assert.equal(isMoreThanListening(said), false, said);
-    for (const said of ["रुको", "haan lekin", "wait", "No.", "ok stop"]) assert.equal(isMoreThanListening(said), true, said);
+  it("lets real questions through, which the user has to answer", () => {
+    for (const said of [
+      "What do you want to tell her?",
+      "What would you like me to write?",
+      "What do you need from the shop?",
+      "What did you like about it?",
+      "What's next on your list is the dentist.",
+      "उसको मदद चाहिए।",
+    ]) {
+      assert.equal(isHelpdesk(said), false, said);
+    }
   });
 });
 
@@ -90,17 +80,29 @@ describe("isGoodbye", () => {
     for (const said of ["Okay bye, talk later!", "अच्छा ठीक है, अब call रखता हूँ, bye.", "चलो, बाय।", "Good night!"]) {
       assert.equal(isGoodbye(said), true, said);
     }
-    for (const said of ["Should I say bye?", "Buy some milk.", "He left without saying goodbye to anyone at the office, and now they are all angry with him."]) {
+    for (const said of [
+      "Should I say bye?",
+      "Buy some milk.",
+      "He left without saying goodbye to anyone at the office, and now they are all angry with him.",
+      "Please take care of the hotel booking.",
+      "Sure, I'll take care of it.",
+      "Tell Rahul good night.",
+      "Okay, I'll write: bye, Priya!",
+      "Write that I'll see you at five.",
+    ]) {
       assert.equal(isGoodbye(said), false, said);
     }
   });
 });
 
-describe("patienceMs", () => {
-  it("waits longer the less finished the words sound", () => {
-    const [question, sentence, open, unfinished] = ["कल चलें?", "I am tired.", "मुझे Pune जाना है", "मुझे जाना है और"].map(patienceMs);
-    assert.ok(question! < sentence! && sentence! < open! && open! < unfinished!);
-    for (const said of ["Book it because...", "I want to go to the", "मुझे Pune में"]) assert.equal(patienceMs(said), unfinished, said);
-    assert.equal(patienceMs("समझाओ, थोड़ा detail में।"), sentence);
+describe("lineFor", () => {
+  it("does not say the same twice in a row, when there is something else", () => {
+    let before = "";
+    for (let time = 0; time < 20; time += 1) {
+      const line = lineFor("almostThere", "en-IN", before);
+      assert.notEqual(line, before);
+      before = line;
+    }
+    assert.equal(lineFor("onIt", "hi-IN", lineFor("onIt", "hi-IN")), lineFor("onIt", "hi-IN"));
   });
 });

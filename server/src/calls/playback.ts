@@ -6,6 +6,7 @@ export class Playback {
   private sentMs = 0;
   private endsAt = 0;
   private heldMs: number | null = null;
+  private missingMs = 0;
 
   add(ms: number, now = Date.now()): void {
     this.sentMs += ms;
@@ -23,12 +24,22 @@ export class Playback {
     this.heldMs = null;
   }
 
+  /** The end of what we sent never got there. */
+  miss(ms: number): void {
+    this.missingMs = Math.min(this.sentMs, ms);
+  }
+
+  lengthMs(): number {
+    return this.sentMs;
+  }
+
   leftMs(now = Date.now()): number {
     return this.heldMs ?? Math.max(0, this.endsAt - now);
   }
 
   /** From 0 to 1, of what was sent. */
   heardShare(now = Date.now()): number {
-    return this.sentMs === 0 ? 0 : 1 - Math.min(1, this.leftMs(now) / this.sentMs);
+    if (this.sentMs === 0) return 0;
+    return 1 - Math.min(1, Math.max(this.leftMs(now), this.missingMs) / this.sentMs);
   }
 }

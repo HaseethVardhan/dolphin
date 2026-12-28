@@ -4,6 +4,10 @@
   "target": "postgres",
   "profileHash": "920532fde7341fbe4f5288c999ab3fa01252b7c83634ff4234ad3e8c751e2cc7",
   "roots": {
+    "account_deletions": {
+      "model": "AccountDeletion",
+      "namespace": "public"
+    },
     "attachments": {
       "model": "Attachment",
       "namespace": "public"
@@ -56,8 +60,16 @@
       "model": "Reminder",
       "namespace": "public"
     },
+    "reported_replies": {
+      "model": "ReportedReply",
+      "namespace": "public"
+    },
     "subtasks": {
       "model": "Subtask",
+      "namespace": "public"
+    },
+    "usage": {
+      "model": "Usage",
       "namespace": "public"
     },
     "user_profiles": {
@@ -266,6 +278,99 @@
           }
         },
         "models": {
+          "AccountDeletion": {
+            "fields": {
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "doneAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "isAccount": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
+              "tries": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "tryAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "userId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "vendorConnectionIds": {
+                "many": {
+                  "elementNullable": false
+                },
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "fields": {
+                "createdAt": {
+                  "column": "created_at"
+                },
+                "doneAt": {
+                  "column": "done_at"
+                },
+                "isAccount": {
+                  "column": "is_account"
+                },
+                "tries": {
+                  "column": "tries"
+                },
+                "tryAt": {
+                  "column": "try_at"
+                },
+                "userId": {
+                  "column": "user_id"
+                },
+                "vendorConnectionIds": {
+                  "column": "vendor_connection_ids"
+                }
+              },
+              "namespaceId": "public",
+              "table": "account_deletions"
+            }
+          },
           "Attachment": {
             "fields": {
               "bytes": {
@@ -350,6 +455,13 @@
                   "plane": "domain"
                 }
               },
+              "scanJob": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "size": {
                 "nullable": false,
                 "type": {
@@ -404,6 +516,9 @@
                 },
                 "place": {
                   "column": "place"
+                },
+                "scanJob": {
+                  "column": "scan_job"
                 },
                 "size": {
                   "column": "size"
@@ -925,6 +1040,16 @@
                   }
                 }
               },
+              "mailTriedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
               "newMailAlerts": {
                 "nullable": false,
                 "type": {
@@ -985,6 +1110,9 @@
                 "mailCheckedAt": {
                   "column": "mail_checked_at"
                 },
+                "mailTriedAt": {
+                  "column": "mail_tried_at"
+                },
                 "newMailAlerts": {
                   "column": "new_mail_alerts"
                 },
@@ -1007,6 +1135,13 @@
           },
           "EpisodeProgress": {
             "fields": {
+              "factsUpTo": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/int8number@1",
+                  "kind": "scalar"
+                }
+              },
               "upTo": {
                 "nullable": false,
                 "type": {
@@ -1035,6 +1170,9 @@
             "relations": {},
             "storage": {
               "fields": {
+                "factsUpTo": {
+                  "column": "facts_up_to"
+                },
                 "upTo": {
                   "column": "up_to"
                 },
@@ -1596,6 +1734,13 @@
                   }
                 }
               },
+              "failures": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
               "kind": {
                 "nullable": false,
                 "type": {
@@ -1607,6 +1752,13 @@
                   "entityName": "ReminderKind",
                   "namespaceId": "public",
                   "plane": "domain"
+                }
+              },
+              "lastReplyId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
                 }
               },
               "lastRunAt": {
@@ -1693,8 +1845,14 @@
                 "dueAt": {
                   "column": "due_at"
                 },
+                "failures": {
+                  "column": "failures"
+                },
                 "kind": {
                   "column": "kind"
+                },
+                "lastReplyId": {
+                  "column": "last_reply_id"
                 },
                 "lastRunAt": {
                   "column": "last_run_at"
@@ -1723,6 +1881,60 @@
               },
               "namespaceId": "public",
               "table": "reminders"
+            }
+          },
+          "ReportedReply": {
+            "fields": {
+              "createdAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "reason": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "replyId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "userId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "fields": {
+                "createdAt": {
+                  "column": "created_at"
+                },
+                "reason": {
+                  "column": "reason"
+                },
+                "replyId": {
+                  "column": "reply_id"
+                },
+                "userId": {
+                  "column": "user_id"
+                }
+              },
+              "namespaceId": "public",
+              "table": "reported_replies"
             }
           },
           "Subtask": {
@@ -1937,8 +2149,92 @@
               "table": "subtasks"
             }
           },
+          "Usage": {
+            "fields": {
+              "day": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/date-string@1",
+                  "kind": "scalar"
+                }
+              },
+              "kind": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "updatedAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "used": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int8number@1",
+                  "kind": "scalar"
+                }
+              },
+              "userId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "fields": {
+                "day": {
+                  "column": "day"
+                },
+                "kind": {
+                  "column": "kind"
+                },
+                "updatedAt": {
+                  "column": "updated_at"
+                },
+                "used": {
+                  "column": "used"
+                },
+                "userId": {
+                  "column": "user_id"
+                }
+              },
+              "namespaceId": "public",
+              "table": "usage"
+            }
+          },
           "UserProfile": {
             "fields": {
+              "agreedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "blockedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
               "createdAt": {
                 "nullable": false,
                 "type": {
@@ -1953,6 +2249,13 @@
                 "nullable": true,
                 "type": {
                   "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "hidesWords": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
                   "kind": "scalar"
                 }
               },
@@ -1994,11 +2297,20 @@
             "relations": {},
             "storage": {
               "fields": {
+                "agreedAt": {
+                  "column": "agreed_at"
+                },
+                "blockedAt": {
+                  "column": "blocked_at"
+                },
                 "createdAt": {
                   "column": "created_at"
                 },
                 "email": {
                   "column": "email"
+                },
+                "hidesWords": {
+                  "column": "hides_words"
                 },
                 "id": {
                   "column": "id"
@@ -2025,7 +2337,191 @@
     "namespaces": {
       "public": {
         "entries": {
+          "rls": {
+            "account_deletions": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "account_deletions"
+            },
+            "attachments": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "attachments"
+            },
+            "audit_log": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "audit_log"
+            },
+            "chat_messages": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "chat_messages"
+            },
+            "chat_summaries": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "chat_summaries"
+            },
+            "connection_attempts": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "connection_attempts"
+            },
+            "connections": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "connections"
+            },
+            "episode_progress": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "episode_progress"
+            },
+            "forgotten_memories": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "forgotten_memories"
+            },
+            "jobs": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "jobs"
+            },
+            "memories": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "memories"
+            },
+            "presence": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "presence"
+            },
+            "push_tokens": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "push_tokens"
+            },
+            "reminders": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "reminders"
+            },
+            "reported_replies": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "reported_replies"
+            },
+            "subtasks": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "subtasks"
+            },
+            "usage": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "usage"
+            },
+            "user_profiles": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "user_profiles"
+            }
+          },
           "table": {
+            "account_deletions": {
+              "checks": [
+                {
+                  "expression": "array_position(\"vendor_connection_ids\", NULL) IS NULL",
+                  "name": "account_deletions_vendor_connection_ids_elem_not_null_454a94bc",
+                  "prefix": "account_deletions_vendor_connection_ids_elem_not_null"
+                }
+              ],
+              "columns": {
+                "created_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "done_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "is_account": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "nullable": false
+                },
+                "tries": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "default": {
+                    "kind": "literal",
+                    "value": 0
+                  },
+                  "nullable": false
+                },
+                "try_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "user_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "vendor_connection_ids": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "default": {
+                    "kind": "literal",
+                    "value": []
+                  },
+                  "many": {
+                    "elementNullable": false
+                  },
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [
+                {
+                  "columns": [
+                    "try_at"
+                  ],
+                  "name": "account_deletions_open_6e2217fc",
+                  "prefix": "account_deletions_open",
+                  "unique": false,
+                  "where": "(done_at IS NULL)"
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "user_id"
+                ]
+              },
+              "uniques": []
+            },
             "attachments": {
               "checks": [
                 {
@@ -2104,6 +2600,11 @@
                     "namespaceId": "public",
                     "plane": "storage"
                   }
+                },
+                "scan_job": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
                 },
                 "size": {
                   "codecId": "pg/int4@1",
@@ -2413,6 +2914,15 @@
                 },
                 {
                   "columns": [
+                    "created_at"
+                  ],
+                  "name": "chat_messages_replaced_8fcbb784",
+                  "prefix": "chat_messages_replaced",
+                  "unique": false,
+                  "where": "(status = 'replaced')"
+                },
+                {
+                  "columns": [
                     "user_id",
                     {
                       "direction": "desc",
@@ -2605,6 +3115,14 @@
                     "precision": 3
                   }
                 },
+                "mail_tried_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
                 "new_mail_alerts": {
                   "codecId": "pg/bool@1",
                   "dataType": "pg/bool",
@@ -2665,6 +3183,11 @@
             },
             "episode_progress": {
               "columns": {
+                "facts_up_to": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
+                  "nullable": true
+                },
                 "up_to": {
                   "codecId": "pg/int8number@1",
                   "dataType": "pg/int8",
@@ -3215,6 +3738,15 @@
                     "precision": 3
                   }
                 },
+                "failures": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "default": {
+                    "kind": "literal",
+                    "value": 0
+                  },
+                  "nullable": false
+                },
                 "kind": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -3225,6 +3757,11 @@
                     "namespaceId": "public",
                     "plane": "storage"
                   }
+                },
+                "last_reply_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
                 },
                 "last_run_at": {
                   "codecId": "pg/timestamptz-date@1",
@@ -3317,6 +3854,55 @@
               "primaryKey": {
                 "columns": [
                   "memory_id"
+                ]
+              },
+              "uniques": []
+            },
+            "reported_replies": {
+              "columns": {
+                "created_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "reason": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "reply_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "user_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [
+                {
+                  "columns": [
+                    "user_id",
+                    "created_at"
+                  ],
+                  "name": "reported_replies_user_id_created_at_idx_b562028f",
+                  "prefix": "reported_replies_user_id_created_at_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "reply_id"
                 ]
               },
               "uniques": []
@@ -3516,6 +4102,56 @@
               },
               "uniques": []
             },
+            "usage": {
+              "columns": {
+                "day": {
+                  "codecId": "pg/date-string@1",
+                  "dataType": "pg/date",
+                  "nullable": false
+                },
+                "kind": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "updated_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "default": {
+                    "expression": "now()",
+                    "kind": "function"
+                  },
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "used": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
+                  "default": {
+                    "kind": "literal",
+                    "value": "0"
+                  },
+                  "nullable": false
+                },
+                "user_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [],
+              "primaryKey": {
+                "columns": [
+                  "user_id",
+                  "day",
+                  "kind"
+                ]
+              },
+              "uniques": []
+            },
             "user_profiles": {
               "checks": [
                 {
@@ -3525,6 +4161,22 @@
                 }
               ],
               "columns": {
+                "agreed_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "blocked_at": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
                 "created_at": {
                   "codecId": "pg/timestamptz-date@1",
                   "dataType": "pg/timestamptz",
@@ -3541,6 +4193,15 @@
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
                   "nullable": true
+                },
+                "hides_words": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
+                  "nullable": false
                 },
                 "id": {
                   "codecId": "pg/uuid@1",
@@ -3684,7 +4345,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "6b18e833ee7ca52aa052656d59bdf2f1297387ff6e3920482aa70e05e5d3d2e3"
+    "storageHash": "669e9dcf31a3ef5906338b6dfcbcbafde0fb896d94896476e377834bdae6ca98"
   },
   "execution": {
     "executionHash": "20630adf19aa5cc9dbb67ec2bd522adbade9cfe86faccfba92c5319302caab0b",

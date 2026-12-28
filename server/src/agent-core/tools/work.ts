@@ -2,7 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 
 import { shorten } from "../runtime/messages.ts";
-import { withoutUnknownLinks } from "./read-web-pages.ts";
+import { toBrief } from "./known-addresses.ts";
 
 /** Each part keeps a model busy, and the provider limits how much we may ask of it. */
 const MOST_PARTS = 4;
@@ -69,11 +69,12 @@ export const startWork = tool({
   }),
   contextSchema: workDeskSchema,
   execute: async ({ jobs }, { context: desk, messages }) => {
+    // An address in a brief counts as given by the user, so the model must not make one up.
+    const checked = toBrief(messages);
     await desk.start(
       jobs.map(({ title, parts }) => ({
-        title: shorten(title, LONGEST_TITLE),
-        // An address in a brief counts as given by the user, so the model must not make one up.
-        parts: parts.map(({ title, brief }) => ({ title, brief: withoutUnknownLinks(brief, messages) })),
+        title: shorten(checked(title), LONGEST_TITLE),
+        parts: parts.map(({ title, brief }) => ({ title: checked(title), brief: checked(brief) })),
       })),
     );
     return { status: "started" };

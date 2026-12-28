@@ -1,6 +1,9 @@
 import type { JobRow, SubtaskRow } from "./job.store.ts";
 
-/** What is under way, for the model. */
+/**
+ * What is under way, for the model. It says when something began and not how long ago: this stands before the chat, and
+ * each time it changes, the provider has to read the whole chat anew.
+ */
 export function describeWork(
   jobs: Pick<JobRow, "id" | "title" | "status" | "createdAt">[],
   subtasks: Pick<SubtaskRow, "jobId" | "kind" | "title" | "status">[],
@@ -12,13 +15,16 @@ export function describeWork(
     if (status === "ready" || parts.some(({ kind }) => kind === "answer")) {
       return `${name} is almost done, and its result comes right after this reply. Do not give it now.`;
     }
-    const minutes = Math.round((Date.now() - createdAt.getTime()) / 60_000);
     const titlesOf = (isDone: boolean) =>
       parts
         .filter((part) => (part.status !== "working") === isDone)
         .map((part) => part.title)
         .join(", ");
-    return `${name}, started ${minutes < 1 ? "just now" : `${minutes} min ago`}. Done: ${titlesOf(true) || "nothing yet"}. Still on: ${titlesOf(false)}.`;
+    return `${name}, started at ${timeOf(createdAt)} in India. Done: ${titlesOf(true) || "nothing yet"}. Still on: ${titlesOf(false)}.`;
   });
   return `Under way right now: ${lines.join(" ")}`;
+}
+
+function timeOf(date: Date): string {
+  return date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
 }

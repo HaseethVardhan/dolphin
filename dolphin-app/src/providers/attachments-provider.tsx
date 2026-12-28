@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 
-import { type AttachmentApi, createAttachmentApi } from '@/lib/attachments/api';
+import { type AttachmentApi, createAttachmentApi, isGone } from '@/lib/attachments/api';
 import { AttachmentDraft, type DraftState } from '@/lib/attachments/draft';
 import { pickedBefore } from '@/lib/attachments/pick';
 import { type PictureSource, Pictures } from '@/lib/attachments/pictures';
@@ -15,6 +15,7 @@ import { forgetUri, prepareFile } from '@/lib/attachments/prepare';
 import { createUuid } from '@/lib/uuid';
 
 interface Attachments {
+  api: AttachmentApi;
   draft: AttachmentDraft;
   pictures: Pictures;
 }
@@ -29,9 +30,10 @@ function create(api: AttachmentApi, userId: string): Attachments {
     upload: api.upload,
     remove: api.remove,
     keep: pictures.keep,
+    known: (id) => pictures.known(id)?.uri ?? null,
     forget: forgetUri,
   });
-  return { draft, pictures };
+  return { api, draft, pictures };
 }
 
 /** Holds the files that wait in the message box, so that they can be dropped on every screen. */
@@ -61,25 +63,27 @@ export function useDraftState(): DraftState {
 }
 
 interface Picture {
-  /** Where it can be shown from. Undefined while it loads, and null when it could not be had. */
-  source: PictureSource | null | undefined;
+  /** Where it can be shown from. Undefined while it loads, null when it could not be had, and `gone` once it is deleted. */
+  source: PictureSource | 'gone' | null | undefined;
   fail: () => void;
   retry: () => void;
 }
 
 export function usePicture(id: string): Picture {
-  const { pictures } = useAttachments();
-  const [source, setSource] = useState<PictureSource | null | undefined>(() => pictures.known(id));
+  const { api, pictures } = useAttachments();
+  const [source, setSource] = useState<Picture['source']>(() => pictures.known(id));
   const [tries, setTries] = useState(1);
 
+  useEffect(() => pictures.show(id), [id, pictures]);
+
   useEffect(() => {
-    let isGone = false;
-    const show = (next: PictureSource | null) => {
-      if (!isGone) setSource(next);
+    let isOver = false;
+    const show = (next: Picture['source']) => {
+      if (!isOver) setSource(next);
     };
-    pictures.load(id).then(show, () => show(null));
+    pictures.load(id).then(show, (error) => show(isGone(error) ? 'gone' : null));
     return () => {
-      isGone = true;
+      isOver = true;
     };
   }, [id, pictures, tries]);
 
@@ -88,6 +92,10 @@ export function usePicture(id: string): Picture {
     fail: () => {
       pictures.drop(id);
       setSource(null);
+      // A phone loads it by itself, and does not say what went wrong.
+      void api.isThere(id).then((isThere) => {
+        if (!isThere) setSource('gone');
+      });
     },
     retry: () => {
       setSource(undefined);

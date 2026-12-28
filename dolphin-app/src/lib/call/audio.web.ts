@@ -3,49 +3,29 @@ import {
   type AudioHandlers,
   type CallAudio,
   loudness,
-  MIC_CHUNK,
-  MIC_RATE,
   toFloats,
   VOICE_RATE,
 } from '@/lib/call/audio-types';
+import { watchForSound } from '@/lib/call/deaf';
+import { hearsItself } from '@/lib/call/echo';
+import { type Heard, MICROPHONE } from '@/lib/call/microphone';
 
 const FADE_S = 0.05;
 /** Sound comes in pieces, and the first may be alone for a moment. */
 const HEAD_START_S = 0.06;
-
-/** Runs beside the page, so that a busy page never loses a word. It brings any rate down to ours. */
-const MICROPHONE = `
-registerProcessor('microphone', class extends AudioWorkletProcessor {
-  constructor() {
-    super();
-    this.step = sampleRate / ${MIC_RATE};
-    this.chunk = new Int16Array(${MIC_CHUNK});
-    this.length = this.place = this.sum = this.count = 0;
-  }
-  process([[samples]]) {
-    if (!samples) return true;
-    for (const sample of samples) {
-      this.sum += sample;
-      this.count += 1;
-      this.place += 1;
-      if (this.place < this.step) continue;
-      this.place -= this.step;
-      this.chunk[this.length++] = Math.max(-1, Math.min(1, this.sum / this.count)) * 32767;
-      this.sum = this.count = 0;
-      if (this.length === this.chunk.length) {
-        this.port.postMessage(this.chunk.buffer, [this.chunk.buffer]);
-        this.chunk = new Int16Array(${MIC_CHUNK});
-        this.length = 0;
-      }
-    }
-    return true;
-  }
-});`;
+/** How long Dolphin's voice is still in the room after its last sound. */
+const ECHO_S = 0.3;
+/** A microphone that ends sooner than this ends again at once. */
+const SHORTEST_MS = 2_000;
+/** With people and a television nearby, Dolphin hears better with the noise suppression of the browser. */
+const WISHES = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+/** Browsers inside other apps, which do not let a page listen. */
+const IN_ANOTHER_APP = /Instagram|FBAN|FBAV|FB_IAB/;
 
 /** Call it right after a tap: browsers let a page make sound only then. */
-export async function openCallAudio({ onSound, onTaken }: AudioHandlers): Promise<CallAudio> {
+export async function openCallAudio({ onSound, onTaken, onDeaf }: AudioHandlers): Promise<CallAudio> {
   if (!navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === 'undefined') {
-    throw new AudioError('missing');
+    throw new AudioError('unsupported');
   }
   // Safari on an iPhone otherwise plays Dolphin through the small speaker at the ear.
   const { audioSession } = navigator as { audioSession?: { type: string } };
@@ -53,54 +33,92 @@ export async function openCallAudio({ onSound, onTaken }: AudioHandlers): Promis
   // Two, because Dolphin's voice can be stopped for a moment while the microphone goes on.
   const voice = new AudioContext({ latencyHint: 'interactive' });
   const ears = new AudioContext({ latencyHint: 'interactive' });
-  void voice.resume();
-  void ears.resume();
   const userMeter = ears.createAnalyser();
-
+  let watch: ReturnType<typeof watchForSound> | null = null;
   let stream: MediaStream | null = null;
+  let source: MediaStreamAudioSourceNode | null = null;
+  let microphone: AudioWorkletNode | null = null;
+  let takesTurns = false;
   let isClosed = false;
   let isHeld = false;
+  let endsAt = 0;
+  /** The same with the chimes. */
+  let soundsUntil = 0;
+
+  // While a phone call goes on, the browser says no.
+  const wake = (context: AudioContext) => void context.resume().catch(() => {});
+  /** A phone stops the sound of a page that was away, and of every page while the phone rings. */
+  const wakeUp = () => {
+    if (isClosed || document.visibilityState !== 'visible') return;
+    wake(ears);
+    if (!isHeld) wake(voice);
+  };
+  const letGo = () => {
+    source?.disconnect();
+    for (const track of stream?.getTracks() ?? []) track.stop();
+    stream = source = null;
+  };
   const close = () => {
     if (isClosed) return;
     isClosed = true;
+    watch?.stop();
     document.removeEventListener('visibilitychange', wakeUp);
-    for (const track of stream?.getTracks() ?? []) track.stop();
+    letGo();
     void voice.close();
     void ears.close();
     if (audioSession) audioSession.type = 'auto';
   };
-  /** A phone stops the sound of a page that was away. */
-  const wakeUp = () => {
-    if (document.visibilityState !== 'visible') return;
-    void ears.resume();
-    if (!isHeld) void voice.resume();
-  };
 
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+  const open = async () => {
+    letGo();
+    const opened = await navigator.mediaDevices.getUserMedia({ audio: WISHES });
+    stream = opened;
+    if (isClosed) letGo();
+  };
+  const connect = () => {
+    if (!stream || !microphone) return;
+    const opened = stream;
+    const openedAt = Date.now();
+    const [track] = opened.getAudioTracks();
+    track.addEventListener('ended', () => {
+      if (isClosed || stream !== opened) return;
+      // A headset was unplugged, and most devices have another microphone.
+      if (Date.now() - openedAt < SHORTEST_MS) onTaken();
+      else listen().catch(onTaken);
     });
-    const script = URL.createObjectURL(new Blob([MICROPHONE], { type: 'text/javascript' }));
-    await ears.audioWorklet.addModule(script).finally(() => URL.revokeObjectURL(script));
-    const microphone = new AudioWorkletNode(ears, 'microphone', { numberOfOutputs: 0 });
-    microphone.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => onSound(data);
-    const source = ears.createMediaStreamSource(stream);
+    takesTurns = hearsItself(track, navigator.userAgent);
+    source = ears.createMediaStreamSource(opened);
     source.connect(microphone);
     source.connect(userMeter);
-    stream.getAudioTracks()[0].addEventListener('ended', () => !isClosed && onTaken());
+    // Not before: the user may take a while to allow it.
+    watch ??= watchForSound(onDeaf);
+    wakeUp();
+  };
+  const listen = () => open().then(connect);
+
+  try {
+    wakeUp();
+    await open();
+    const script = URL.createObjectURL(new Blob([MICROPHONE], { type: 'text/javascript' }));
+    await ears.audioWorklet.addModule(script).finally(() => URL.revokeObjectURL(script));
+    microphone = new AudioWorkletNode(ears, 'microphone', { numberOfOutputs: 0 });
+    microphone.port.onmessage = ({ data: { sound, isSilent } }: MessageEvent<Heard>) => {
+      watch?.hear(isSilent);
+      if (takesTurns && !isHeld && voice.currentTime < soundsUntil + ECHO_S) return;
+      onSound(sound);
+    };
+    connect();
     document.addEventListener('visibilitychange', wakeUp);
+    for (const context of [ears, voice]) context.addEventListener('statechange', wakeUp);
   } catch (error) {
     close();
-    const { name } = error as DOMException;
-    if (name === 'NotAllowedError' || name === 'SecurityError') throw new AudioError('blocked', error);
-    throw new AudioError(name === 'NotFoundError' ? 'missing' : 'failed', error);
+    throw problemWith(error);
   }
 
   const volume = voice.createGain();
   const dolphinMeter = voice.createAnalyser();
   volume.connect(dolphinMeter).connect(voice.destination);
   let playing: AudioBufferSourceNode[] = [];
-  let endsAt = 0;
   const wave = new Float32Array(1_024);
   userMeter.fftSize = dolphinMeter.fftSize = wave.length;
   const levelOf = (meter: AnalyserNode) => {
@@ -113,26 +131,52 @@ export async function openCallAudio({ onSound, onTaken }: AudioHandlers): Promis
   };
   const goOn = () => {
     isHeld = false;
-    void voice.resume();
+    wake(voice);
     setVolume(1);
+  };
+  const bring = (sound: ArrayBuffer, to: AudioNode) => {
+    const samples = toFloats(sound);
+    if (samples.length === 0 || isClosed) return null;
+    const buffer = voice.createBuffer(1, samples.length, VOICE_RATE);
+    buffer.copyToChannel(samples, 0);
+    const node = voice.createBufferSource();
+    node.buffer = buffer;
+    node.connect(to);
+    return { node, duration: buffer.duration };
   };
 
   return {
+    get takesTurns() {
+      return takesTurns;
+    },
+    get settings() {
+      const given = stream?.getAudioTracks()[0]?.getSettings();
+      return {
+        device: 'web',
+        rate: ears.sampleRate,
+        cancelsEcho: given?.echoCancellation === undefined ? null : given.echoCancellation !== false,
+        suppressesNoise: given?.noiseSuppression ?? null,
+        controlsGain: given?.autoGainControl ?? null,
+      };
+    },
     play: (sound) => {
-      const samples = toFloats(sound);
-      if (samples.length === 0 || isClosed) return;
-      const buffer = voice.createBuffer(1, samples.length, VOICE_RATE);
-      buffer.copyToChannel(samples, 0);
-      const node = voice.createBufferSource();
-      node.buffer = buffer;
-      node.connect(volume);
+      const piece = bring(sound, volume);
+      if (!piece) return;
+      const { node, duration } = piece;
       const startsAt = Math.max(endsAt, voice.currentTime + HEAD_START_S);
-      endsAt = startsAt + buffer.duration;
+      endsAt = startsAt + duration;
+      soundsUntil = Math.max(soundsUntil, endsAt);
       node.start(startsAt);
       playing.push(node);
       node.onended = () => {
         playing = playing.filter((other) => other !== node);
       };
+    },
+    chime: (sound) => {
+      const piece = bring(sound, voice.destination);
+      if (!piece) return;
+      piece.node.start();
+      soundsUntil = Math.max(soundsUntil, voice.currentTime + piece.duration);
     },
     hold: () => {
       isHeld = true;
@@ -146,10 +190,24 @@ export async function openCallAudio({ onSound, onTaken }: AudioHandlers): Promis
     drop: () => {
       for (const node of playing) node.stop();
       playing = [];
-      endsAt = 0;
+      endsAt = soundsUntil = 0;
       goOn();
     },
     levels: () => ({ user: levelOf(userMeter), dolphin: isHeld ? 0 : levelOf(dolphinMeter) }),
+    listenAgain: async () => {
+      wakeUp();
+      await listen().catch((error: unknown) => {
+        throw problemWith(error);
+      });
+    },
     close,
   };
+}
+
+function problemWith(error: unknown): AudioError {
+  const { name } = error as DOMException;
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return new AudioError(IN_ANOTHER_APP.test(navigator.userAgent) ? 'unsupported' : 'refused', error);
+  }
+  return new AudioError(name === 'NotFoundError' ? 'missing' : 'failed', error);
 }

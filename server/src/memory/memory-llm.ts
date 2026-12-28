@@ -4,6 +4,16 @@ import { z } from "zod";
 
 import { takeTurn } from "../agent-core/providers/pace.ts";
 
+interface Options {
+  /** Whom it is for, so that one user with much to do does not hold up the others. */
+  userId: string;
+  temperature?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  /** Somebody waits for it, so it does not stand back behind the replies. */
+  isAwaited?: boolean;
+}
+
 function createBackgroundModel() {
   const baseURL = (process.env.LLM_BASE_URL || "").trim();
   const apiKey = (process.env.LLM_API_KEY || "").trim();
@@ -43,44 +53,23 @@ export async function runBackgroundJson<T>(
   system: string,
   prompt: string,
   schema: z.ZodType<T>,
-  options: { temperature?: number; timeoutMs?: number; signal?: AbortSignal } = {},
+  options: Options,
 ): Promise<T> {
-  const model = createBackgroundModel();
-  const { signal = new AbortController().signal } = options;
-  // Replies go first when the model is busy.
-  await takeTurn(true, signal);
-  const abortSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs ?? 60_000)]);
-  const result = await generateText({
-    model,
-    system,
-    prompt,
-    temperature: options.temperature ?? 0.2,
-    abortSignal,
-    maxRetries: 1,
-  });
-  return schema.parse(JSON.parse(extractJsonBlock(result.text)));
+  return schema.parse(JSON.parse(extractJsonBlock(await runBackgroundText(system, prompt, { temperature: 0.2, ...options }))));
 }
 
 /** Calls Sarvam 105B with reasoning OFF and returns plain text (e.g. for scheduled summaries). */
 export async function runBackgroundText(
   system: string,
   prompt: string,
-  options: { temperature?: number; timeoutMs?: number; signal?: AbortSignal } = {},
+  { userId, temperature = 0.4, timeoutMs = 60_000, signal = new AbortController().signal, isAwaited = false }: Options,
 ): Promise<string> {
   const model = createBackgroundModel();
-  const { signal = new AbortController().signal } = options;
   // Replies go first when the model is busy.
-  await takeTurn(true, signal);
-  const abortSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs ?? 60_000)]);
-  const result = await generateText({
-    model,
-    system,
-    prompt,
-    temperature: options.temperature ?? 0.4,
-    abortSignal,
-    maxRetries: 1,
-  });
-  return result.text.trim();
+  await takeTurn({ priority: isAwaited ? "reply" : "background", userId }, signal);
+  const abortSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+  const { text } = await generateText({ model, system, prompt, temperature, abortSignal, maxRetries: 1 });
+  return text.trim();
 }
 
 function extractJsonBlock(text: string): string {

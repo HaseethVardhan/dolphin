@@ -6,16 +6,6 @@ import { linkedinAccessSchema } from "./linkedin-access.ts";
 
 const LONGEST_SUBJECT = 60;
 
-const fileUploadable = z.object({
-  name: z.string().trim().min(1).describe("Filename used when uploading (e.g. `photo.jpg`, `deck.pdf`)."),
-  s3key: z
-    .string()
-    .trim()
-    .min(1)
-    .describe("S3/R2 key returned from a prior download/upload step, or a base64 `data:` URL when supported."),
-  mimetype: z.string().trim().min(1).describe("MIME type of the file (e.g. `image/jpeg`, `video/mp4`, `application/pdf`)."),
-});
-
 const httpUrl = z
   .url({ protocol: /^https?$/ })
   .refine((value) => /^https?:\/\//i.test(value), "Must be an HTTP or HTTPS URL.");
@@ -27,6 +17,8 @@ const authorUrn = z
   .describe(
     "Author URN: `urn:li:person:<id>` (from `linkedin_get_my_info`) or `urn:li:organization:<id>` (from `linkedin_get_company_info`).",
   );
+
+const visibility = z.enum(["PUBLIC", "CONNECTIONS", "LOGGED_IN"]);
 
 function clean(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -57,9 +49,8 @@ export function linkedinSubjectOf(...keys: string[]) {
   };
 }
 
-export function linkedinFileNameOf(input: Record<string, unknown>): string | null {
-  const file = input.file as Record<string, unknown> | undefined;
-  return clean(file?.name) ?? clean(input.video_url) ?? clean(input.document_url);
+export function linkedinVideoOf(input: Record<string, unknown>): string | null {
+  return clean(input.video_url);
 }
 
 const whoAmI = tool({
@@ -101,85 +92,12 @@ const getCompanyInfo = tool({
 
 const createPost = tool({
   description:
-    "Publish a text-based LinkedIn post (optionally with up to 20 uploaded images, a reshare parent, group container, or CTA) as the authenticated member or a managed organization. Call `linkedin_get_my_info` (or `linkedin_get_company_info`) first if you do not already know the author URN.",
+    "Publish a LinkedIn post with text, or reshare another post with your words above it, as the user or a page that they manage. It cannot have pictures or files. Call `linkedin_get_my_info` (or `linkedin_get_company_info`) first if you do not already know the author URN.",
   inputSchema: z.object({
     author: authorUrn,
-    commentary: z.string().min(1).max(3000).describe("Main post text (supports plain text and @-mentions)."),
-    images: z.array(fileUploadable).max(20).optional(),
-    container: z
-      .string()
-      .trim()
-      .regex(/^urn:li:[a-zA-Z]+:[A-Za-z0-9_-]+$/)
-      .optional()
-      .describe("Optional container entity URN, e.g. `urn:li:group:123456`."),
-    visibility: z.enum(["PUBLIC", "CONNECTIONS", "LOGGED_IN", "CONTAINER"]).optional(),
-    distribution: z
-      .object({
-        feedDistribution: z.enum(["MAIN_FEED", "NONE"]).optional(),
-        thirdPartyDistributionChannels: z.array(z.string()).optional(),
-        targetEntities: z
-          .array(
-            z.object({
-              degrees: z.array(z.string()).optional(),
-              locations: z.array(z.string()).optional(),
-              industries: z.array(z.string()).optional(),
-              seniorities: z.array(z.string()).optional(),
-              geoLocations: z.array(z.string()).optional(),
-              jobFunctions: z.array(z.string()).optional(),
-              fieldsOfStudy: z.array(z.string()).optional(),
-              organizations: z.array(z.string()).optional(),
-              interfaceLocales: z
-                .array(
-                  z.object({
-                    country: z.string().length(2),
-                    language: z.string().length(2),
-                  }),
-                )
-                .optional(),
-              staffCountRanges: z
-                .array(
-                  z.enum([
-                    "SIZE_1",
-                    "SIZE_2_TO_10",
-                    "SIZE_11_TO_50",
-                    "SIZE_51_TO_200",
-                    "SIZE_201_TO_500",
-                    "SIZE_501_TO_1000",
-                    "SIZE_1001_TO_5000",
-                    "SIZE_5001_TO_10000",
-                    "SIZE_10001_OR_MORE",
-                  ]),
-                )
-                .optional(),
-            }),
-          )
-          .optional(),
-      })
-      .optional(),
-    lifecycleState: z
-      .enum(["PUBLISHED", "DRAFT", "PUBLISH_REQUESTED"])
-      .optional()
-      .describe("Defaults to `PUBLISHED`."),
-    reshareContext: z.object({ parent: z.string().trim().min(1) }).optional(),
-    contentLandingPage: z.string().max(8192).optional(),
-    contentCallToActionLabel: z
-      .enum([
-        "APPLY",
-        "DOWNLOAD",
-        "VIEW_QUOTE",
-        "LEARN_MORE",
-        "SIGN_UP",
-        "SUBSCRIBE",
-        "REGISTER",
-        "JOIN",
-        "ATTEND",
-        "REQUEST_DEMO",
-        "SEE_MORE",
-        "BUY_NOW",
-        "SHOP_NOW",
-      ])
-      .optional(),
-    isReshareDisabledByAuthor: z.boolean().optional(),
+    commentary: z.string().min(1).max(3000).describe("The text of the post."),
+    visibility: visibility.optional().describe("Who can see it. PUBLIC when you leave it out."),
+    reshareContext: z.object({ parent: z.string().trim().min(1).describe("URN of the post.") }).optional().describe("Only to reshare a post."),
   }),
   contextSchema: linkedinAccessSchema,
   execute: (input, { context }) => context.createPost(input),
@@ -191,12 +109,11 @@ const createArticleShare = tool({
   inputSchema: z.object({
     author: authorUrn,
     visibility: z.object({
-      "com.linkedin.ugc.MemberNetworkVisibility": z.enum(["PUBLIC", "CONNECTIONS", "LOGGED_IN"]),
+      "com.linkedin.ugc.MemberNetworkVisibility": visibility,
     }),
-    lifecycleState: z.enum(["PUBLISHED", "DRAFT"]).optional(),
     specificContent: z.object({
       "com.linkedin.ugc.ShareContent": z.object({
-        shareCommentary: z.object({ text: z.string() }).catchall(z.string()),
+        shareCommentary: z.object({ text: z.string() }),
         shareMediaCategory: z.enum(["ARTICLE", "NONE"]),
         media: z
           .array(
@@ -227,43 +144,20 @@ const createVideoPost = tool({
       .describe("URN of the uploaded video returned by `linkedin_upload_video`."),
     commentary: z.string().min(1).max(3000).describe("Post text accompanying the video."),
     title: z.string().max(400).optional(),
-    visibility: z.enum(["PUBLIC", "CONNECTIONS", "LOGGED_IN"]).optional(),
+    visibility: visibility.optional(),
   }),
   contextSchema: linkedinAccessSchema,
   execute: (input, { context }) => context.createVideoPost(input),
 });
 
-const uploadImage = tool({
-  description:
-    "Upload a JPG, JPEG, PNG, or GIF image owned by the authenticated LinkedIn member (without creating a post). Returns the image URN for later use.",
-  inputSchema: z.object({ file: fileUploadable }),
-  contextSchema: linkedinAccessSchema,
-  execute: (input, { context }) => context.uploadImage(input),
-});
-
 const uploadVideo = tool({
   description:
-    "Upload an MP4 video for a native LinkedIn post and wait until it is ready. Provide either `file` or `video_url`, but not both.",
+    "Upload an MP4 video from a public web address to LinkedIn and wait until it is ready. The user approves the address first. Gives the video URN for `linkedin_create_video_post`.",
   inputSchema: z.object({
-    file: fileUploadable.optional(),
-    video_url: httpUrl.max(2083).optional().describe("Public HTTP or HTTPS URL of an MP4 video."),
+    video_url: httpUrl.max(2083).describe("Public HTTP or HTTPS address of an MP4 video."),
   }),
   contextSchema: linkedinAccessSchema,
   execute: (input, { context }) => context.uploadVideo(input),
-});
-
-const uploadDocument = tool({
-  description:
-    "Upload a PDF, DOC, DOCX, PPT, or PPTX document owned by the authenticated LinkedIn member and wait until it is available. Provide either `file` or `document_url`, but not both.",
-  inputSchema: z.object({
-    file: fileUploadable.optional(),
-    document_url: httpUrl
-      .max(2083)
-      .optional()
-      .describe("Public HTTP or HTTPS URL of a PDF, DOC, DOCX, PPT, or PPTX document."),
-  }),
-  contextSchema: linkedinAccessSchema,
-  execute: (input, { context }) => context.uploadDocument(input),
 });
 
 const createComment = tool({
@@ -283,17 +177,7 @@ const createComment = tool({
       .describe("Root `urn:li:share:<id>` or `urn:li:ugcPost:<id>` containing the comment."),
     message: z.object({
       text: z.string().min(1).max(1250),
-      attributes: z
-        .array(
-          z.object({
-            start: z.number().int().min(0),
-            length: z.number().int().min(1),
-            value: z.record(z.string(), z.string()),
-          }),
-        )
-        .optional(),
     }),
-    content: z.array(z.object({ urn: z.string().trim().min(1) })).optional(),
     parent_comment: z.string().trim().optional().describe("Parent comment URN for nested replies."),
   }),
   contextSchema: linkedinAccessSchema,
@@ -407,9 +291,7 @@ export const linkedinTools = {
   linkedin_create_post: createPost,
   linkedin_create_article_share: createArticleShare,
   linkedin_create_video_post: createVideoPost,
-  linkedin_upload_image: uploadImage,
   linkedin_upload_video: uploadVideo,
-  linkedin_upload_document: uploadDocument,
   linkedin_create_comment: createComment,
   linkedin_delete_comment: deleteComment,
   linkedin_delete_post: deletePost,

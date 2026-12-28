@@ -21,6 +21,9 @@ type DeviceRow = Models.public_PushToken;
 
 /** More than anyone uses. The ones that were not opened for the longest time go first. */
 const MOST_DEVICES = 20;
+/** Every tab picks an id of its own, and so could a script. */
+const MOST_OPEN = 20;
+const WITHOUT_WORDS = "Open Dolphin to see it.";
 /** The app says every 30 seconds that somebody looks at it. */
 const HERE_FOR_MS = 45_000;
 const LOOK_WHETHER_HERE_EVERY_MS = 3_000;
@@ -75,7 +78,7 @@ export class NotificationService implements OnApplicationBootstrap, BeforeApplic
     if (profile?.mutedNotifications.includes(kind)) return;
     if (NOTIFICATIONS[kind].onlyWhenAway && (await this.hasSeen(userId, new Date()))) return;
     const devices = await this.prisma.db.orm.public.PushToken.where({ userId }).all();
-    const message = { ...notification, body: shorten(notification.body) };
+    const message = { ...notification, body: profile?.hidesWords ? WITHOUT_WORDS : shorten(notification.body) };
     await Promise.all(devices.map((device) => this.sendTo(device, message)));
   }
 
@@ -128,10 +131,11 @@ export class NotificationService implements OnApplicationBootstrap, BeforeApplic
     await this.prisma.db.orm.public.PushToken.where({ id }).deleteAndCount();
   }
 
-  async settings(userId: string): Promise<{ muted: string[]; webPushKey: string | null }> {
+  async settings(userId: string): Promise<{ muted: string[]; hidesWords: boolean; webPushKey: string | null }> {
     const profile = await this.prisma.db.orm.public.UserProfile.first({ id: userId });
     return {
       muted: MUTABLE.filter((kind) => profile?.mutedNotifications.includes(kind)),
+      hidesWords: profile?.hidesWords ?? false,
       webPushKey: webPushKeys()?.publicKey ?? null,
     };
   }
@@ -143,6 +147,11 @@ export class NotificationService implements OnApplicationBootstrap, BeforeApplic
       const mutedNotifications = isOn ? others : [...others, kind];
       await orm.public.UserProfile.upsert({ create: { id: userId, mutedNotifications }, update: { mutedNotifications } });
     });
+  }
+
+  /** Whether they only say that there is something. Reminders are often about health and money, and anyone can see a lock screen. */
+  async hideWords(userId: string, hidesWords: boolean): Promise<void> {
+    await this.prisma.db.orm.public.UserProfile.upsert({ create: { id: userId, hidesWords }, update: { hidesWords } });
   }
 
   /** The app says it again each time it is opened. A device that another user had now belongs to this one. */
@@ -184,9 +193,9 @@ export class NotificationService implements OnApplicationBootstrap, BeforeApplic
     const now = Date.now();
     const values = { userId, usedAt: new Date(now - idleMs), hereUntil: new Date(isHere ? now + HERE_FOR_MS : now) };
     await Presence.upsert({ create: { id, ...values }, update: values });
-    await Presence.where({ userId })
-      .where((row) => row.hereUntil.lt(new Date(now - FORGET_PRESENCE_AFTER_MS)))
-      .deleteAndCount();
+    const rows = await Presence.where({ userId }).orderBy((row) => row.hereUntil.desc()).all();
+    const gone = rows.filter(({ hereUntil }, index) => index >= MOST_OPEN || hereUntil.getTime() < now - FORGET_PRESENCE_AFTER_MS);
+    if (gone.length > 0) await Presence.where((row) => row.id.in(gone.map(({ id }) => id))).deleteAndCount();
   }
 }
 

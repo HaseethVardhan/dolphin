@@ -18,7 +18,7 @@ export function RealCall() {
           controls
           playsInline
           preload="none"
-          poster="/demo.jpg"
+          poster="/demo.webp"
           width={1920}
           height={1080}
           aria-label="A 15-second call with Dolphin, with captions"

@@ -1,15 +1,26 @@
-import { randomUUID } from "node:crypto";
-
 import { UnsupportedMediaTypeException } from "@nestjs/common";
 import { z } from "zod";
 
 import { toStorable } from "../chat/chat-message.ts";
-import { AttachmentService, MOST_BYTES, MOST_FILES_A_DAY } from "../files/attachment.service.ts";
+import type { AttachmentService } from "../files/attachment.service.ts";
+import type { FileContents } from "../files/file-contents.ts";
+import { Room } from "../files/room.ts";
+import { LimitReached } from "../usage/limits.ts";
 import { ConnectorError } from "./connector-error.ts";
 
+const MOST_BYTES = 20 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
+/** The runtime gives a tool 60 seconds, and some of them are gone by then. */
+const READ_TIMEOUT_MS = 40_000;
+const LONGEST_WAIT_MS = 20_000;
 const MAX_REDIRECTS = 3;
 const LONGEST_NAME = 200;
+/** The runtime cuts a result at 20,000, and it is not all words. */
+const LONGEST_CONTENT = 15_000;
+/** Each is in memory until it is read. The model can ask for any number of them at once. */
+const downloads = new Room(2, 1);
+
+const NONE_LEFT = "The user has had as many files as one day allows. This one was not opened. Say so, and that you can open it after midnight. Do not try again.";
 
 export const downloadableFileSchema = z
   .object({
@@ -21,89 +32,89 @@ export const downloadableFileSchema = z
 
 export type DownloadableFile = z.infer<typeof downloadableFileSchema>;
 
-/** Refuses download/export before calling Composio if the user already hit the daily file limit (100 files / 24h). */
-export async function assertDailyFileQuota(attachments: AttachmentService, userId: string): Promise<void> {
-  if ((await attachments.countOfToday(userId)) >= MOST_FILES_A_DAY) {
-    throw new ConnectorError(
-      "busy",
-      `Daily file limit reached (${MOST_FILES_A_DAY} files per 24 hours across uploads and downloads). Try again tomorrow.`,
-    );
-  }
+/** Refuses a file before Composio is asked for it, when the user has none left for today. */
+export async function requireFilesLeft(attachments: AttachmentService, userId: string): Promise<void> {
+  await attachments.requireLeft(userId).catch(explain);
 }
 
 /**
- * Fetches a Composio-returned file reference (`s3url`) while strictly enforcing the 20 MB per-file limit
- * and 100 files/24h quota shared with chat attachment uploads, then keeps the file as one that the user sent.
+ * Fetches a file that Composio has put somewhere for us, and gives the model what is in it, in words. It is kept nowhere,
+ * and counts towards the files of the day like one that the user sends.
  */
-export async function saveDownloadedFile(
+export async function readDownloadedFile(
   attachments: AttachmentService,
   userId: string,
   file: DownloadableFile,
   options: { knownSizeBytes?: number; signal?: AbortSignal; displayUrl?: string; fileId?: string } = {},
 ): Promise<Record<string, unknown>> {
-  await assertDailyFileQuota(attachments, userId);
-
-  if (options.knownSizeBytes !== undefined && options.knownSizeBytes > MOST_BYTES) {
-    throw tooLarge();
-  }
-
-  const parsedUrl = validateDownloadUrl(file.s3url);
-  const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
-
-  let response: Response;
+  if (options.knownSizeBytes !== undefined && options.knownSizeBytes > MOST_BYTES) throw tooLarge();
+  const url = validateDownloadUrl(file.s3url);
+  const signal = options.signal ?? new AbortController().signal;
+  const leave = await downloads.enter(userId, 1, AbortSignal.any([signal, AbortSignal.timeout(LONGEST_WAIT_MS)])).catch((error: unknown) => {
+    if (signal.aborted) throw error;
+    throw new ConnectorError("busy", "Other files are still being opened, so this one was not. Ask for it once more when you have the others.");
+  });
   try {
-    response = await fetchSafe(parsedUrl, signal);
-  } catch (error) {
-    if (options.signal?.aborted || error instanceof ConnectorError) throw error;
-    throw new ConnectorError("unavailable", "Could not download the file content right now.", { cause: error });
-  }
-
-  if (!response.ok) {
-    throw new ConnectorError("unavailable", `Could not download the file content (status ${response.status}).`);
-  }
-
-  const contentLength = Number(response.headers.get("content-length") ?? 0);
-  if (contentLength > MOST_BYTES) {
-    await response.body?.cancel().catch(() => {});
-    throw tooLarge();
-  }
-
-  const bytes = await readBounded(response, MOST_BYTES);
-  if (bytes.length === 0) {
-    throw new ConnectorError("invalid", "The downloaded file is empty.");
-  }
-
-  const cleanName = sanitizeName(file.name);
-  try {
-    const saved = await attachments.add(userId, { id: randomUUID(), name: cleanName, width: null, height: null }, bytes);
+    const bytes = await download(url, signal);
+    const name = sanitizeName(file.name);
+    const { kind, contents } = await attachments
+      .readOnce(userId, bytes, AbortSignal.any([signal, AbortSignal.timeout(READ_TIMEOUT_MS)]))
+      .catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        return explain(error, name, file.mimetype);
+      });
     return {
-      status: "downloaded",
-      attachmentId: saved.id,
+      ...describe(contents),
+      name,
+      kind,
+      sizeBytes: bytes.length,
       ...(options.fileId ? { fileId: options.fileId } : {}),
-      name: saved.name,
-      kind: saved.kind,
-      mimeType: file.mimetype,
-      sizeBytes: saved.size,
       ...(options.displayUrl ? { displayUrl: options.displayUrl } : {}),
     };
+  } finally {
+    leave();
+  }
+}
+
+function describe(contents: FileContents): Record<string, unknown> {
+  if ("problem" in contents) return { status: "not_readable", problem: contents.problem };
+  const content = toStorable(contents.text.slice(0, LONGEST_CONTENT));
+  const isCut = content.length < contents.text.length;
+  return { status: "read", content, ...(isCut && { note: "This is only the start of it. Say so when it matters." }) };
+}
+
+/** Turns what went wrong into words for the model. */
+function explain(error: unknown, name = "The file", type = "unknown"): never {
+  if (error instanceof LimitReached) throw new ConnectorError("busy", NONE_LEFT, { cause: error });
+  if (error instanceof UnsupportedMediaTypeException) {
+    throw new ConnectorError(
+      "invalid",
+      `"${name}" (${type}) cannot be read. You can read PDF, DOCX, XLSX, PPTX, text, CSV, Markdown and JPEG, PNG or WebP pictures.`,
+      { cause: error },
+    );
+  }
+  // A scan is paid for by then, and would be once more.
+  if (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)) {
+    throw new ConnectorError("unavailable", "It takes too long to read this file here. Do not try again. Ask the user to send it in the chat.", { cause: error });
+  }
+  throw new ConnectorError("unavailable", "The file could not be opened right now. Try again in a minute.", { cause: error });
+}
+
+async function download(url: URL, stop: AbortSignal): Promise<Buffer> {
+  try {
+    const response = await fetchSafe(url, AbortSignal.any([stop, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]));
+    const isTooLarge = Number(response.headers.get("content-length") ?? 0) > MOST_BYTES;
+    if (!response.ok || isTooLarge) {
+      await response.body?.cancel().catch(() => {});
+      if (isTooLarge) throw tooLarge();
+      throw new ConnectorError("unavailable", `Could not download the file content (status ${response.status}).`);
+    }
+    const bytes = await readBounded(response, MOST_BYTES);
+    if (bytes.length === 0) throw new ConnectorError("invalid", "The downloaded file is empty.");
+    return bytes;
   } catch (error) {
-    if (error instanceof UnsupportedMediaTypeException) {
-      throw new ConnectorError(
-        "invalid",
-        `Downloaded "${cleanName}" (${file.mimetype}), but this file type cannot be saved or read by Dolphin. Export as PDF, DOCX, XLSX, PPTX, TXT, CSV, Markdown, or JPEG/PNG/WebP.`,
-        { cause: error },
-      );
-    }
-    const status = typeof (error as { getStatus?: () => number }).getStatus === "function" ? (error as { getStatus: () => number }).getStatus() : undefined;
-    if (status === 429) {
-      throw new ConnectorError(
-        "busy",
-        `Daily file limit reached (${MOST_FILES_A_DAY} files per 24 hours across uploads and downloads). Try again tomorrow.`,
-        { cause: error },
-      );
-    }
-    throw new ConnectorError("unavailable", "Could not save the downloaded file to Dolphin's database.", { cause: error });
+    if (stop.aborted || error instanceof ConnectorError) throw error;
+    throw new ConnectorError("unavailable", "Could not download the file content right now.", { cause: error });
   }
 }
 
@@ -173,7 +184,7 @@ async function readBounded(response: Response, limit: number): Promise<Buffer> {
 function tooLarge(): ConnectorError {
   return new ConnectorError(
     "invalid",
-    `This file exceeds Dolphin's ${MOST_BYTES / 1024 / 1024} MB per-file size limit and cannot be downloaded or saved.`,
+    `This file exceeds Dolphin's ${MOST_BYTES / 1024 / 1024} MB per-file size limit and cannot be opened.`,
   );
 }
 

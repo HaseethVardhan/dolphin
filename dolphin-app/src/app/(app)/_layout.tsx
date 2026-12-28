@@ -1,5 +1,6 @@
 import { Tabs } from 'expo-router/js-tabs';
 
+import { Announcer } from '@/components/shell/announcer';
 import { Attention } from '@/components/shell/attention';
 import { CommandMenu } from '@/components/shell/command-menu';
 import { DropZone } from '@/components/shell/drop-zone';
@@ -10,6 +11,8 @@ import { useAuth } from '@/providers/auth-provider';
 import { AttachmentsProvider } from '@/providers/attachments-provider';
 import { CallProvider } from '@/providers/call-provider';
 import { ChatProvider } from '@/providers/chat-provider';
+
+export { ErrorScreen as ErrorBoundary } from '@/components/error-screen';
 
 /** The screens stay in place while another one shows, so the chat keeps its position and draft. */
 export default function AppLayout() {
@@ -23,6 +26,7 @@ export default function AppLayout() {
         <AttachmentsProvider userId={user.id}>
           <WelcomeGate user={user}>
             <TabNews />
+            <Announcer />
             <Shell>
               <Tabs
                 backBehavior="fullHistory"

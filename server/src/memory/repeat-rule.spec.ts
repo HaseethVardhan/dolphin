@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isRepeatRule, nextOccurrence } from "./repeat-rule.ts";
+import { isRepeatRule, movedRule, nextOccurrence, onClockOf } from "./repeat-rule.ts";
 
 const INDIA = "Asia/Kolkata";
 const next = (rule: string, dueAt: string, { after = dueAt, timezone = INDIA } = {}) =>
@@ -60,12 +60,54 @@ describe("repeat rules", () => {
     assert.equal(nextAt("FREQ=DAILY;UNTIL=20261229T022900Z", "2026-12-28T08:00:00+05:30"), null);
   });
 
+  it("comes on the last day of a month that is shorter", () => {
+    const daysOf = (rule: string, dueAt: string, times: number) => {
+      const days: string[] = [];
+      for (let from = { dueAt: new Date(dueAt), repeatRule: rule }; days.length < times; ) {
+        const following = nextOccurrence(from.repeatRule, from.dueAt, from.dueAt, INDIA);
+        if (!following) break;
+        days.push(following.dueAt.toLocaleDateString("en-GB", { timeZone: INDIA }));
+        from = following;
+      }
+      return days;
+    };
+    const ends = ["28/02/2027", "31/03/2027", "30/04/2027", "31/05/2027"];
+    assert.deepEqual(daysOf("FREQ=MONTHLY", "2027-01-31T09:00:00+05:30", 4), ends);
+    assert.deepEqual(daysOf("FREQ=MONTHLY;BYMONTHDAY=31;COUNT=3", "2027-01-31T09:00:00+05:30", 4), ends.slice(0, 2));
+    assert.deepEqual(daysOf("FREQ=MONTHLY;BYMONTHDAY=30", "2027-01-30T09:00:00+05:30", 3), ["28/02/2027", "30/03/2027", "30/04/2027"]);
+    assert.deepEqual(daysOf("FREQ=YEARLY", "2028-02-29T09:00:00+05:30", 4), ["28/02/2029", "28/02/2030", "28/02/2031", "29/02/2032"]);
+    // What is said by the day of the week, or is on every month's calendar, stays as it is.
+    assert.deepEqual(daysOf("FREQ=MONTHLY;BYDAY=-1FR", "2027-01-29T09:00:00+05:30", 2), ["26/02/2027", "26/03/2027"]);
+    assert.deepEqual(daysOf("FREQ=MONTHLY", "2027-01-15T09:00:00+05:30", 2), ["15/02/2027", "15/03/2027"]);
+  });
+
+  it("lets the new day of a reminder that is moved win over the one in its rule", () => {
+    const move = (rule: string, to: string) => movedRule(rule, new Date("2027-01-31T09:00:00+05:30"), new Date(to), INDIA);
+    const ends = "FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1";
+    assert.equal(move(ends, "2027-02-05T09:00:00+05:30"), "FREQ=MONTHLY");
+    assert.equal(move(ends, "2027-01-31T10:00:00+05:30"), ends);
+    assert.equal(move("FREQ=MONTHLY;BYMONTHDAY=1", "2027-02-05T09:00:00+05:30"), "FREQ=MONTHLY");
+    assert.equal(move("FREQ=MONTHLY;BYMONTHDAY=1,15", "2027-02-05T09:00:00+05:30"), "FREQ=MONTHLY;BYMONTHDAY=1,15");
+    assert.equal(move("FREQ=MONTHLY;BYDAY=-1FR", "2027-02-05T09:00:00+05:30"), "FREQ=MONTHLY;BYDAY=-1FR");
+  });
+
+  it("shows the same time on another clock", () => {
+    assert.equal(onClockOf(new Date("2027-06-10T08:00:00+05:30"), INDIA, "Europe/London").getTime(), at("2027-06-10T08:00:00+01:00"));
+  });
+
   it("takes one that cannot be read for one that is over", () => assert.equal(next("weekly", "2026-12-28T08:00:00+05:30"), null));
 
   it("knows what it can read", () => {
-    for (const rule of ["FREQ=DAILY", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=HOURLY;INTERVAL=2", "FREQ=DAILY;INTERVAL=2;BYHOUR=9;BYMINUTE=0", "FREQ=HOURLY;BYHOUR=9,10,11"]) assert.ok(isRepeatRule(rule), rule);
+    for (const rule of ["FREQ=DAILY", "RRULE:FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=HOURLY;INTERVAL=2", "FREQ=DAILY;INTERVAL=2;BYHOUR=9;BYMINUTE=0", "FREQ=HOURLY;BYHOUR=9,10,11", "FREQ=DAILY;BYHOUR=9,13,21;BYMINUTE=0"]) assert.ok(isRepeatRule(rule), rule);
     for (const rule of ["every day", "daily", "FREQ=OFTEN", "INTERVAL=2", "FREQ=MINUTELY"]) assert.ok(!isRepeatRule(rule), rule);
     assert.ok(isRepeatRule("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29"));
+  });
+
+  it("comes once an hour at most, however that is said", () => {
+    const minutes = Array.from({ length: 60 }, (_, minute) => minute).join();
+    for (const rule of [`FREQ=HOURLY;BYMINUTE=${minutes}`, "FREQ=HOURLY;BYMINUTE=0,30", "FREQ=HOURLY;BYSECOND=0,30", `FREQ=DAILY;BYHOUR=9;BYMINUTE=${minutes}`]) {
+      assert.ok(!isRepeatRule(rule), rule);
+    }
   });
 
   it("does not keep the server busy with a rule that never comes, or too often", () => {
@@ -85,6 +127,31 @@ describe("repeat rules", () => {
     ]) {
       assert.ok(!isRepeatRule(rule), rule);
     }
-    assert.ok(Date.now() - startedAt < 2_000);
+    assert.ok(Date.now() - startedAt < 500);
+  });
+
+  it("never holds the server up, whatever the rule and however long ago it began", () => {
+    // Loading and compiling `rrule` takes longer than most of these.
+    nextAt("FREQ=DAILY", "2026-12-28T08:00:00+05:30");
+    const now = "2026-12-28T08:00:00+05:30";
+    for (const [rule, dueAt, isThere] of [
+      ["FREQ=DAILY;COUNT=1000;BYMONTH=2;BYMONTHDAY=29", now, true],
+      ["FREQ=HOURLY;COUNT=1000;BYMONTH=2;BYMONTHDAY=29;BYHOUR=5", now, true],
+      ["FREQ=WEEKLY;BYSETPOS=9", now, false],
+      ["FREQ=MONTHLY;BYDAY=6MO", now, false],
+      ["FREQ=MONTHLY;INTERVAL=2;BYMONTH=2", "2027-01-04T08:00:00+05:30", false],
+      ["FREQ=HOURLY", "1000-01-01T00:00:00Z", false],
+      ["FREQ=DAILY", "1000-01-01T00:00:00Z", false],
+      ["FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYHOUR=1,2,3,4,5,6,7,8,9,10,11,12", "2022-01-01T00:00:00Z", true],
+      ["FREQ=YEARLY", "1960-05-04T09:00:00+05:30", true],
+      ["FREQ=YEARLY", "0001-01-01T00:00:00Z", false],
+    ] as const) {
+      const startedAt = performance.now();
+      const isRule = isRepeatRule(rule);
+      const found = nextAt(rule, dueAt, { after: dueAt > now ? dueAt : now });
+      const ms = performance.now() - startedAt;
+      assert.ok(ms < 100, `${rule} from ${dueAt} took ${Math.round(ms)} ms, valid: ${isRule}`);
+      assert.equal(found !== null, isThere, `${rule} from ${dueAt}`);
+    }
   });
 });

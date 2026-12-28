@@ -1,6 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
 
-import type { Plugins } from "../agent-core/index.ts";
 import { PrismaService } from "../prisma.service.ts";
 import { CalendarService } from "./calendar/calendar.service.ts";
 import { type ConnectorId, GOOGLE_MAPS_ENABLED } from "./catalog.ts";
@@ -8,9 +7,11 @@ import type { ConnectionRow } from "./connection.service.ts";
 import { DocsService } from "./docs/docs.service.ts";
 import { DriveService } from "./drive/drive.service.ts";
 import { GithubService } from "./github/github.service.ts";
-import { GmailService, type ReplyInfo } from "./gmail/gmail.service.ts";
+import { GmailService } from "./gmail/gmail.service.ts";
+import { knownTo, type OpenPlugins } from "./known-people.ts";
 import { LinkedinService } from "./linkedin/linkedin.service.ts";
 import { MapsService } from "./maps/maps.service.ts";
+import type { ReplyInfo } from "./reply-info.ts";
 import { SheetsService } from "./sheets/sheets.service.ts";
 
 /** The apps that a user has connected, and that let us in. */
@@ -36,9 +37,14 @@ export class PluginService {
     return Object.fromEntries(rows.map((row) => [row.connectorId, row]));
   }
 
-  open(connected: Connected, info: ReplyInfo): Plugins {
+  open(connected: Connected, reply: ReplyInfo): OpenPlugins {
+    const info = { ...reply, reply: { lookUps: 0 } };
+    const known = knownTo(info);
+    const accounts = Object.values(connected).flatMap(({ externalAccount }) => (externalAccount.includes("@") ? [externalAccount] : []));
     const { gmail, google_calendar, google_drive, google_docs, google_sheets, google_maps, github, linkedin } = connected;
     return {
+      // The user is no stranger to themselves.
+      known: { ...known, addresses: [...known.addresses, ...accounts] },
       mail: gmail && this.gmail.open(gmail, info),
       calendar: google_calendar && this.calendar.open(google_calendar, info),
       drive: google_drive && this.drive.open(google_drive, info),

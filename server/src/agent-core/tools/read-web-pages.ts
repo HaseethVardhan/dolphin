@@ -1,9 +1,9 @@
-import { type ModelMessage, tool } from "ai";
+import { tool } from "ai";
 import { z } from "zod";
 
 import { type ExaPage, readWithExa } from "../providers/exa.ts";
-import { textOf } from "../runtime/messages.ts";
-import { webAccessSchema } from "./web-access.ts";
+import { type Origin, Sources, toAddress } from "./known-addresses.ts";
+import { type WebAccess, webAccessSchema } from "./web-access.ts";
 
 const MOST_PAGES = 5;
 /** All pages of one call share this, so that none is cut off later. */
@@ -70,13 +70,15 @@ export const readWebPages = tool({
   contextSchema: webAccessSchema,
   execute: async ({ urls, needsCurrent, lookFor }, { context: access, abortSignal, messages }) => {
     access.use();
-    const known = knownText(messages);
+    const sources = new Sources(messages, { isBrief: access.hasBrief });
     // The full form of an address can look different from what the user wrote, as with a Hindi domain.
     const written = new Map(urls.map((url) => [toAddress(url) ?? url, url.trim()]));
     const pages = [...written].map(([url, asWritten], index) => {
-      const problem = problemWith(url, known) && problemWith(asWritten, known);
+      const origins = [sources.originOf(url), sources.originOf(asWritten)];
+      const origin = origins.includes("given") ? "given" : (origins[0] ?? origins[1] ?? null);
+      const problem = problemWith(url, origin, access);
       // A refused address must not become known by being in our answer.
-      return { url: problem ? `Address ${index + 1}` : url, problem };
+      return { url: problem ? `Address ${index + 1}` : url, problem, isFromOutside: origin === "outside" };
     });
     const readable = pages.flatMap(({ url, problem }) => (problem ? [] : [url]));
     if (readable.length === 0) throw new Error(describeProblems(pages));
@@ -91,7 +93,7 @@ export const readWebPages = tool({
       { userId: access.userId, signal: abortSignal },
     );
 
-    const read = pages.map(({ url, problem }) => {
+    const read = pages.map(({ url, problem, isFromOutside }) => {
       if (problem) return { url, problem };
       const page = results.find((result) => result.id === url || result.url === url);
       const status = statuses.find(({ id }) => id === url);
@@ -103,6 +105,7 @@ export const readWebPages = tool({
         ...(page.publishedDate && { published: page.publishedDate.slice(0, 10) }),
         /** False for a copy from earlier, which may be out of date. */
         isLive: status?.source === "crawled",
+        ...(isFromOutside && { isFromOutside }),
         text,
         ...(!lookFor && text.length >= maxCharacters && {
           note: "This is only the start of the page. To find something further down, read it again with lookFor.",
@@ -114,85 +117,18 @@ export const readWebPages = tool({
   },
 });
 
-/** Null when it is not a web address. */
-function toAddress(url: string): string | null {
-  const address = /^[a-z][a-z\d+.-]*:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
-  if (!URL.canParse(address)) return null;
-  const { protocol, hostname, href, hash } = new URL(address);
-  if (!/^https?:$/.test(protocol) || !hostname.includes(".")) return null;
-  return href.slice(0, href.length - hash.length);
-}
-
 /**
- * A page can tell the model to open an address with the user's words in it, and so send them to a
- * stranger. An address that was in the chat already carries nothing new, so only those are opened.
+ * A page can tell the model to open an address with the user's words in it, and so send them to a stranger. One that
+ * somebody gave carries nothing new. But a mail can bring many, and which of them are opened tells something too.
  */
-function problemWith(url: string, known: string): string | undefined {
+function problemWith(url: string, origin: Origin | null, access: WebAccess): string | undefined {
   if (!toAddress(url)) return "This is not a web address.";
-  if (known.includes(comparable(url))) return undefined;
-  return "This address is not from the user or your tools. Search for the page, and use the address you get.";
-}
-
-/** The model sometimes puts only the address in the brackets of a link, and then nothing can be tapped. */
-const LINK_WITHOUT_WORDS = /\[(https?:\/\/[^\s\]]+)\](?!\()/gi;
-
-/**
- * Takes out the links that neither the user nor a tool gave. The model made those up, or a web page
- * talked it into them. Links that are only written wrongly are put right.
- */
-export function withoutUnknownLinks(text: string, messages: ModelMessage[]): string {
-  const known = knownText(messages);
-  return text
-    .replace(LINK_WITHOUT_WORDS, (written, url: string) =>
-      URL.canParse(url) ? `[${new URL(url).hostname.replace(/^www\./, "")}](${url})` : written,
-    )
-    .replace(/\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/gi, (link, words: string, url: string) =>
-      isExactly(url, known) ? link : words,
-    )
-    .replace(/https?:\/\/[^\s)\]<>"'`]+/gi, (match) => {
-      const url = match.replace(/[.,;:!?*]+$/, "");
-      return isExactly(url, known) ? match : match.slice(url.length);
-    });
-}
-
-/** Reading the start of a known address does no harm, but as a link it leads to another page. */
-function isExactly(url: string, known: string): boolean {
-  const address = comparable(url);
-  for (let at = known.indexOf(address); at !== -1; at = known.indexOf(address, at + 1)) {
-    if (!/^(?:[\w%=&?#~+-]|[/.:]\w)/.test(known.slice(at + address.length))) return true;
+  if (origin === "given") return undefined;
+  if (origin === "outside") {
+    if (access.mayOpenFromOutside()) return undefined;
+    return "Only one page that a mail, a file or an app leads to can be opened in a reply. Say so, and offer to open this one next.";
   }
-  return false;
-}
-
-/** What the user and the tools said, and what earlier replies said to the user. */
-function knownText(messages: ModelMessage[]): string {
-  const question = messages.map(({ role }) => role).lastIndexOf("user");
-  const known = messages.map((message, index) => {
-    // Errors repeat what the model wrote.
-    if (message.role === "tool") {
-      return message.content.filter(
-        (part) => part.type === "tool-result" && !part.output.type.startsWith("error"),
-      );
-    }
-    if (message.role === "assistant") return index < question ? textOf(message) : "";
-    return message.content;
-  });
-  return comparable(JSON.stringify(known));
-}
-
-/** People and models leave out https:// and www, and write Hindi addresses in both ways. */
-function comparable(text: string): string {
-  return text
-    .replace(/(?:%[\da-f]{2})+/gi, (encoded) => {
-      try {
-        return decodeURIComponent(encoded);
-      } catch {
-        return encoded;
-      }
-    })
-    .replace(/^https?:\/\/(?:www\.)?/i, "")
-    .replace(/\/$/, "")
-    .toLowerCase();
+  return "This address is not from the user or your tools. Search for the page, and use the address you get.";
 }
 
 function contentOf({ text, highlights }: ExaPage): string {

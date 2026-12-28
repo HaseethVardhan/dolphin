@@ -6,16 +6,17 @@ import { MOST_JOBS, type NewJob, type ReplyProgress } from "../agent-core/index.
 import { leaseEnd, type RunKey, type RunOutcome, toColumns } from "../chat/run-lease.ts";
 import type { Models } from "../prisma/contract.d.ts";
 import { PrismaService } from "../prisma.service.ts";
-import { changeForUser, type Orm } from "../prisma/user-lock.ts";
+import { changeForUser, type Orm, type Transaction } from "../prisma/user-lock.ts";
+import { LimitReached } from "../usage/limits.ts";
+import { UsageService } from "../usage/usage.service.ts";
 import { type Report, toReportMessage } from "./reports.ts";
 
 export type JobRow = Omit<Models.public_Job, "subtasks">;
 export type SubtaskRow = Omit<Models.public_Subtask, "job">;
 
 const OPEN: JobRow["status"][] = ["working", "ready"];
-/** Each one costs us money, and nobody reads more than this. */
-const MOST_JOBS_A_DAY = 40;
-const DAY_MS = 24 * 60 * 60_000;
+/** Long after the reply that started it, or a call that tells of it. The answer is a message by then. */
+const KEEP_MS = 7 * 24 * 60 * 60_000;
 /** How many to choose from, so that the subtasks of one user do not hide those of the others. */
 const CANDIDATES = 500;
 
@@ -32,7 +33,10 @@ export interface Claim {
  */
 @Injectable()
 export class JobStore {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(UsageService) private readonly usage: Pick<UsageService, "take">,
+  ) {}
 
   /** The user's jobs that are under way, oldest first. */
   open(userId: string): Promise<JobRow[]> {
@@ -74,16 +78,7 @@ export class JobStore {
           `Only ${MOST_JOBS} things can be under way at a time, and these are already: ${titles}. Nothing was started. Tell the user, and offer to stop one of them or to do this afterwards.`,
         );
       }
-      const today = await Job.where({ userId })
-        .where((job) => job.createdAt.gt(new Date(Date.now() - DAY_MS)))
-        .select("id")
-        .limit(MOST_JOBS_A_DAY)
-        .all();
-      if (today.length + added.length > MOST_JOBS_A_DAY) {
-        throw new Error(
-          "The user has had as much longer work as one day allows. Nothing was started. Say so, and help now with a search or two of your own.",
-        );
-      }
+      await this.takeFromDay(tx, userId, added.length);
       const created = added.map((job) => ({ ...job, id: randomUUID() }));
       await Job.createAndCount(
         created.map(({ id, number, title }) => ({ id, userId, replyId, number, title })),
@@ -99,6 +94,28 @@ export class JobStore {
         ),
       );
     });
+  }
+
+  private async takeFromDay(tx: Transaction, userId: string, count: number): Promise<void> {
+    try {
+      await this.usage.take(tx, userId, { work: count });
+    } catch (error) {
+      if (!(error instanceof LimitReached)) throw error;
+      const { most, used } = error.limit;
+      const left = Math.max(0, (most ?? 0) - (used ?? 0));
+      throw new Error(
+        left > 0
+          ? `Today there is room for ${left} more of these, and nothing was started. Start the one that matters most, or ask the user which.`
+          : "The user has had as much longer work as one day allows. Nothing was started. Say so, that it goes on after midnight, and help now with a search or two of your own.",
+      );
+    }
+  }
+
+  /** Takes away what is long over. The titles would otherwise stay for good. */
+  async deleteOld(now = Date.now()): Promise<void> {
+    await this.prisma.db.orm.public.Job.where((job) => job.status.in(["delivered", "stopped"]))
+      .where((job) => job.updatedAt.lt(new Date(now - KEEP_MS)))
+      .deleteAndCount();
   }
 
   /**

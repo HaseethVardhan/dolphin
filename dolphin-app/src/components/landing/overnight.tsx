@@ -3,15 +3,18 @@ import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { clearnessAt, Nightfall } from '@/components/landing/nightfall';
 import { useScene } from '@/components/landing/use-scene';
 
-/** Overnight multi-app cloud task example — kept simple and scannable. */
+/**
+ * Longer work as it goes on: in parts, side by side, on the server. It reads the web and nothing else, so no app of the
+ * user stands here.
+ */
 const OVERNIGHT_TASK = {
-  prompt: '“Gather this year’s bills from Gmail & Drive for taxes.”',
-  cloudLabel: 'Phone off · Working in cloud',
-  doneLabel: 'Sheet, summary & email draft waiting in chat',
-  phases: [
-    { app: 'Gmail & Drive', action: 'Finding bills', from: 0.32, to: 0.56 },
-    { app: 'Sheets', action: 'Adding totals', from: 0.42, to: 0.68 },
-    { app: 'Docs & Gmail', action: 'Summary & draft', from: 0.52, to: 0.78 },
+  prompt: '“Compare health insurance for my parents, both over 60.”',
+  offLabel: 'Phone off · Still working',
+  doneLabel: 'One answer, with links, waiting in your chat',
+  parts: [
+    { name: 'One part', action: 'Searching the web', from: 0.32, to: 0.56 },
+    { name: 'Another', action: 'Reading the pages', from: 0.42, to: 0.68 },
+    { name: 'And one more', action: 'Comparing', from: 0.52, to: 0.78 },
   ],
 };
 
@@ -199,7 +202,7 @@ export function Overnight() {
     };
   }, [runningRef]);
 
-  const completedCount = OVERNIGHT_TASK.phases.filter(({ to }) => scrollProgress >= to).length;
+  const completedCount = OVERNIGHT_TASK.parts.filter(({ to }) => scrollProgress >= to).length;
   const isNight = scrollProgress >= 0.3 && scrollProgress < 0.8;
   const isDone = scrollProgress >= 0.8;
 
@@ -217,7 +220,6 @@ export function Overnight() {
             </h2>
 
             <div
-              aria-live="polite"
               className="overnight-whisper mt-4 max-w-[30rem] text-[13px]/[20px] sm:mt-5 sm:text-[15px]/[22px]"
               style={{ '--clear': 'var(--clear-top, 1)' } as CSSProperties}>
               {isDone ? (
@@ -228,9 +230,9 @@ export function Overnight() {
               ) : isNight ? (
                 <p className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                   <PhoneOffIcon className="shrink-0" />
-                  <span className="font-medium">{OVERNIGHT_TASK.cloudLabel}</span>
+                  <span className="font-medium">{OVERNIGHT_TASK.offLabel}</span>
                   <span className="tabular-nums opacity-75">
-                    · {completedCount}/{OVERNIGHT_TASK.phases.length} done
+                    · {completedCount}/{OVERNIGHT_TASK.parts.length} done
                   </span>
                 </p>
               ) : (
@@ -254,15 +256,15 @@ export function Overnight() {
           </ol>
         </div>
 
-        {/* Floating dolphin phase pills live OUTSIDE .through-night so they always have crisp contrast even over the moon. */}
+        {/* Outside of `.through-night`, so that they can be read over the moon too. */}
         <ul
-          aria-label="Parallel cloud task phases"
+          aria-label="Parts of the task that go on at the same time"
           className="overnight-dolphin-pills pointer-events-none absolute inset-0 z-10">
-          {OVERNIGHT_TASK.phases.map(({ app, action, from, to }, index) => {
+          {OVERNIGHT_TASK.parts.map(({ name, action, from, to }, index) => {
             const state = phaseState(scrollProgress, from, to);
             return (
               <li
-                key={app}
+                key={name}
                 data-state={state}
                 style={
                   {
@@ -274,7 +276,7 @@ export function Overnight() {
                 className="overnight-dolphin-pill">
                 <PhaseMark state={state} />
                 <span className="overnight-pill-copy">
-                  <span className="overnight-pill-app">{app}</span>
+                  <span className="overnight-pill-app">{name}</span>
                   <span className="overnight-pill-action">{action}</span>
                 </span>
               </li>

@@ -5,6 +5,7 @@ import { MessageFiles } from '@/components/chat/attachments';
 import { CallCard } from '@/components/chat/call-card';
 import { Reply } from '@/components/chat/reply';
 import { ReplyTray, StepList } from '@/components/chat/reply-tray';
+import { Report } from '@/components/chat/report';
 import { BUBBLE, BUBBLE_PLACE } from '@/components/chat/rise';
 import { TakeOff } from '@/components/chat/take-off';
 import { Alert } from '@/components/ui/alert';
@@ -26,9 +27,11 @@ interface UserMessageViewProps {
   session: ChatSession;
   /** See `TakeOff`. */
   getDrop: () => number;
+  /** Gives a message that did not get through back to the message box. */
+  onEdit: (id: string) => void;
 }
 
-export function UserMessageView({ message, session, getDrop }: UserMessageViewProps) {
+export function UserMessageView({ message, session, getDrop, onEdit }: UserMessageViewProps) {
   // Only a message that is on its way now, not one that was there when the chat opened.
   const [isJustSent] = useState(message.delivery === 'sending');
   if (message.call) return <CallCard call={message.call} />;
@@ -58,15 +61,37 @@ export function UserMessageView({ message, session, getDrop }: UserMessageViewPr
       ) : (
         <Appear className={cn(BUBBLE_PLACE, BUBBLE)}>{words}</Appear>
       )}
-      {message.delivery === 'failed' ? (
-        <View accessibilityRole="alert" className="flex-row items-center gap-2 self-end">
-          <Icon name="alert" size={14} className="text-destructive" />
-          <Text variant="small" tone="destructive">
-            Not sent
-          </Text>
-          <TextLink title="Send again" onPress={() => session.sendAgain(message.id)} />
-        </View>
+      {message.delivery && message.delivery !== 'sending' ? (
+        <NotSent message={message} session={session} onEdit={onEdit} />
       ) : null}
+    </View>
+  );
+}
+
+/** Says why a message is still here, and offers what can help. */
+function NotSent({ message, session, onEdit }: Omit<UserMessageViewProps, 'getDrop'>) {
+  const { id, delivery, problem } = message;
+
+  return (
+    <View accessibilityRole="alert" className="max-w-[420px] items-end gap-1 self-end">
+      <View className="flex-row items-center gap-2">
+        <Icon name="alert" size={14} className="text-destructive" />
+        <Text variant="small" tone="destructive" className="shrink">
+          {problem?.title ?? 'Not sent'}
+        </Text>
+      </View>
+      {problem?.advice ? (
+        <Text variant="small" tone="soft" className="text-right">
+          {problem.advice}
+        </Text>
+      ) : null}
+      <View className="flex-row gap-4">
+        {delivery === 'refused' ? null : (
+          <TextLink title="Send again" onPress={() => session.sendAgain(id)} />
+        )}
+        <TextLink title="Edit" onPress={() => onEdit(id)} />
+        <TextLink title="Remove" onPress={() => session.takeBack(id)} />
+      </View>
     </View>
   );
 }
@@ -88,6 +113,7 @@ export function AssistantMessageView({
   const isInCall = useIsOnCall();
   const [isPicked, setIsPicked] = useState(false);
   const [isStepsOpen, setIsStepsOpen] = useState(false);
+  const [isReporting, setIsReporting] = useState(false);
   const steps = message.steps.map(toAgentStep);
   const isShown = isLatest || isPicked;
   /** It stopped because the user did not answer what it asked, and that says so itself. */
@@ -99,9 +125,11 @@ export function AssistantMessageView({
     status === 'failed' || status === 'waiting' || (Platform.OS !== 'web' && !isShown) ? null : (
       <ReplyTray
         getText={text ? () => toPlainText(text) : null}
-        onRetry={isLatest ? session.retry : null}
+        onRetry={isLatest && !message.cameByItself ? session.retry : null}
         onSteps={steps.length > 0 ? () => setIsStepsOpen(!isStepsOpen) : null}
         isStepsOpen={isStepsOpen}
+        onReport={() => setIsReporting(!isReporting)}
+        isReporting={isReporting}
         isWaiting={!isShown}
       />
     );
@@ -113,6 +141,9 @@ export function AssistantMessageView({
       isInCall={isInCall}
       tray={tray}>
       <Reveal>{isStepsOpen ? <StepList steps={steps} /> : null}</Reveal>
+      <Reveal>
+        {isReporting ? <Report onReport={(reason) => session.report(message.id, reason)} /> : null}
+      </Reveal>
       {status === 'paused' || (status === 'stopped' && !isLeft) ? (
         <View className="flex-row items-center self-start pl-1.5 pt-0.5">
           <Text variant="note" tone="soft">

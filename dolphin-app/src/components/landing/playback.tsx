@@ -50,7 +50,7 @@ export function Playback({ task }: { task: FinishedTask }) {
   const answer = usePlayback(task);
 
   return (
-    <div aria-live="polite" className="flex flex-col gap-4 p-5 sm:p-7">
+    <div className="flex flex-col gap-4 p-5 sm:p-7">
       <Appear className={cn(BUBBLE_PLACE, BUBBLE, 'px-3.5 py-2')}>
         <Text variant="message">{task.question}</Text>
       </Appear>

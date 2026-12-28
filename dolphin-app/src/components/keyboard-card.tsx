@@ -17,7 +17,9 @@ export function KeyboardCard() {
 
   return (
     <View className="gap-2 rounded-[20px] border border-border bg-card p-4">
-      <Text variant="title">Keyboard shortcuts</Text>
+      <Text level={2} variant="title">
+        Keyboard shortcuts
+      </Text>
       <View>
         {rows.map(({ label, keys }) => (
           <View key={label} className="min-h-9 flex-row items-center justify-between gap-4">

@@ -9,12 +9,13 @@ import { githubQueryOf, githubRepoOf, githubTitleOrRepoOf, githubTools } from ".
 import {
   linkedinArticleTitleOf,
   linkedinCommentaryOf,
-  linkedinFileNameOf,
   linkedinSubjectOf,
   linkedinTools,
+  linkedinVideoOf,
 } from "./linkedin.ts";
 import { mapsRouteSubjectOf, mapsSubjectOf, mapsTools } from "./maps.ts";
 import { sheetsSubjectOf, sheetsTools } from "./sheets.ts";
+import { findAppTool } from "./find-app-tool.ts";
 import { forget, forgetSubjectOf } from "./forget.ts";
 import { getCurrentTime, placeOf } from "./get-current-time.ts";
 import { readWebPages, sitesOf } from "./read-web-pages.ts";
@@ -39,6 +40,7 @@ export const agentTools = {
   search_memory: searchMemory,
   forget,
   update_reminder: updateReminder,
+  findAppTool,
   ...mailTools,
   ...calendarTools,
   ...driveTools,
@@ -112,6 +114,16 @@ export const CHANGING_ON_A_CALL: ToolName[] = [
   "linkedin_create_post",
 ];
 export const APP_TOOLS_ON_A_CALL = [...LOOKING_ON_A_CALL, ...CHANGING_ON_A_CALL];
+/** What people ask for most in the chat. When there are too many tools, these are there at once, and the others are found by a search. */
+export const USUAL_APP_TOOLS: ToolName[] = [
+  ...APP_TOOLS_ON_A_CALL,
+  ...MAIL_TOOLS,
+  // Not the one that writes a document anew: the model would take it for every small change.
+  "docs_update_document_section_markdown",
+  "sheets_create_spreadsheet",
+  "sheets_update_values",
+  "github_create_pull_request",
+];
 /** The names of tools that Dolphin may write on a call when it means to use one. `remember` and `forget` are also just words. */
 export const NAMES_ON_A_CALL = [...READING_TOOLS, ...WORK_TOOLS, ...MEMORY_TOOLS, ...LINE_TOOLS, ...APP_TOOLS_ON_A_CALL].filter(
   (name) => /[A-Z_]/.test(name),
@@ -144,7 +156,6 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   get_event: () => null,
   create_event: calendarTitleOf,
   quick_add_event: calendarTitleOf,
-  update_event: calendarTitleOf,
   patch_event: calendarTitleOf,
   delete_event: () => null,
   list_event_instances: () => null,
@@ -165,7 +176,6 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   drive_create_file: driveSubjectOf("name"),
   drive_create_file_from_text: driveSubjectOf("file_name"),
   drive_create_folder: driveSubjectOf("name"),
-  drive_upload_file: () => null,
   drive_copy_file_advanced: driveSubjectOf("name"),
   drive_create_shortcut: driveSubjectOf("name"),
   drive_move_file: () => null,
@@ -180,24 +190,20 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   docs_create_and_populate_table: () => null,
   docs_create_document: docsSubjectOf("title"),
   docs_create_document_markdown: docsSubjectOf("title"),
-  docs_create_drive_file: docsSubjectOf("name"),
   docs_create_footer: () => null,
   docs_create_footnote: () => null,
   docs_create_header: () => null,
-  docs_create_named_range: docsSubjectOf("name"),
   docs_create_paragraph_bullets: () => null,
   docs_create_tab: () => null,
   docs_delete_content_range: () => null,
   docs_delete_footer: () => null,
   docs_delete_header: () => null,
-  docs_delete_named_range: () => null,
   docs_delete_paragraph_bullets: () => null,
   docs_delete_tab: () => null,
   docs_delete_table_column: () => null,
   docs_delete_table_row: () => null,
   docs_export_document_as_pdf: () => null,
   docs_get_drive_file_metadata: () => null,
-  docs_get_spreadsheet_values: () => null,
   docs_get_document_by_id: () => null,
   docs_get_document_end_index: () => null,
   docs_get_document_plaintext: () => null,
@@ -210,25 +216,19 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   docs_insert_text: () => null,
   docs_insert_text_in_table_cell: () => null,
   docs_list_drive_item_permissions: () => null,
-  docs_list_spreadsheet_charts: () => null,
   docs_replace_all_text: () => null,
   docs_replace_image: () => null,
   docs_search_documents: docsSubjectOf("query"),
-  docs_unmerge_table_cells: () => null,
   docs_update_document_markdown: () => null,
   docs_update_document_section_markdown: () => null,
   docs_update_document_style: () => null,
   docs_update_existing_document: () => null,
-  docs_update_table_row_style: () => null,
   docs_update_tab_properties: () => null,
-  docs_upload_drive_file: docsSubjectOf("name"),
   sheets_add_sheet: sheetsSubjectOf("title"),
   sheets_aggregate_column_data: () => null,
   sheets_append_dimension: () => null,
   sheets_auto_resize_dimensions: () => null,
-  sheets_batch_clear_values_by_data_filter: () => null,
   sheets_batch_get: () => null,
-  sheets_batch_update_values_by_data_filter: () => null,
   sheets_clear_basic_filter: () => null,
   sheets_clear_values: () => null,
   sheets_create_chart: sheetsSubjectOf("title"),
@@ -246,16 +246,13 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   sheets_get_data_validation_rules: () => null,
   sheets_get_drive_file_metadata: () => null,
   sheets_get_sheet_names: () => null,
-  sheets_get_spreadsheet_by_data_filter: () => null,
   sheets_get_spreadsheet_info: () => null,
   sheets_insert_dimension: () => null,
   sheets_list_charts: () => null,
-  sheets_list_drive_changes: () => null,
   sheets_lookup_row: sheetsSubjectOf("query"),
   sheets_move_chart: () => null,
   sheets_move_spreadsheet_to_folder: () => null,
   sheets_mutate_conditional_format_rules: () => null,
-  sheets_search_developer_metadata: () => null,
   sheets_search_spreadsheets: sheetsSubjectOf("query"),
   sheets_set_basic_filter: () => null,
   sheets_set_data_validation_rule: () => null,
@@ -263,7 +260,6 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   sheets_copy_sheet_to: () => null,
   sheets_append_values: () => null,
   sheets_batch_clear_values: () => null,
-  sheets_batch_get_by_data_filter: () => null,
   sheets_update_chart: () => null,
   sheets_update_dimension_properties: () => null,
   sheets_update_sheet_properties: () => null,
@@ -325,9 +321,7 @@ const SUBJECTS: Partial<Record<ToolName, (input: Record<string, unknown>) => str
   linkedin_create_post: linkedinCommentaryOf,
   linkedin_create_article_share: linkedinArticleTitleOf,
   linkedin_create_video_post: linkedinCommentaryOf,
-  linkedin_upload_image: linkedinFileNameOf,
-  linkedin_upload_video: linkedinFileNameOf,
-  linkedin_upload_document: linkedinFileNameOf,
+  linkedin_upload_video: linkedinVideoOf,
   linkedin_create_comment: () => null,
   linkedin_delete_comment: () => null,
   linkedin_delete_post: () => null,
@@ -344,6 +338,13 @@ export function subjectOf(tool: string, input: unknown): string | null {
   return SUBJECTS[tool as ToolName]?.(input as Record<string, unknown>) ?? null;
 }
 
+const LOOKING = /^(?:drive_|docs_|sheets_|github_|linkedin_)?(?:search|read|list|find(?!_replace)|get|check|lookup|aggregate|batch_get|download|export|who_am_i)_?/;
+
+/** Whether a tool only looks something up, so that it does no harm to use it again. */
+export function isLooking(tool: string): boolean {
+  return READING_TOOLS.includes(tool as ToolName) || tool === "findAppTool" || tool.startsWith("maps_") || LOOKING.test(tool);
+}
+
 export function isHidden(tool: string): boolean {
   return !Object.hasOwn(SUBJECTS, tool);
 }
@@ -351,13 +352,13 @@ export function isHidden(tool: string): boolean {
 /**
  * The text of a message that the user gets to see. What the model writes before it uses a tool is a draft
  * of the answer that comes after it, so showing both would say the same thing twice. Before a hidden tool,
- * such as `startWork`, it is all that the model has to say.
+ * such as `startWork`, it is all that the model has to say. After a search for a tool it always goes on.
  */
 export function visibleTextOf(message: ModelMessage): string {
   const { role, content } = message;
   const isDraft =
     role === "assistant" &&
     typeof content !== "string" &&
-    content.some((part) => part.type === "tool-call" && !isHidden(part.toolName));
+    content.some((part) => part.type === "tool-call" && (!isHidden(part.toolName) || part.toolName === "findAppTool"));
   return isDraft ? "" : textOf(message);
 }

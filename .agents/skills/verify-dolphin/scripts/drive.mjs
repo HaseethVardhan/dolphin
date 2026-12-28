@@ -31,7 +31,9 @@ function recordMicrophone() {
     return file;
   });
   const delays = SAYS.map(([at], index) => `[${index}]adelay=${at * 1000}:all=1[a${index}]`).join(';');
-  const mix = `${SAYS.map((_, index) => `[a${index}]`).join('')}amix=inputs=${SAYS.length}:normalize=0,apad=pad_dur=30`;
+  // With the faint sound of a room: a microphone that gives nothing but zeros is broken, and the app says so.
+  const room = `anoisesrc=color=pink:amplitude=0.001:duration=90:sample_rate=48000[room]`;
+  const mix = `${room};${SAYS.map((_, index) => `[a${index}]`).join('')}amix=inputs=${SAYS.length}:normalize=0,apad=pad_dur=30[words];[words][room]amix=inputs=2:normalize=0:duration=longest`;
   const output = join(run, 'microphone.wav');
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...files.flatMap((file) => ['-i', file]), '-filter_complex', `${delays};${mix}`, '-ar', '48000', '-ac', '1', output]);
   return output;
@@ -60,6 +62,9 @@ if (name === 'call') {
   });
 }
 const session = await (await fetch(`http://127.0.0.1:${Number(PORT) + 1}`)).text();
+const authorization = `Bearer ${JSON.parse(session).access_token}`;
+// So does everyone here know who reads along, but for whoever meets Dolphin.
+if (name !== 'welcome') await fetch(`http://127.0.0.1:${PORT}/auth/agree`, { method: 'POST', headers: { authorization } });
 await context.addInitScript(([value, hasMet]) => {
   localStorage.setItem('sb-127-auth-token', value);
   // Everyone here is a new user, and only one flow is about meeting Dolphin.
@@ -247,7 +252,7 @@ const FLOWS = {
     must((await sent()) === earlier + 1, 'and does nothing yet');
     await page.waitForTimeout(500);
     await shot('always');
-    await press('Always approve');
+    await press('Yes, always');
     await isSent(2, 'then it is sent');
     await isDone();
     await send('And mail priya@example.com that I have arrived.');
@@ -278,6 +283,7 @@ const FLOWS = {
     const shows = (title) => until(() => page.getByRole('heading', { name: title }).isVisible(), 10);
     const press = (title) => page.getByRole('button', { name: title, exact: true }).click();
     must(await shows('Meet Dolphin'), 'a new user meets Dolphin first');
+    must(await page.getByRole('link', { name: 'privacy page' }).isVisible(), 'and is told who reads along');
     await shot('hello');
     await press('Get started');
     must(await shows('What’s your name?'), 'it asks for a name');
@@ -296,16 +302,17 @@ const FLOWS = {
     await shot('chat');
     await page.reload();
     must(await shows(/^Good \w+, Asha\.$/), 'it does not come twice');
+    await page.waitForTimeout(1_000);
+    must(!(await page.getByText('Before you go on').isVisible()), 'and nobody is asked again to agree');
     await send('What is my name? One word.');
     await answers(0, 'Dolphin knows the name', [/Asha/]);
 
     await page.goto(`http://127.0.0.1:${WEB_PORT}/settings`);
     must(await until(async () => (await page.getByRole('radio', { name: /Rahul/ }).getAttribute('aria-checked')) === 'true', 10), 'the voice is kept');
-    await press('Delete');
-    await press('Delete all');
+    await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+    await press('Yes, delete all');
     must(await until(async () => page.url().endsWith('/login'), 15), 'they can delete everything, and are signed out');
-    const { access_token: token } = JSON.parse(session);
-    const left = await (await fetch(`http://127.0.0.1:${PORT}/chat/messages`, { headers: { authorization: `Bearer ${token}` } })).json();
+    const left = await (await fetch(`http://127.0.0.1:${PORT}/chat/messages`, { headers: { authorization } })).json();
     must(left.messages.length === 0, 'and nothing of the chat is left');
   },
   async work() {
@@ -514,7 +521,7 @@ const FLOWS = {
     await page.getByRole('button', { name: 'Disconnect' }).click();
     await page.waitForTimeout(400);
     await shot('sure');
-    await page.getByRole('button', { name: 'Disconnect' }).click();
+    await page.getByRole('button', { name: 'Yes, disconnect' }).click();
     must(await until(async () => (await page.getByRole('button', { name: 'Manage' }).count()) === 0, 15), 'and it can be disconnected');
     await shot('disconnected');
   },
