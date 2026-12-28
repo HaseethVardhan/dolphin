@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { useCanGoBack, useRouter } from 'expo-router';
+import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,7 +11,6 @@ import { Text } from '@/components/ui/text';
 import { CONTACT_EMAIL } from '@/lib/contact';
 
 const COLUMN = 'w-full max-w-[640px] self-center px-5';
-const neverChanges = () => () => {};
 
 interface DocumentPageProps {
   title: string;
@@ -24,7 +23,7 @@ export function DocumentPage({ title, intro, children }: DocumentPageProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   // An app on the Home Screen has no button of its own to go back. The page is rendered to HTML first, where nobody came from.
-  const canGoBack = useSyncExternalStore(neverChanges, router.canGoBack, () => false);
+  const canGoBack = useCanGoBack();
 
   return (
     <ScrollView
