@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "3",
-  "apkUrl": "https://github.com/HaseethVardhan/dolphin/releases/download/v3.0.0/dolphin-v3.0.0.apk",
+  "versionCode": 4,
+  "versionName": "4",
+  "apkUrl": "https://github.com/HaseethVardhan/dolphin/releases/download/v4.0.0/dolphin-v4.0.0.apk",
   "forceUpdate": true,
   "notes": "Dictation feature"
 }
