@@ -10,11 +10,20 @@
       "versionCode": 1,
       "predictiveBackGestureEnabled": false,
       "package": "com.dolphin.dolphin",
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "googleServicesFile": "./google-services.json",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#292925"
-      }
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+      ]
     },
     "web": {
       "output": "static"
@@ -84,6 +93,18 @@
     "experiments": {
       "typedRoutes": true
     },
-    "icon": "./assets/icon.png"
+    "icon": "./assets/icon.png",
+    "extra": {
+      "router": {
+        "sitemap": false,
+        "asyncRoutes": {
+          "web": false
+        }
+      },
+      "eas": {
+        "projectId": "81285031-7891-4b81-9136-8154475d2f3f"
+      }
+    },
+    "owner": "haseeth"
   }
 }

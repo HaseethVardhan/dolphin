@@ -80,7 +80,15 @@ export async function register(userId: string, _webPushKey: string | null): Prom
   const token = (await getExpoPushTokenAsync({ projectId })).data;
   // First, so that signing out in the meantime takes it back too.
   await SecureStore.setItemAsync(REGISTERED_KEY, JSON.stringify({ userId, token }));
-  await addDevice(userId, { platform: Platform.OS === 'ios' ? 'ios' : 'android', token });
+  try {
+    await addDevice(userId, { platform: Platform.OS === 'ios' ? 'ios' : 'android', token });
+  } catch (error) {
+    const current = await readRegistered();
+    if (current?.userId === userId && current.token === token) {
+      await SecureStore.deleteItemAsync(REGISTERED_KEY).catch(console.warn);
+    }
+    throw error;
+  }
   // The user signed out, or turned them off, while the server was on its way to know it.
   if (!(await readRegistered())) await takeBack({ userId, token });
 }
@@ -92,7 +100,12 @@ interface Registered {
 
 async function readRegistered(): Promise<Registered | null> {
   const saved = await SecureStore.getItemAsync(REGISTERED_KEY).catch(() => null);
-  return saved ? JSON.parse(saved) : null;
+  if (!saved) return null;
+  try {
+    return JSON.parse(saved);
+  } catch {
+    return null;
+  }
 }
 
 /** Without a connection or a session the phone itself no longer takes them, and the server learns that later. */

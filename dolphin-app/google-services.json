@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "290252649806",
+    "project_id": "dolphin-66f68",
+    "storage_bucket": "dolphin-66f68.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:290252649806:android:44d2c22aadff1e45a81a1f",
+        "android_client_info": {
+          "package_name": "com.dolphin.dolphin"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQzxrOxvSzRkhIDCnOZeCL_HhSrOWkZ_g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
