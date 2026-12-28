@@ -60,7 +60,7 @@ Ten Indian languages, and English. Dolphin answers in the language and script yo
 
 You can check this yourself. `npm run eval:languages` says a question aloud with Bulbul, has Saaras hear it, Sarvam 105B answer it and Bulbul speak the answer, then asks it again in writing. Every step has to stay in the language. All ten passed on 27 December 2026.
 
-`npm run eval:dictate` does the same for spoken messages: all ten languages and English, single words, slips of the tongue, and sound that comes late after a lost line. 15 of 15 were written down right on 28 December 2026, a third of a second after the last word in most of them.
+`npm run eval:dictate` does the same for spoken messages: all ten languages and English, single words, slips of the tongue, and sound that comes late after a lost line. 19 of 19 were written down right on 28 December 2026, a third of a second after the last word in most of them.
 
 ## How a call works
 

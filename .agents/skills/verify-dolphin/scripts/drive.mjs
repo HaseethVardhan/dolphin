@@ -29,7 +29,7 @@ const SAYS = {
 /** Needs `say` of macOS, and ffmpeg. */
 function recordMicrophone() {
   const files = SAYS.map(([, words], index) => {
-    const file = join(run, `says-${index}.aiff`);
+    const file = join(run, `says-${name}-${index}.aiff`);
     execFileSync('say', ['-v', 'Samantha', '-o', file, words]);
     return file;
   });
@@ -37,7 +37,7 @@ function recordMicrophone() {
   // With the faint sound of a room: a microphone that gives nothing but zeros is broken, and the app says so.
   const room = `anoisesrc=color=pink:amplitude=0.001:duration=90:sample_rate=48000[room]`;
   const mix = `${room};${SAYS.map((_, index) => `[a${index}]`).join('')}amix=inputs=${SAYS.length}:normalize=0,apad=pad_dur=30[words];[words][room]amix=inputs=2:normalize=0:duration=longest`;
-  const output = join(run, 'microphone.wav');
+  const output = join(run, `microphone-${name}.wav`);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...files.flatMap((file) => ['-i', file]), '-filter_complex', `${delays};${mix}`, '-ar', '48000', '-ac', '1', output]);
   return output;
 }
@@ -600,6 +600,8 @@ const FLOWS = {
     await page.keyboard.type('memory');
     await page.keyboard.press('Enter');
     must(await until(() => page.url().endsWith('/memory'), 5), 'the user goes to another screen');
+    // What was said may still be on its way.
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(1_500);
     must(await box.evaluate((element) => element !== document.activeElement), 'and keys there do nothing to the message');
     await page.goBack();
@@ -620,6 +622,7 @@ const FLOWS = {
     await shot('on-call');
     await page.getByRole('button', { name: 'End call' }).click();
     must(await until(() => microphone.isVisible(), 5), 'after it there is a microphone again');
+    must(!(await page.getByText('Your voice goes to Dolphin and to Sarvam AI').count()), 'and nobody is asked again');
 
     await box.fill('Reply with the one word: heard.');
     await page.getByLabel('Send', { exact: true }).click();

@@ -120,11 +120,52 @@ describe("Speaking a message", { timeout: 60_000 }, () => {
     assert.deepEqual(app.got("done"), [{ type: "done", why: "asked" }]);
   });
 
+  it("keeps the order in which it was said, also when a later turn is finished first", async () => {
+    const app = await speak();
+    const line = await lineAt(0);
+    say(
+      line,
+      { event: "transcript.final", utterance_idx: 0, text: "um a long one", end_s: 1 },
+      { event: "transcript.final", utterance_idx: 1, text: "short", end_s: 2 },
+      { event: "dictation.final", utterance_idx: 1, text: "Short." },
+    );
+    await eventually(() => app.got("words").at(-1)?.text === "um a long one Short.", "the words of both");
+    assert.deepEqual(app.got("text"), [], "the app would forget the sound of the first one");
+    say(line, { event: "dictation.final", utterance_idx: 0, text: "A long one." });
+    await eventually(() => app.got("text").length === 2, "both");
+    assert.deepEqual(app.got("text").map(({ text, untilByte }) => [text, untilByte]), [["A long one.", 32_000], ["Short.", 64_000]]);
+
+    // One that is never finished holds back nothing at the end.
+    say(
+      line,
+      { event: "transcript.partial", utterance_idx: 2, text: "lost" },
+      { event: "transcript.final", utterance_idx: 3, text: "last", end_s: 4 },
+      { event: "dictation.final", utterance_idx: 3, text: "Last." },
+    );
+    app.socket.send(JSON.stringify({ type: "end" }));
+    await app.closed();
+    assert.deepEqual(app.got("text").slice(2).map(({ text }) => text), ["lost", "Last."]);
+  });
+
   it("loses nothing that is said before it knows who it is, not even the end", async () => {
     const app = await speak({ early: [Buffer.alloc(640, 1), Buffer.alloc(640, 2), { type: "end" }, Buffer.alloc(640, 3)] });
     await app.closed();
     assert.deepEqual(soundOn(lines[0]!), Buffer.concat([Buffer.alloc(640, 1), Buffer.alloc(640, 2)]));
     assert.equal(app.got("done").length, 1);
+  });
+
+  it("gives Sarvam what comes all at once no faster than it can listen, and the end after all of it", async () => {
+    const app = await speak();
+    const line = await lineAt(0);
+    const startedAt = Date.now();
+    const sound = Buffer.from(Array.from({ length: 160_000 }, (_, index) => index % 251));
+    for (let at = 0; at < sound.length; at += 1_280) app.socket.send(sound.subarray(at, at + 1_280));
+    app.socket.send(JSON.stringify({ type: "end" }));
+    await app.closed();
+    const tookMs = Date.now() - startedAt;
+    assert.ok(tookMs > 900 && tookMs < 3_000, `five seconds of sound took ${tookMs} ms`);
+    assert.deepEqual(soundOn(line), sound);
+    assert.equal(line.messages.findIndex(({ event }) => event === "end"), line.messages.length - 1);
   });
 
   it("takes nobody who is not signed in", async () => {

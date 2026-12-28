@@ -16,7 +16,7 @@ The user taps the microphone in the message box and speaks. The words come while
 Preconditions: `up.sh`, an `LLM_API_KEY` of Sarvam, `say` of macOS and ffmpeg.
 
 - `drive.mjs speak` covers all of them in a browser, with the real Dictate. `WIDTH`, `HEIGHT` and `THEME=dark` change the screen.
-- `cd server && npm run eval:dictate -- [part of a case's name]` covers the languages, single words and sound that comes all at once. On 28 December 2026 it got 15 of 15.
+- `cd server && npm run eval:dictate -- [part of a case's name]` covers the languages, single words and sound that comes all at once. On 28 December 2026 it got 19 of 19.
 - `src/dictation/dictation.spec.ts` in the server and `src/lib/dictation/session.test.ts` in the app cover what goes wrong, with pretend lines.
 
 ## Gotchas

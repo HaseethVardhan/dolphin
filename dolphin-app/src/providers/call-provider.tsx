@@ -12,6 +12,7 @@ import {
 
 import { CallNews } from '@/components/call/call-news';
 import { openAudio } from '@/lib/call/audio';
+import { inTurn } from '@/lib/call/in-turn';
 import { stopSample } from '@/lib/call/sample';
 import { CallSession, type CallState } from '@/lib/call/session';
 import { stopDictation } from '@/lib/dictation/session';
@@ -44,7 +45,7 @@ export function CallProvider({ userId, children }: { userId: string; children: R
   const [session] = useState(
     () =>
       new CallSession({
-        openAudio: (handlers) => openAudio(handlers, 'call'),
+        openAudio: (handlers) => inTurn(() => openAudio(handlers, 'call')),
         openLine: () => openLine('/calls'),
         getToken: (wasRefused) => tokenOf(userId, wasRefused),
         createId: createUuid,

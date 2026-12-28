@@ -4,6 +4,11 @@ import { connect, PIECE_BYTES, PING_MS } from "../calls/sarvam.ts";
 
 /** Of 16 kHz, mono, 16 bit. */
 export const BYTES_A_SECOND = 32_000;
+/**
+ * How many times faster than speech Sarvam gets what comes all at once, after a line was gone. When it gets that in one go
+ * and then hears that it is over, it sometimes ends before it has listened to all of it. Tried up to 16 times.
+ */
+const FASTEST = 5;
 /** It takes a third of a second. After this it will not come any more. */
 const FINISH_MS = 12_000;
 /** Sarvam lost some of the sound, or did not understand a turn. Both can work with the same sound the next time. */
@@ -59,47 +64,68 @@ export function openWriter({ onReady, onWords, onText, onDone, onLost }: WriterE
     sample_rate: "16000",
     return_timestamps: "true",
   });
-  /** By their number, in the order that they were said. */
-  const unfinished = new Map<number, string>();
-  const ends = new Map<number, number>();
-  let finished = -1;
+  /** What was said, by the number of the turn, until it went to the app. */
+  const turns = new Map<number, { text: string; isFinished: boolean; end: number }>();
+  /** The last turn that did. */
+  let given = -1;
   let untilByte = 0;
   let isFinishing = false;
+  let isReady = false;
+  /** What Sarvam still has to get. Somebody who speaks never waits here. */
+  let waiting: Buffer[] = [];
+  /** When it may get the next piece. */
+  let nextAt = 0;
+  let next: NodeJS.Timeout | undefined;
   let answeredAt = Date.now();
   let late: NodeJS.Timeout | undefined;
 
-  const showWords = () => onWords([...unfinished.values()].filter(Boolean).join(" "));
+  const inOrder = () => [...turns].sort(([one], [other]) => one - other);
+  const showWords = () => onWords(inOrder().map(([, { text }]) => text).filter(Boolean).join(" "));
+  /**
+   * Gives the app the turns that are finished, up to the first that is not. Sarvam finishes them in order. If it ever does
+   * not, a later one may not go first: the app forgets the sound of everything before it. At the end all of them go.
+   */
+  const give = (isEnd = false) => {
+    for (const [turn, { text, isFinished, end }] of inOrder()) {
+      if (!isFinished && !isEnd) return;
+      turns.delete(turn);
+      given = turn;
+      // Whole samples only.
+      untilByte = Math.max(untilByte, Math.floor((end * BYTES_A_SECOND) / 2) * 2);
+      onText(text, untilByte);
+    }
+  };
   const stop = () => {
     clearInterval(keepAlive);
     clearTimeout(late);
+    clearTimeout(next);
+    waiting = [];
   };
   const connection = connect(`/v2/dictate/ws?${query}`, {
     onMessage: (message) => {
       answeredAt = Date.now();
       const { event, utterance_idx: turn, text, end_s: end, degraded, code, message: problem, is_fatal: isFatal } = messageSchema.parse(message);
-      if (event === "session.begin") return onReady();
+      if (event === "session.begin") {
+        isReady = true;
+        pass();
+        return onReady();
+      }
       if (event === "error" && (isFatal || code === LOST_SOUND)) throw new Error(`${code}: ${problem}`);
       if (event === "session.end") {
         // It also says so when it has to restart.
         if (!isFinishing) throw new Error("it ended by itself");
         stop();
         connection.close();
+        give(true);
         return onDone();
       }
-      if (turn <= finished) return;
-      if (event === "transcript.partial" || event === "transcript.final") {
-        unfinished.set(turn, text.trim());
-        if (event === "transcript.final" && end) ends.set(turn, end);
-        showWords();
-      }
-      if (event !== "dictation.final") return;
-      if (degraded && NOT_HEARD.test(degraded)) throw new Error(degraded);
-      finished = turn;
-      // Whole samples only.
-      untilByte = Math.max(untilByte, Math.floor(((ends.get(turn) ?? 0) * BYTES_A_SECOND) / 2) * 2);
-      ends.delete(turn);
-      unfinished.delete(turn);
-      onText(text.trim(), untilByte);
+      const isFinished = event === "dictation.final";
+      if (!isFinished && event !== "transcript.partial" && event !== "transcript.final") return;
+      const known = turns.get(turn);
+      if (turn <= given || known?.isFinished) return;
+      if (isFinished && degraded && NOT_HEARD.test(degraded)) throw new Error(degraded);
+      turns.set(turn, { text: text.trim(), isFinished, end: end ?? known?.end ?? 0 });
+      if (isFinished) give();
       showWords();
     },
     onEnd: (why) => {
@@ -113,18 +139,34 @@ export function openWriter({ onReady, onWords, onText, onDone, onLost }: WriterE
     send("ping");
   }, PING_MS);
 
+  /** Passes on what waits, no faster than Sarvam can listen, and then that it is over. */
+  const pass = () => {
+    clearTimeout(next);
+    if (!isReady) return;
+    while (waiting.length > 0) {
+      const now = Date.now();
+      if (nextAt > now) {
+        next = setTimeout(pass, nextAt - now);
+        return;
+      }
+      const piece = waiting.shift()!;
+      send("audio_input", { audio: piece.toString("base64") });
+      nextAt = Math.max(nextAt, now) + (piece.length / BYTES_A_SECOND / FASTEST) * 1_000;
+    }
+    if (!isFinishing || late) return;
+    send("end");
+    late = setTimeout(() => connection.end("it does not finish"), FINISH_MS);
+  };
+
   return {
     hear: (sound) => {
       if (isFinishing) return;
-      for (let at = 0; at < sound.length; at += PIECE_BYTES) {
-        send("audio_input", { audio: sound.subarray(at, at + PIECE_BYTES).toString("base64") });
-      }
+      for (let at = 0; at < sound.length; at += PIECE_BYTES) waiting.push(sound.subarray(at, at + PIECE_BYTES));
+      pass();
     },
     finish: () => {
-      if (isFinishing) return;
       isFinishing = true;
-      send("end");
-      late = setTimeout(() => connection.end("it does not finish"), FINISH_MS);
+      pass();
     },
     close: () => {
       stop();

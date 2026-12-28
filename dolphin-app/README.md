@@ -234,7 +234,9 @@ still change, and go behind what is there already. ✓ or Enter ends it, and × 
   only the rest goes there again.
 - It uses the microphone of the calls (`lib/call/audio.ts`), with the same differences between phones, browsers and Expo Go.
 - **Only one thing has the microphone.** A call ends it first (`stopDictation`), or it would turn off the sound of the call when it
-  closes. During a call the button is not there.
+  closes. During a call the button is not there. One that is still being opened has to be over before the next begins (`lib/call/in-turn.ts`).
+- Without a network it goes on listening for 20 seconds. Only lines that had been fine count as broken (`MOST_BREAKS`).
+- Android puts the app out of sight while it asks for the microphone, so leaving counts only after that (`in-sight.ts`).
 - It ends when the user goes to another screen, and on phones when the app is out of sight. What was said is kept.
 - Before the first time it says where the voice goes. Who has agreed to calls is not asked again.
 - The message box is a new one after it. It gets the focus only on a computer and while the chat is in front: somebody who presses Enter on

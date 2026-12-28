@@ -164,7 +164,8 @@ export const Composer = memo(function Composer({
     // The message box is a new one when it comes back.
     if (isSpeaking) return focusAtEnd;
   }, [isSpeaking]);
-  useShortcut('close', dictation.cancel, isSpeaking);
+  // On another screen Escape is for what is there, and what was said is still being written.
+  useShortcut('close', dictation.cancel, isSpeaking && isShown);
 
   useImperativeHandle(ref, () => ({
     putBack: ({ text: before, attachments = [] }) => {
@@ -287,7 +288,7 @@ export const Composer = memo(function Composer({
           ) : null}
         </Reveal>
         <Reveal>
-          {isAsking && canSpeak ? (
+          {isAsking && !hasAgreed && canSpeak ? (
             <DictationQuestion
               onAgree={() => {
                 agreeToDictation(userId);

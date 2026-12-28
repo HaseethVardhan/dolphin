@@ -442,6 +442,7 @@ app ── 16 kHz ──> DictationGateway ──> openWriter ──> Sarvam Dic
 
 - **The sound is kept in the app until it is text**, and nowhere else. `untilByte` says how much of it is written. When anything between here and Sarvam breaks, the line to the app is closed, and the app comes again with the rest. So no words are lost and none come twice.
 - A pause ends a turn, and Dictate finishes each by itself: no "um", corrections made, English words in English letters. When its last step fails, the text is what was heard, which is better than none.
+- What comes all at once after a break goes to Sarvam at 5 times the speed of speech (`FASTEST`), and `end` after all of it. In one go, it sometimes ended before it had heard everything.
 - One user speaks on one line. A second one takes the place of the first, which may be dead.
 - It ends by itself after a minute without a word, and after 10 minutes. How much somebody speaks in a day is not limited.
 - Nothing is stored or logged but how long it was, how many words, and why it broke.

@@ -38,7 +38,8 @@ const CASES: Case[] = [
   { name: "Odia", code: "od-IN", says: ["ଆଜି ମୁଁ ବହୁତ ଥକି ଯାଇଛି। ରାତି ଖାଇବାରେ କଣ ରାନ୍ଧିବି?"], has: [/ରାତି/] },
   { name: "one word: Yes", code: "en-IN", says: ["Yes."], has: [/yes/i] },
   { name: "one word: haan", code: "hi-IN", says: ["हाँ"], has: [/हाँ|हां|haan/i] },
-  { name: "all at once", code: "en-IN", speed: 1_000, says: ["Please book a table for four at eight.", "Also call the electrician about the fan.", "And tell Rohan that the invoice is ready."], has: [/table/i, /electrician/i, /invoice/i] },
+  // Sarvam lost some of it now and then, so once is not enough.
+  ...Array.from({ length: 5 }, (_, index): Case => ({ name: `all at once ${index + 1}`, code: "en-IN", speed: 1_000, says: ["Please book a table for four at eight.", "Also call the electrician about the fan.", "And tell Rohan that the invoice is ready."], has: [/table/i, /electrician/i, /invoice/i] })),
 ];
 /** What the account allows, and people speak at the same time too. */
 const APART_MS = 150;

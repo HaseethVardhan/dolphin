@@ -3,7 +3,9 @@ import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react
 import { AppState, Platform } from 'react-native';
 
 import { openAudio } from '@/lib/call/audio';
+import { inTurn } from '@/lib/call/in-turn';
 import { stopSample } from '@/lib/call/sample';
+import { endOutOfSight } from '@/lib/dictation/in-sight';
 import { type Dictated, DictationSession, type DictationState } from '@/lib/dictation/session';
 import { openLine, tokenOf } from '@/lib/open-line';
 
@@ -24,7 +26,7 @@ export function useDictation(userId: string, onEnd: (dictated: Dictated) => void
   const [session] = useState(
     () =>
       new DictationSession({
-        openAudio: (handlers) => openAudio(handlers, 'dictation'),
+        openAudio: (handlers) => inTurn(() => openAudio(handlers, 'dictation')),
         openLine: () => openLine('/dictation'),
         getToken: (wasRefused) => tokenOf(userId, wasRefused),
       }),
@@ -40,12 +42,9 @@ export function useDictation(userId: string, onEnd: (dictated: Dictated) => void
   useEffect(() => {
     if (!isOn) return;
     void activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
-    // A phone lets no app listen that is out of sight, but for calls.
-    const leaving = AppState.addEventListener('change', (next) => {
-      if (next === 'background' && Platform.OS !== 'web') session.finish();
-    });
+    const stopWatching = Platform.OS === 'web' ? null : endOutOfSight(AppState, session);
     return () => {
-      leaving.remove();
+      stopWatching?.();
       void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
     };
   }, [isOn, session]);

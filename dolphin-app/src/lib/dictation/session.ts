@@ -47,9 +47,9 @@ const READY_WITHIN_MS = 10_000;
 const DEAD_AFTER_MS = 6_000;
 /** A short break is nothing that the user has to know of. */
 const AWAY_AFTER_MS = 2_500;
-/** Since anything more has arrived there or come back. */
-const FINISH_WITHIN_MS = 10_000;
-/** In a row, without a word in between. Then it is not the network. */
+/** Since anything more has arrived there or come back. A minute that was kept takes the server 12 seconds to pass on. */
+const FINISH_WITHIN_MS = 15_000;
+/** Of lines that had been fine, in a row and without a word in between. Then it is not the network. */
 const MOST_BREAKS = 5;
 /** A turn has 20 seconds at most, and a line can be gone for 20 more. */
 const MOST_KEPT_BYTES = 60 * 32_000;
@@ -219,13 +219,14 @@ export class DictationSession {
     const line = this.parts.openLine();
     line.binaryType = 'arraybuffer';
     this.line = line;
+    let wasReady = false;
     let quiet: ReturnType<typeof setTimeout> | undefined;
     const lose = (code?: number, reason?: string) => {
       clearTimeout(quiet);
       if (this.line !== line) return;
       this.line = null;
       line.close();
-      if (this.isOn(run)) this.goOnAfter(run, code, reason);
+      if (this.isOn(run)) this.goOnAfter(run, wasReady, code, reason);
     };
     const expect = (ms: number) => {
       clearTimeout(quiet);
@@ -244,14 +245,15 @@ export class DictationSession {
     line.onmessage = ({ data }) => {
       if (this.line !== line || typeof data !== 'string') return;
       const message = JSON.parse(data) as FromServer;
+      wasReady ||= message.type === 'ready';
       // The server beats also while it cannot reach Sarvam.
-      if (this.lostAt === null || message.type === 'ready') expect(DEAD_AFTER_MS);
+      if (wasReady) expect(DEAD_AFTER_MS);
       this.handle(message);
       if (this.line !== line) clearTimeout(quiet);
     };
   }
 
-  private goOnAfter(run: number, code?: number, reason?: string): void {
+  private goOnAfter(run: number, wasReady: boolean, code?: number, reason?: string): void {
     if (code === SIGNED_OUT) {
       // The clock of the device can be wrong, and then the app takes an old token for a good one.
       if (this.wasRefused) return this.end(SIGNED_OUT_NOW);
@@ -260,7 +262,8 @@ export class DictationSession {
       return void this.connect(run);
     }
     if (code === REFUSED) return this.end(reason === 'elsewhere' ? ELSEWHERE : NOT_NOW);
-    this.breaks += 1;
+    // Without a network each try fails at once. How long that may go on is up to `connectLater`.
+    if (wasReady) this.breaks += 1;
     if (this.breaks > MOST_BREAKS) return this.end(NOT_NOW);
     this.missLine();
     this.connectLater(run);
@@ -276,6 +279,7 @@ export class DictationSession {
     this.away = undefined;
     this.lostAt = null;
     this.wasRefused = false;
+    this.waitForEnd();
     this.set({ isAway: false });
   }
 
@@ -320,7 +324,10 @@ export class DictationSession {
   private waitForEnd(): void {
     if (this.state?.phase !== 'finishing') return;
     clearTimeout(this.late);
-    this.late = setTimeout(() => this.end(BROKEN), FINISH_WITHIN_MS);
+    this.late = setTimeout(() => {
+      // Without a line nothing can come, and `connectLater` gives up by itself.
+      if (this.lostAt === null) this.end(BROKEN);
+    }, FINISH_WITHIN_MS);
   }
 
   private end(problem: string | null): void {

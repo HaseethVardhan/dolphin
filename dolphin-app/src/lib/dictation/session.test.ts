@@ -225,6 +225,52 @@ describe('DictationSession', () => {
     assert.equal(app.microphones[0].isClosed, true);
   });
 
+  it('keeps everything while there is no network, though each try fails at once', async () => {
+    const app = await begin();
+    app.speak(1);
+    app.lines[0].drop();
+    const fail = async (ms: number) => {
+      for (let gone = 0; gone < ms; gone += 700) {
+        await pass(700);
+        app.lines.at(-1)?.drop();
+      }
+    };
+    await fail(15_000);
+    app.speak(2);
+    assert.ok(app.lines.length > 15);
+    assert.deepEqual([app.ends.length, app.microphones[0].isClosed, app.session.getState()?.isAway], [0, false, true]);
+    await pass(700);
+    const line = app.lines.at(-1)!;
+    line.open();
+    line.say({ type: 'ready' });
+    assert.deepEqual(line.heard(), [1, 2]);
+    line.say({ type: 'text', text: 'One two.', untilByte: PIECE * 2 });
+
+    // And it does not go on for ever.
+    line.drop();
+    await fail(23_000);
+    assert.equal(app.ends.length, 1);
+    assert.equal(app.ends[0].text, 'One two.');
+    assert.match(app.ends[0].problem ?? '', /may be missing/);
+  });
+
+  it('waits as long for a line when the user has finished meanwhile', async () => {
+    const app = await begin();
+    app.speak(1);
+    app.lines[0].drop();
+    app.session.finish();
+    for (let gone = 0; gone < 14_000; gone += 700) {
+      await pass(700);
+      app.lines.at(-1)?.drop();
+    }
+    assert.equal(app.ends.length, 0);
+    await pass(700);
+    const line = app.lines.at(-1)!;
+    line.open();
+    line.say({ type: 'ready' }, { type: 'text', text: 'One.', untilByte: PIECE }, { type: 'done', why: 'asked' });
+    assert.deepEqual(app.ends, [{ text: 'One.', problem: null }]);
+  });
+
   it('stops trying when each line breaks at once', async () => {
     const app = await begin();
     app.speak(1);
@@ -249,7 +295,7 @@ describe('DictationSession', () => {
     assert.equal(app.ends.length, 0);
     app.lines[0].say({ type: 'words', text: 'almost' });
     // The line is fine, but nothing comes of it.
-    for (let beats = 0; beats < 6; beats += 1) {
+    for (let beats = 0; beats < 8; beats += 1) {
       await pass(2_000);
       app.lines[0].say({ type: 'beat', heardBytes: 400 });
     }
