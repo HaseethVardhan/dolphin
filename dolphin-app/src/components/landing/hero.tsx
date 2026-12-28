@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { type AppName, EXAMPLES } from '@/components/landing/examples';
 import { HeroAppPills, heroTabId } from '@/components/landing/hero-app-pills';
+import { HeroDownload } from '@/components/landing/hero-download';
 import { HeroPhone } from '@/components/landing/hero-phone';
 import { SarvamBadge } from '@/components/landing/sarvam-badge';
 import { TaskBox } from '@/components/landing/task-box';
@@ -104,6 +105,7 @@ export function Hero() {
             className="enter mt-6 [--delay:165ms]"
           />
           <TaskBox placeholder={PLACEHOLDERS[example.app]} className="enter mt-4 [--delay:200ms]" />
+          <HeroDownload className="enter mt-4 [--delay:240ms]" />
           {/* On a small screen it stands under the words, and the sea starts in the middle of it. */}
           <div
             onPointerEnter={({ pointerType }) => setIsHeld(pointerType === 'mouse')}
