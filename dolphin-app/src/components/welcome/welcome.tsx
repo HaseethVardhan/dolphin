@@ -79,6 +79,7 @@ export function Welcome({ user, onAgree }: { user: User; onAgree: () => void }) 
   async function turnOnAlerts() {
     setIsBusy(true);
     await askForAccess().catch(console.warn);
+    setPreference('wantsNotifications', true);
     goTo(index + 1);
   }
 

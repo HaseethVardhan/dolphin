@@ -123,6 +123,8 @@ export class NotificationService implements OnApplicationBootstrap, BeforeApplic
         else if (error) this.logger.error(`Apple or Google did not take a notification: ${error}`);
       }
     } catch (error) {
+      // Keep the batch so the next tick retries instead of dropping Expo receipts on a transient error.
+      this.receipts = [...due, ...this.receipts].slice(0, MOST_RECEIPTS);
       this.logger.warn(`Could not read what became of ${due.length} notifications: ${String(error)}`);
     }
   }
