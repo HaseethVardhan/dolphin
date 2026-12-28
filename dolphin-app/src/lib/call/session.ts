@@ -1,6 +1,7 @@
 import { type AudioHandlers, AudioError, type CallAudio, chime } from '@/lib/call/audio-types';
 import { RecentSound } from '@/lib/call/recent-sound';
 import { CallReport } from '@/lib/call/report';
+import { type Line, OPEN, REFUSED, SIGNED_OUT } from '@/lib/line';
 import type { Message } from '@/lib/message';
 
 /** `connecting` until Dolphin picks up. `ended` stays for a moment, or until a problem has been read. */
@@ -29,12 +30,6 @@ export interface CallState {
   problem: CallProblem | null;
 }
 
-/** The part of a WebSocket that a call needs. */
-export type Line = Pick<
-  WebSocket,
-  'send' | 'close' | 'onopen' | 'onmessage' | 'onclose' | 'readyState' | 'binaryType'
->;
-
 export interface CallVoice {
   voice: string;
   pace: string;
@@ -60,9 +55,6 @@ type FromServer =
   /** Without `isSaved` the chat gets the call later, and the server closes the line then. */
   | { type: 'ended'; reason: string; seconds: number; isSaved?: boolean };
 
-const OPEN = 1;
-const REFUSED = 4000;
-const SIGNED_OUT = 4001;
 /** The server keeps the line open a little longer than this. */
 const TRY_FOR_MS = 18_000;
 const TRY_EVERY_MS = 700;

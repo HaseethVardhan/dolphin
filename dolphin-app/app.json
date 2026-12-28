@@ -47,7 +47,7 @@
       [
         "react-native-audio-api",
         {
-          "iosMicrophonePermission": "Dolphin listens while you are on a call with it.",
+          "iosMicrophonePermission": "Dolphin listens while you are on a call with it, and while you speak a message.",
           "iosBackgroundMode": true,
           "androidPermissions": [
             "android.permission.RECORD_AUDIO",
@@ -66,7 +66,7 @@
         {
           "photosPermission": "Dolphin looks at the photos you send it.",
           "cameraPermission": "Dolphin looks at the photos you take for it.",
-          "microphonePermission": "Dolphin listens while you are on a call with it."
+          "microphonePermission": "Dolphin listens while you are on a call with it, and while you speak a message."
         }
       ],
       "expo-document-picker",

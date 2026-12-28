@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { AudioError, type AudioHandlers, chime, loudness, toFloats, toInts, toRate, toWav } from '@/lib/call/audio-types';
-import { CallSession, type Line } from '@/lib/call/session';
+import { CallSession } from '@/lib/call/session';
+import type { Line } from '@/lib/line';
 
 class FakeLine implements Line {
   readyState: Line['readyState'] = 0;

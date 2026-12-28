@@ -6,11 +6,13 @@ import { AuthModule } from "../auth/auth.module.ts";
 import { CallGateway } from "../calls/call.gateway.ts";
 import { CallService } from "../calls/call.service.ts";
 import { CallStore } from "../calls/call.store.ts";
+import { DictationGateway } from "../dictation/dictation.gateway.ts";
 import { AttachmentController } from "../files/attachment.controller.ts";
 import { FilesModule } from "../files/files.module.ts";
 import { JobService } from "../jobs/job.service.ts";
 import { JobStore } from "../jobs/job.store.ts";
 import { ConnectorsModule } from "../connectors/connectors.module.ts";
+import { FrontDoor } from "../lines/front-door.ts";
 import { MemoryModule } from "../memory/memory.module.ts";
 import { NotificationsModule } from "../notifications/notifications.module.ts";
 import { PrismaService } from "../prisma.service.ts";
@@ -33,6 +35,8 @@ import { ReportService } from "./report.service.ts";
     ChatService,
     ChatStore,
     CompactionService,
+    DictationGateway,
+    FrontDoor,
     JobService,
     JobStore,
     PrismaService,

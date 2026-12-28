@@ -17,6 +17,8 @@ export interface Preferences {
   isMenuOpen: boolean;
   /** The users who know where their voice goes in a call, and agreed to it. */
   agreedToCalls: string[];
+  /** The same for a message that they speak. */
+  agreedToDictation: string[];
   voice: VoiceId;
   callPace: Pace;
   /** Whether this device is notified, once the system allows it. */
@@ -30,6 +32,7 @@ const DEFAULTS: Preferences = {
   isDolphinLively: true,
   isMenuOpen: true,
   agreedToCalls: [],
+  agreedToDictation: [],
   voice: 'ishita',
   callPace: 'natural',
   wantsNotifications: true,
@@ -94,6 +97,17 @@ export function useHasAgreedToCalls(userId: string): boolean {
 
 export function agreeToCalls(userId: string): void {
   setPreference('agreedToCalls', [...readPreference('agreedToCalls'), userId]);
+}
+
+/** Who agreed to calls knows that their voice goes to the same places. */
+export function useHasAgreedToDictation(userId: string): boolean {
+  const forDictation = usePreference('agreedToDictation');
+  const forCalls = usePreference('agreedToCalls');
+  return forDictation.includes(userId) || forCalls.includes(userId);
+}
+
+export function agreeToDictation(userId: string): void {
+  setPreference('agreedToDictation', [...readPreference('agreedToDictation'), userId]);
 }
 
 export function applyTheme(): void {
