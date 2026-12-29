@@ -6,7 +6,9 @@
 
 Dolphin is a personal agent for life and work in India. Type to it or call it, in the language you already speak. It searches, reads, plans and writes, remembers what matters, reminds you, and works in your Gmail, Calendar, Drive, Docs and Sheets.
 
-Built on [Sarvam AI](https://www.sarvam.ai) for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), as one app for web, iOS and Android.
+Built on [Sarvam AI](https://www.sarvam.ai) for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), as one app for web and Android.
+
+Try Dolphin at : https://usedolphin.app
 
 [![A call with Dolphin: asked in Hinglish, answered with a birthday wish in Marathi](docs/demo.gif)](dolphin-app/public/demo.mp4)
 
