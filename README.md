@@ -175,4 +175,4 @@ In `dolphin-app`, `npm test` checks the app's chat, calls, spoken messages and g
 
 ## Team
 
-DayOne: [Ashish Prajapati](https://github.com/ashish200729) and [Haseeth Vardhan](https://github.com/HaseethVardhan).
+DayOne: [Ashish Prajapati](https://github.com/ashish200729) and [Haseeth Vardhan](https://github.com/HaseethVardhan). 
